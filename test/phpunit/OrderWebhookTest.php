@@ -135,7 +135,7 @@ final class OrderWebhookTest extends TestCase
 
 		$this->assertSame('evt_123', $envelope['id']);
 		$this->assertSame('order.validated', $envelope['type']);
-		$this->assertSame('2026-12-20T14:30:00Z', $envelope['created']);
+		$this->assertSame(1797777000, $envelope['created']);
 		$this->assertSame(42, $envelope['data']['object']['id']);
 	}
 }

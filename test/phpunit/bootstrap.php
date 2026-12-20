@@ -29,6 +29,40 @@ if (!function_exists('dol_now')) {
 		return time();
 	}
 }
+
+// The suite simulates the latest supported stable for the version gates.
+if (!defined('DOL_VERSION')) {
+	define('DOL_VERSION', '24.0.0');
+}
+
+if (!function_exists('dol_trunc')) {
+	function dol_trunc(string $value, int $length = 0): string
+	{
+		return $length > 0 && strlen($value) > $length ? substr($value, 0, $length) : $value;
+	}
+}
+
+if (!function_exists('dol_syslog')) {
+	function dol_syslog(string $message, int $level = LOG_INFO): void
+	{
+	}
+}
+
+// Scriptable getURLContent stand-in. Tests read the captured calls in
+// $GLOBALS['restplus_geturl_calls'] and script responses in
+// $GLOBALS['restplus_geturl_responses'], a 200 answers when the queue is empty.
+$GLOBALS['restplus_geturl_calls'] = array();
+$GLOBALS['restplus_geturl_responses'] = array();
+if (!function_exists('getURLContent')) {
+	function getURLContent(...$args): array
+	{
+		$GLOBALS['restplus_geturl_calls'][] = $args;
+		if (count($GLOBALS['restplus_geturl_responses']) > 0) {
+			return array_shift($GLOBALS['restplus_geturl_responses']);
+		}
+		return array('http_code' => 200, 'content' => '', 'curl_error_no' => 0, 'curl_error_msg' => '');
+	}
+}
 require_once __DIR__.'/../../class/datenormalizer.class.php';
 require_once __DIR__.'/../../class/settings.class.php';
 require_once __DIR__.'/../../class/pepper.class.php';

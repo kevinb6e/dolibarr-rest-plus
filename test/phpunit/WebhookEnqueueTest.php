@@ -33,6 +33,12 @@ final class WebhookEnqueueTest extends TestCase
 	protected function setUp(): void
 	{
 		$this->enqueue = new RestplusWebhookEnqueue(null);
+		unset($GLOBALS['conf']);
+	}
+
+	protected function tearDown(): void
+	{
+		unset($GLOBALS['conf']);
 	}
 
 	/**
@@ -111,7 +117,8 @@ final class WebhookEnqueueTest extends TestCase
 		$this->assertSame(['id', 'type', 'created', 'data'], array_keys($envelope));
 		$this->assertSame('evt_abc123', $envelope['id']);
 		$this->assertSame('invoice.created', $envelope['type']);
-		$this->assertSame('2026-12-20T14:30:00Z', $envelope['created']);
+		// Stripe carries created as epoch seconds, receivers parse it as an int.
+		$this->assertSame(1797777000, $envelope['created']);
 		$this->assertSame(['object'], array_keys($envelope['data']));
 		$object = $envelope['data']['object'];
 		$this->assertSame(42, $object['id']);
@@ -212,7 +219,7 @@ final class WebhookEnqueueTest extends TestCase
 		$this->assertSame(['id', 'type', 'created', 'data'], array_keys($envelope));
 		$this->assertSame('evt_ping123', $envelope['id']);
 		$this->assertSame('ping', $envelope['type']);
-		$this->assertSame('2026-12-20T14:30:00Z', $envelope['created']);
+		$this->assertSame(1797777000, $envelope['created']);
 		$this->assertSame(['object'], array_keys($envelope['data']));
 		// A ping carries no business data, receivers only verify signature and connectivity.
 		$this->assertSame(['message' => 'Restplus test ping'], $envelope['data']['object']);
@@ -237,5 +244,75 @@ final class WebhookEnqueueTest extends TestCase
 		foreach (array_keys(RestplusWebhookEnqueue::TRIGGER_EVENT_MAP) as $code) {
 			$this->assertNotSame('ping', $this->enqueue->eventTypeForTrigger($code), 'Mapping for '.$code);
 		}
+	}
+
+	public function testEnqueueEventRejectsAnUnencodablePayload(): void
+	{
+		// Invalid UTF-8 survives the serializer, the encode must fail loud
+		// instead of storing false as the payload of a signed delivery.
+		$GLOBALS['conf'] = (object) array('entity' => 1);
+		$db = new FakeDoliDB();
+		$db->fetchQueue[] = (object) array('rowid' => 7);
+		$enqueue = new RestplusWebhookEnqueue($db);
+
+		try {
+			$enqueue->enqueueEvent('invoice.created', $this->mock(['element' => 'facture', 'id' => 1, 'ref' => "\xB1\x31"]));
+			$this->fail('An unencodable payload must throw');
+		} catch (RuntimeException $e) {
+			$this->assertStringContainsString('encode', $e->getMessage());
+		}
+		foreach ($db->queries as $sql) {
+			$this->assertStringNotContainsString('INSERT', $sql);
+		}
+	}
+
+	public function testEnqueueEventDeletesPartialRowsWhenADeliveryInsertFails(): void
+	{
+		// The trigger swallows the exception and the business transaction
+		// commits, so the rows this call already inserted must be removed first.
+		$GLOBALS['conf'] = (object) array('entity' => 1);
+		$db = new FakeDoliDB();
+		$db->fetchQueue[] = (object) array('rowid' => 7);
+		$db->fetchQueue[] = (object) array('rowid' => 8);
+		// SELECT targets, INSERT event, INSERT delivery 7 succeed, delivery 8 fails.
+		$db->queryResults = array(true, true, true, false);
+		$enqueue = new RestplusWebhookEnqueue($db);
+
+		try {
+			$enqueue->enqueueEvent('invoice.created', $this->mock(['element' => 'facture', 'id' => 1]));
+			$this->fail('A failed delivery insert must throw');
+		} catch (RuntimeException $e) {
+			$this->assertStringContainsString('delivery', $e->getMessage());
+		}
+
+		$deletes = array_values(array_filter($db->queries, fn (string $sql) => str_starts_with($sql, 'DELETE')));
+		$this->assertCount(2, $deletes);
+		$this->assertStringContainsString('restplus_delivery', $deletes[0]);
+		$this->assertStringContainsString('fk_event', $deletes[0]);
+		$this->assertStringContainsString('restplus_event', $deletes[1]);
+		$this->assertStringContainsString('event_id', $deletes[1]);
+	}
+
+	public function testEnqueuePingDeletesPartialRowsWhenTheDeliveryInsertFails(): void
+	{
+		// No transaction wraps the ping, a failed delivery insert would
+		// leave an event row that no delivery points to.
+		$db = new FakeDoliDB();
+		$db->fetchQueue[] = (object) array('rowid' => 7);
+		// SELECT target and INSERT event succeed, INSERT delivery fails.
+		$db->queryResults = array(true, true, false);
+		$enqueue = new RestplusWebhookEnqueue($db);
+
+		try {
+			$enqueue->enqueuePing(7, 1);
+			$this->fail('A failed delivery insert must throw');
+		} catch (RuntimeException $e) {
+			$this->assertStringContainsString('delivery', $e->getMessage());
+		}
+
+		$deletes = array_values(array_filter($db->queries, fn (string $sql) => str_starts_with($sql, 'DELETE')));
+		$this->assertCount(2, $deletes);
+		$this->assertStringContainsString('restplus_delivery', $deletes[0]);
+		$this->assertStringContainsString('restplus_event', $deletes[1]);
 	}
 }

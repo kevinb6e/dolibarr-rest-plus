@@ -123,7 +123,7 @@ final class RecurringInvoiceWebhookTest extends TestCase
 
 		$this->assertSame('evt_123', $envelope['id']);
 		$this->assertSame('recurringinvoice.created', $envelope['type']);
-		$this->assertSame(gmdate('Y-m-d\TH:i:s\Z', 1766000000), $envelope['created']);
+		$this->assertSame(1766000000, $envelope['created']);
 		$this->assertSame(42, $envelope['data']['object']['id']);
 	}
 }

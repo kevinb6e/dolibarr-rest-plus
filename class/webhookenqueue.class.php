@@ -171,14 +171,15 @@ class RestplusWebhookEnqueue
 	 * @param object $object Business object or stdClass mock carrying an element property
 	 * @param string|null $eventId Forced event id, generated when null
 	 * @param int|null $created Epoch of the occurrence, now when null
-	 * @return array<string,mixed> Envelope with id, type, created and data.object keys
+	 * @return array<string,mixed> Envelope with id, type, created epoch and data.object keys
 	 */
 	public function buildEnvelope(string $eventType, object $object, ?string $eventId = null, ?int $created = null): array
 	{
 		return [
 			'id' => $eventId ?? $this->generateEventId(),
 			'type' => $eventType,
-			'created' => RestplusDateNormalizer::toIso8601($created ?? time()),
+			// Stripe carries created as epoch seconds, receivers parse it as an int.
+			'created' => $created ?? time(),
 			'data' => ['object' => $this->serializeForEvent($eventType, $object)],
 		];
 	}
@@ -234,14 +235,14 @@ class RestplusWebhookEnqueue
 	 *
 	 * @param string|null $eventId Forced event id, generated when null
 	 * @param int|null $created Epoch of the occurrence, now when null
-	 * @return array<string,mixed> Envelope with id, type, created and data.object keys
+	 * @return array<string,mixed> Envelope with id, type, created epoch and data.object keys
 	 */
 	public function buildPingEnvelope(?string $eventId = null, ?int $created = null): array
 	{
 		return [
 			'id' => $eventId ?? $this->generateEventId(),
 			'type' => self::EVENT_PING,
-			'created' => RestplusDateNormalizer::toIso8601($created ?? time()),
+			'created' => $created ?? time(),
 			'data' => ['object' => ['message' => 'Restplus test ping']],
 		];
 	}
@@ -269,24 +270,30 @@ class RestplusWebhookEnqueue
 
 		$now = dol_now();
 		$eventId = $this->generateEventId();
-		$envelope = $this->buildEnvelope($eventType, $object, $eventId, $now);
-		$payload = json_encode($envelope);
+		$payload = $this->encodePayload($this->buildEnvelope($eventType, $object, $eventId, $now));
 
-		$sql = 'INSERT INTO '.$this->db->prefix().'restplus_event (event_id, entity, type, payload, date_creation)';
-		$sql .= " VALUES ('".$this->db->escape($eventId)."', ".((int) $conf->entity);
-		$sql .= ", '".$this->db->escape($eventType)."', '".$this->db->escape($payload)."', '".$this->db->idate($now)."')";
-		if (!$this->db->query($sql)) {
-			throw new RuntimeException('Failed to insert webhook event: '.$this->db->lasterror());
-		}
-
-		foreach ($targetIds as $targetId) {
-			$sql = 'INSERT INTO '.$this->db->prefix().'restplus_delivery';
-			$sql .= ' (fk_event, fk_target, status, attempts, next_attempt_at, date_creation)';
-			$sql .= " VALUES ('".$this->db->escape($eventId)."', ".((int) $targetId);
-			$sql .= ", '".$this->db->escape(self::STATUS_PENDING)."', 0, '".$this->db->idate($now)."', '".$this->db->idate($now)."')";
+		try {
+			$sql = 'INSERT INTO '.$this->db->prefix().'restplus_event (event_id, entity, type, payload, date_creation)';
+			$sql .= " VALUES ('".$this->db->escape($eventId)."', ".((int) $conf->entity);
+			$sql .= ", '".$this->db->escape($eventType)."', '".$this->db->escape($payload)."', '".$this->db->idate($now)."')";
 			if (!$this->db->query($sql)) {
-				throw new RuntimeException('Failed to insert webhook delivery: '.$this->db->lasterror());
+				throw new RuntimeException('Failed to insert webhook event: '.$this->db->lasterror());
 			}
+
+			foreach ($targetIds as $targetId) {
+				$sql = 'INSERT INTO '.$this->db->prefix().'restplus_delivery';
+				$sql .= ' (fk_event, fk_target, status, attempts, next_attempt_at, date_creation)';
+				$sql .= " VALUES ('".$this->db->escape($eventId)."', ".((int) $targetId);
+				$sql .= ", '".$this->db->escape(self::STATUS_PENDING)."', 0, '".$this->db->idate($now)."', '".$this->db->idate($now)."')";
+				if (!$this->db->query($sql)) {
+					throw new RuntimeException('Failed to insert webhook delivery: '.$this->db->lasterror());
+				}
+			}
+		} catch (RuntimeException $e) {
+			// The trigger swallows the error and the business transaction
+			// commits, so the rows this call already inserted go first.
+			$this->deleteEventRows($eventId);
+			throw $e;
 		}
 
 		return $eventId;
@@ -319,27 +326,66 @@ class RestplusWebhookEnqueue
 
 		$now = dol_now();
 		$eventId = $this->generateEventId();
-		$payload = json_encode($this->buildPingEnvelope($eventId, $now));
+		$payload = $this->encodePayload($this->buildPingEnvelope($eventId, $now));
 
-		$sql = 'INSERT INTO '.$this->db->prefix().'restplus_event (event_id, entity, type, payload, date_creation)';
-		$sql .= " VALUES ('".$this->db->escape($eventId)."', ".((int) $entity);
-		$sql .= ", '".$this->db->escape(self::EVENT_PING)."', '".$this->db->escape($payload)."', '".$this->db->idate($now)."')";
-		if (!$this->db->query($sql)) {
-			throw new RuntimeException('Failed to insert ping event: '.$this->db->lasterror());
-		}
+		try {
+			$sql = 'INSERT INTO '.$this->db->prefix().'restplus_event (event_id, entity, type, payload, date_creation)';
+			$sql .= " VALUES ('".$this->db->escape($eventId)."', ".((int) $entity);
+			$sql .= ", '".$this->db->escape(self::EVENT_PING)."', '".$this->db->escape($payload)."', '".$this->db->idate($now)."')";
+			if (!$this->db->query($sql)) {
+				throw new RuntimeException('Failed to insert ping event: '.$this->db->lasterror());
+			}
 
-		$sql = 'INSERT INTO '.$this->db->prefix().'restplus_delivery';
-		$sql .= ' (fk_event, fk_target, status, attempts, next_attempt_at, date_creation)';
-		$sql .= " VALUES ('".$this->db->escape($eventId)."', ".((int) $targetId);
-		$sql .= ", '".$this->db->escape(self::STATUS_PENDING)."', 0, '".$this->db->idate($now)."', '".$this->db->idate($now)."')";
-		if (!$this->db->query($sql)) {
-			throw new RuntimeException('Failed to insert ping delivery: '.$this->db->lasterror());
+			$sql = 'INSERT INTO '.$this->db->prefix().'restplus_delivery';
+			$sql .= ' (fk_event, fk_target, status, attempts, next_attempt_at, date_creation)';
+			$sql .= " VALUES ('".$this->db->escape($eventId)."', ".((int) $targetId);
+			$sql .= ", '".$this->db->escape(self::STATUS_PENDING)."', 0, '".$this->db->idate($now)."', '".$this->db->idate($now)."')";
+			if (!$this->db->query($sql)) {
+				throw new RuntimeException('Failed to insert ping delivery: '.$this->db->lasterror());
+			}
+		} catch (RuntimeException $e) {
+			// No transaction wraps the ping, the partial rows go before the error leaves.
+			$this->deleteEventRows($eventId);
+			throw $e;
 		}
 
 		return array(
 			'event_id' => $eventId,
 			'delivery_rowid' => (int) $this->db->last_insert_id($this->db->prefix().'restplus_delivery'),
 		);
+	}
+
+	/**
+	 * Encode an envelope for storage.
+	 *
+	 * @param array<string,mixed> $envelope Envelope from buildEnvelope or buildPingEnvelope
+	 * @return string JSON payload
+	 * @throws RuntimeException When the payload cannot be encoded
+	 */
+	private function encodePayload(array $envelope): string
+	{
+		// A payload that fails to encode must abort the enqueue, storing
+		// false would deliver an empty body under a valid signature.
+		try {
+			return json_encode($envelope, JSON_THROW_ON_ERROR);
+		} catch (JsonException $e) {
+			throw new RuntimeException('Failed to encode webhook payload: '.$e->getMessage(), 0, $e);
+		}
+	}
+
+	/**
+	 * Remove the event row and its delivery rows after a failed enqueue.
+	 *
+	 * @param string $eventId Event id of the failed enqueue
+	 * @return void
+	 */
+	private function deleteEventRows(string $eventId): void
+	{
+		// Best effort only, the original exception is the one that matters.
+		$this->db->query('DELETE FROM '.$this->db->prefix().'restplus_delivery'
+			." WHERE fk_event = '".$this->db->escape($eventId)."'");
+		$this->db->query('DELETE FROM '.$this->db->prefix().'restplus_event'
+			." WHERE event_id = '".$this->db->escape($eventId)."'");
 	}
 
 	/**

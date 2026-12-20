@@ -74,4 +74,22 @@ final class CompatTest extends TestCase
 		$this->assertFalse(RestplusCompat::factureRecSupportsColumn('fk_societe_rib', '19.0.0'));
 		$this->assertTrue(RestplusCompat::factureRecSupportsColumn('titre', '20.0.0'));
 	}
+
+	public function testGetUrlContentTimeoutsAreSupportedSince22(): void
+	{
+		// The per-call timeout arguments of getURLContent appeared in 22.0.
+		$this->assertFalse(RestplusCompat::getUrlContentSupportsTimeouts('20.0.0'));
+		$this->assertFalse(RestplusCompat::getUrlContentSupportsTimeouts('20.0.4'));
+		$this->assertFalse(RestplusCompat::getUrlContentSupportsTimeouts('21.0.2'));
+		$this->assertTrue(RestplusCompat::getUrlContentSupportsTimeouts('22.0.0'));
+		$this->assertTrue(RestplusCompat::getUrlContentSupportsTimeouts('24.0.0'));
+	}
+
+	public function testGetUrlContentTimeoutsRefuseUnreadableVersions(): void
+	{
+		// Without a readable version the safe answer is no, extra arguments
+		// would be silently ignored on an unknown signature.
+		$this->assertFalse(RestplusCompat::getUrlContentSupportsTimeouts(''));
+		$this->assertFalse(RestplusCompat::getUrlContentSupportsTimeouts('19.0.0'));
+	}
 }

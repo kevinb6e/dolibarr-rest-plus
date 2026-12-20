@@ -16,7 +16,7 @@ event notifications (Stripe, GitHub, Shopify patterns).
 
 - `id`: unique per event occurrence, stable across retries (receivers dedup on it).
 - `type`: dot-notation mapped from trigger codes (`BILL_CREATE` → `invoice.created`).
-- `created`: ISO 8601 UTC timestamp.
+- `created`: epoch seconds (Unix timestamp), like Stripe.
 - `data.object`: clean resource from the shared whitelist serializer (same shape as REST responses).
 
 **Signature**: `X-Restplus-Signature: t=<unix_ts>,v1=<hex>` where

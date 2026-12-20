@@ -322,10 +322,10 @@ class RestplusTargetAdmin
 	}
 
 	/**
-	 * Delete a target and its subscription rows.
+	 * Delete a target, its subscription rows and its delivery rows.
 	 *
-	 * Delivery rows keep their fk_target value so the log stays readable
-	 * after a target removal. The join falls back to the stored event data.
+	 * A delivery without its target can never be sent, so the rows go with
+	 * the target instead of lingering as orphans no cron would ever read.
 	 *
 	 * @param int $rowid Target id
 	 * @param int $entity Entity owning the target
@@ -346,6 +346,13 @@ class RestplusTargetAdmin
 		if (!$this->db->query($sql)) {
 			$this->db->rollback();
 			throw new RuntimeException('Failed to delete target subscriptions: '.$this->db->lasterror());
+		}
+
+		$sql = 'DELETE FROM '.$this->db->prefix().'restplus_delivery';
+		$sql .= ' WHERE fk_target = '.((int) $rowid);
+		if (!$this->db->query($sql)) {
+			$this->db->rollback();
+			throw new RuntimeException('Failed to delete target deliveries: '.$this->db->lasterror());
 		}
 
 		$sql = 'DELETE FROM '.$this->db->prefix().'restplus_target';

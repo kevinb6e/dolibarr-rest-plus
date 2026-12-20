@@ -7,6 +7,10 @@ TAG: `NEW`, `FIX`, `CHANGE`, `PERF`, `SEC`, `DEPRECATE`, `REMOVE`.
 
 ## Unreleased
 
+- [FIX] Webhooks: payload encoding throws on unencodable input instead of storing false, a failed enqueue deletes the rows it already inserted because the trigger swallows the error and the business transaction commits, and the envelope created field is epoch seconds like Stripe instead of an ISO string. #23
+- [FIX] Webhooks: the delivery cron claims each row with an atomic status compare-and-swap, reclaims claims left stale by a dead worker, signs every attempt with a fresh timestamp, caps the connect timeout at 5s with the configured timeout on the response only, passes the timeout arguments only on Dolibarr 22+, fails the pending rows of deactivated targets, follows no redirect, returns -1 when an outcome update fails, and throws the database error when a delivery read fails instead of reporting a missing row. #23
+- [NEW] Webhooks: daily purge cron deleting events older than 30 days, idempotency keys past the configured TTL and rate limit buckets idle for 30 days. #23
+- [FIX] Admin: deleting a target deletes its delivery rows in the same transaction instead of leaving orphans no cron would ever read. #23
 - [FIX] SQL: idempotency endpoint column capped at 64 characters, because the unique index on (entity, user_id, endpoint, key_hash) needed 776 bytes and InnoDB configurations without large prefix support reject keys over 767 bytes. #25
 - [FIX] SQL: rate limit buckets carry an entity column and every bucket query scopes on it, because two entities sharing one API key shared one bucket. #25
 - [FIX] Admin: delivery replay guards on EXISTS instead of an UPDATE with INNER JOIN that PostgreSQL rejects, and the delivery log lists deliveries whose event row was purged instead of hiding them. #25

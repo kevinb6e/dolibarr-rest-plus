@@ -18,6 +18,7 @@
 declare(strict_types=1);
 
 require_once __DIR__.'/settings.class.php';
+require_once __DIR__.'/compat.class.php';
 
 /**
  * Delivery worker for the Restplus module.
@@ -32,6 +33,7 @@ require_once __DIR__.'/settings.class.php';
 class RestplusDeliveryWorker
 {
 	public const STATUS_PENDING = 'pending';
+	public const STATUS_SENDING = 'sending';
 	public const STATUS_SENT = 'sent';
 	public const STATUS_FAILED = 'failed';
 
@@ -39,6 +41,11 @@ class RestplusDeliveryWorker
 	 * @var int Max deliveries sent in one cron run
 	 */
 	public const BATCH_SIZE = 100;
+
+	/**
+	 * @var int Connect timeout in seconds, a slow connect must not eat the response budget
+	 */
+	public const CONNECT_TIMEOUT = 5;
 
 	/**
 	 * @var DoliDB|null Database handler, null in the unit suite
@@ -162,7 +169,7 @@ class RestplusDeliveryWorker
 	 * Deliver every pending delivery whose next attempt is due.
 	 *
 	 * Called by the module cron job. Returns 0 on success so the cron runner
-	 * records a clean run, -1 on database failure.
+	 * records a clean run, -1 when any database write failed.
 	 *
 	 * @return int 0 when the run completed, -1 on error
 	 */
@@ -174,16 +181,104 @@ class RestplusDeliveryWorker
 		}
 
 		$now = dol_now();
+		$this->reclaimStaleClaims($now);
+		$this->expireInactiveTargetDeliveries($now);
+
 		$deliveries = $this->findDueDeliveries($now);
 		if ($deliveries === null) {
 			return -1;
 		}
 
+		$failures = 0;
 		foreach ($deliveries as $delivery) {
-			$this->deliverOne($delivery, $now);
+			if (!$this->claimDelivery((int) $delivery->rowid, $now)) {
+				// Another worker claimed the row first, or the claim query
+				// failed and set $this->error, counted at the return below.
+				continue;
+			}
+			if (!$this->deliverOne($delivery, $now)) {
+				$failures++;
+			}
 		}
 
-		return 0;
+		return ($failures > 0 || $this->error !== '') ? -1 : 0;
+	}
+
+	/**
+	 * Hand back the rows a dead worker left in sending status.
+	 *
+	 * A claim older than the longest possible request plus a margin means
+	 * the worker died mid-delivery. At-least-once delivery tolerates the
+	 * rare duplicate when the margin was too tight.
+	 *
+	 * @param int $now Epoch of the run
+	 * @return void
+	 */
+	private function reclaimStaleClaims(int $now): void
+	{
+		$staleBefore = $now - (self::CONNECT_TIMEOUT + $this->timeout() + 60);
+
+		$sql = 'UPDATE '.$this->db->prefix().'restplus_delivery';
+		$sql .= " SET status = '".$this->db->escape(self::STATUS_PENDING)."'";
+		$sql .= " WHERE status = '".$this->db->escape(self::STATUS_SENDING)."'";
+		$sql .= " AND last_attempt_at < '".$this->db->idate($staleBefore)."'";
+
+		if (!$this->db->query($sql)) {
+			$this->error = 'Failed to reclaim stale deliveries: '.$this->db->lasterror();
+		}
+	}
+
+	/**
+	 * Fail the pending deliveries whose target was deactivated.
+	 *
+	 * The due query skips inactive targets, so without this sweep their
+	 * rows would stay pending forever and hide the loss from the admin.
+	 * A failed row can be replayed once the target is active again.
+	 *
+	 * @param int $now Epoch of the run
+	 * @return void
+	 */
+	private function expireInactiveTargetDeliveries(int $now): void
+	{
+		global $conf;
+
+		$sql = 'UPDATE '.$this->db->prefix().'restplus_delivery d';
+		$sql .= ' INNER JOIN '.$this->db->prefix().'restplus_target t ON t.rowid = d.fk_target';
+		$sql .= " SET d.status = '".$this->db->escape(self::STATUS_FAILED)."'";
+		$sql .= ", d.last_error = 'Target deactivated'";
+		$sql .= ", d.last_attempt_at = '".$this->db->idate($now)."'";
+		$sql .= " WHERE d.status = '".$this->db->escape(self::STATUS_PENDING)."'";
+		$sql .= ' AND t.active = 0 AND t.entity = '.((int) $conf->entity);
+
+		if (!$this->db->query($sql)) {
+			$this->error = 'Failed to expire deliveries of inactive targets: '.$this->db->lasterror();
+		}
+	}
+
+	/**
+	 * Claim one pending row for this worker.
+	 *
+	 * The status compare-and-swap is the lock between concurrent cron runs.
+	 * Only the worker that moved the row to sending may deliver it.
+	 *
+	 * @param int $rowid Delivery row id
+	 * @param int $now Epoch of the claim, recorded for the stale reclaim
+	 * @return bool True when the row is claimed, false when lost or on error
+	 */
+	private function claimDelivery(int $rowid, int $now): bool
+	{
+		$sql = 'UPDATE '.$this->db->prefix().'restplus_delivery';
+		$sql .= " SET status = '".$this->db->escape(self::STATUS_SENDING)."'";
+		$sql .= ", last_attempt_at = '".$this->db->idate($now)."'";
+		$sql .= ' WHERE rowid = '.((int) $rowid);
+		$sql .= " AND status = '".$this->db->escape(self::STATUS_PENDING)."'";
+
+		$resql = $this->db->query($sql);
+		if (!$resql) {
+			$this->error = 'Failed to claim delivery '.((int) $rowid).': '.$this->db->lasterror();
+			return false;
+		}
+		return $this->db->affected_rows($resql) === 1;
 	}
 
 	/**
@@ -267,6 +362,7 @@ class RestplusDeliveryWorker
 	 *
 	 * @param int $rowid Delivery row id
 	 * @return object|null The row, null when not found in this entity
+	 * @throws RuntimeException When the read fails, a database error must not read as a missing row
 	 */
 	private function fetchDeliveryRow(int $rowid): ?object
 	{
@@ -278,8 +374,7 @@ class RestplusDeliveryWorker
 
 		$resql = $this->db->query($sql);
 		if (!$resql) {
-			$this->error = 'Failed to read delivery: '.$this->db->lasterror();
-			return null;
+			throw new RuntimeException('Failed to read delivery: '.$this->db->lasterror());
 		}
 		$obj = $this->db->fetch_object($resql);
 		return $obj ?: null;
@@ -319,11 +414,13 @@ class RestplusDeliveryWorker
 	 *
 	 * @param object $delivery Row from findDueDeliveries
 	 * @param int $now Epoch of the run, shared by the whole batch
-	 * @return void
+	 * @return bool True when the outcome was recorded, false on database error
 	 */
-	private function deliverOne(object $delivery, int $now): void
+	private function deliverOne(object $delivery, int $now): bool
 	{
-		$timestamp = $now;
+		// The signature timestamp is per attempt, a batch timestamp can be
+		// hours old on a slow run and every receiver would reject it.
+		$timestamp = dol_now();
 		$payload = (string) $delivery->payload;
 		$signature = $this->computeSignatureHeader((string) $delivery->secret, $timestamp, $payload);
 
@@ -338,22 +435,25 @@ class RestplusDeliveryWorker
 		global $dolibarr_allow_localurl_for_webhooks;
 		$localurl = empty($dolibarr_allow_localurl_for_webhooks) ? 0 : 2;
 
-		// The per-call timeout arguments only exist since Dolibarr 22.0. Older
-		// versions ignore the extra arguments and fall back to their global
-		// timeout constants, so one call shape serves the whole supported range.
-		$timeout = $this->timeout();
-		$response = getURLContent(
+		$args = array(
 			(string) $delivery->url,
 			'POSTALREADYFORMATED',
 			$payload,
-			1,
+			// A redirect answers the wrong endpoint, the 3xx stays a retryable failure.
+			0,
 			$headers,
 			array('http', 'https'),
 			$localurl,
 			-1,
-			$timeout,
-			$timeout
 		);
+		if (RestplusCompat::getUrlContentSupportsTimeouts()) {
+			// Connect stays short, the configured timeout bounds the response only.
+			$args[] = self::CONNECT_TIMEOUT;
+			$args[] = $this->timeout();
+		}
+		// Dolibarr 20 and 21 have no per-call timeout arguments, the core
+		// globals apply there and the extra arguments would be ignored.
+		$response = getURLContent(...$args);
 
 		$httpCode = isset($response['http_code']) ? (int) $response['http_code'] : 0;
 		$curlErrorNo = isset($response['curl_error_no']) ? (int) $response['curl_error_no'] : 0;
@@ -367,7 +467,7 @@ class RestplusDeliveryWorker
 			$nextAttemptAt = $now + $this->delayBeforeAttempt($attempts + 1);
 		}
 
-		$this->recordAttempt($delivery, $status, $attempts, $httpCode, $success, $response, $now, $nextAttemptAt);
+		return $this->recordAttempt($delivery, $status, $attempts, $httpCode, $success, $response, $now, $nextAttemptAt);
 	}
 
 	/**
@@ -381,9 +481,9 @@ class RestplusDeliveryWorker
 	 * @param array<string,mixed> $response Raw getURLContent result
 	 * @param int $now Epoch of the attempt
 	 * @param int|null $nextAttemptAt Epoch of the next attempt, null when none
-	 * @return void
+	 * @return bool True when the outcome was recorded, false on database error
 	 */
-	private function recordAttempt(object $delivery, string $status, int $attempts, int $httpCode, bool $success, array $response, int $now, ?int $nextAttemptAt): void
+	private function recordAttempt(object $delivery, string $status, int $attempts, int $httpCode, bool $success, array $response, int $now, ?int $nextAttemptAt): bool
 	{
 		$lastError = null;
 		if (!$success) {
@@ -409,6 +509,8 @@ class RestplusDeliveryWorker
 			// A lost update would retry a delivered webhook, so fail loud in the cron log.
 			$this->error = 'Failed to update delivery '.((int) $delivery->rowid).': '.$this->db->lasterror();
 			dol_syslog('RestplusDeliveryWorker::recordAttempt '.$this->error, LOG_ERR);
+			return false;
 		}
+		return true;
 	}
 }

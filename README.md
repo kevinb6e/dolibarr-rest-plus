@@ -139,7 +139,7 @@ Dolibarr triggers → signed, retried webhook deliveries. 29 event types + `ping
 {
   "id": "evt_9f2c7a41-b6d8-4c3e-8a1f-5d2e7c9a0b41",
   "type": "invoice.created",
-  "created": "2026-12-20T14:03:22+00:00",
+  "created": 1766401402,
   "data": { "object": { "...": "same whitelist serializer as REST" } }
 }
 ```

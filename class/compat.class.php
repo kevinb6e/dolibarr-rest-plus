@@ -69,4 +69,24 @@ final class RestplusCompat
 
 		return $major > $sinceMajor || ($major === $sinceMajor && $minor >= $sinceMinor);
 	}
+
+	/**
+	 * Tell whether getURLContent accepts the per-call timeout arguments.
+	 *
+	 * The $timeoutconnect and $timeoutresponse parameters were added in
+	 * Dolibarr 22.0. Older versions ignore extra arguments silently, so
+	 * the caller must drop them instead of pretending the timeout applies.
+	 *
+	 * @param string|null $version Dolibarr version string, defaults to DOL_VERSION. Injected in tests.
+	 * @return bool True when the timeout arguments can be passed
+	 */
+	public static function getUrlContentSupportsTimeouts(?string $version = null): bool
+	{
+		$version = $version ?? (defined('DOL_VERSION') ? (string) DOL_VERSION : '');
+		$parts = preg_split('/[.\-]/', $version);
+		$major = (int) ($parts[0] ?? 0);
+
+		// An unreadable or too old version refuses, same stance as the column map.
+		return $major >= 22;
+	}
 }

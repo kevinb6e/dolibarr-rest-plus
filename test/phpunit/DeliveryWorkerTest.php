@@ -36,6 +36,39 @@ final class DeliveryWorkerTest extends TestCase
 	protected function setUp(): void
 	{
 		$this->worker = new RestplusDeliveryWorker(null);
+		$GLOBALS['restplus_geturl_calls'] = array();
+		$GLOBALS['restplus_geturl_responses'] = array();
+		unset($GLOBALS['conf']);
+	}
+
+	protected function tearDown(): void
+	{
+		unset($GLOBALS['conf']);
+	}
+
+	/**
+	 * Build a due delivery row as findDueDeliveries would return it.
+	 */
+	private function dueDeliveryRow(int $rowid = 5): object
+	{
+		return (object) array(
+			'rowid' => $rowid,
+			'fk_event' => 'evt_abc123',
+			'fk_target' => 7,
+			'attempts' => 0,
+			'payload' => '{"id":"evt_abc123"}',
+			'url' => 'https://example.com/hook',
+			'secret' => 'whsec_test',
+		);
+	}
+
+	/**
+	 * Invoke the private deliverOne without the cron loop around it.
+	 */
+	private function invokeDeliverOne(RestplusDeliveryWorker $worker, object $delivery, int $now): mixed
+	{
+		$method = new ReflectionMethod(RestplusDeliveryWorker::class, 'deliverOne');
+		return $method->invoke($worker, $delivery, $now);
 	}
 
 	public function testSignatureHeaderMatchesKnownHmacVector(): void
@@ -166,5 +199,151 @@ final class DeliveryWorkerTest extends TestCase
 		// A curl failure can come back with an http code of 0, never trust the code alone.
 		$this->assertFalse($this->worker->isSuccessCode(0, 7));
 		$this->assertFalse($this->worker->isSuccessCode(200, 7));
+	}
+
+	public function testProcessDeliveriesClaimsEachRowBeforeSending(): void
+	{
+		// Two cron runs must never send the same row, the claim is the lock.
+		$GLOBALS['conf'] = (object) array('entity' => 1);
+		$db = new FakeDoliDB();
+		$db->fetchQueue[] = $this->dueDeliveryRow();
+		$db->affectedRows = 1;
+		$worker = new RestplusDeliveryWorker($db);
+
+		$this->assertSame(0, $worker->processDeliveries());
+
+		$claims = array_values(array_filter(
+			$db->queries,
+			fn (string $sql) => str_contains($sql, "SET status = 'sending'") && str_contains($sql, 'WHERE rowid = 5')
+		));
+		$this->assertCount(1, $claims);
+		$this->assertStringContainsString("status = 'pending'", $claims[0]);
+		$this->assertCount(1, $GLOBALS['restplus_geturl_calls']);
+	}
+
+	public function testProcessDeliveriesSkipsARowAnotherWorkerClaimed(): void
+	{
+		// A zero row claim means the race is lost, the row must not be sent.
+		$GLOBALS['conf'] = (object) array('entity' => 1);
+		$db = new FakeDoliDB();
+		$db->fetchQueue[] = $this->dueDeliveryRow();
+		$db->affectedRows = 0;
+		$worker = new RestplusDeliveryWorker($db);
+
+		$this->assertSame(0, $worker->processDeliveries());
+		$this->assertCount(0, $GLOBALS['restplus_geturl_calls']);
+	}
+
+	public function testProcessDeliveriesReclaimsStaleSendingRows(): void
+	{
+		// A worker that died mid-delivery leaves its row in sending forever
+		// unless a later run hands it back to the pending queue.
+		$GLOBALS['conf'] = (object) array('entity' => 1);
+		$db = new FakeDoliDB();
+		$worker = new RestplusDeliveryWorker($db);
+
+		$this->assertSame(0, $worker->processDeliveries());
+
+		$reclaims = array_values(array_filter(
+			$db->queries,
+			fn (string $sql) => str_contains($sql, "SET status = 'pending'") && str_contains($sql, "status = 'sending'")
+		));
+		$this->assertCount(1, $reclaims);
+		$this->assertStringContainsString('last_attempt_at', $reclaims[0]);
+	}
+
+	public function testProcessDeliveriesFailsPendingRowsOfDeactivatedTargets(): void
+	{
+		// The due query skips inactive targets, without this sweep their
+		// rows would stay pending forever and hide the loss from the admin.
+		$GLOBALS['conf'] = (object) array('entity' => 1);
+		$db = new FakeDoliDB();
+		$worker = new RestplusDeliveryWorker($db);
+
+		$this->assertSame(0, $worker->processDeliveries());
+
+		$sweeps = array_values(array_filter(
+			$db->queries,
+			fn (string $sql) => str_contains($sql, 'restplus_target') && str_contains($sql, "SET d.status = 'failed'")
+		));
+		$this->assertCount(1, $sweeps);
+		$this->assertStringContainsString('t.active = 0', $sweeps[0]);
+	}
+
+	public function testProcessDeliveriesReturnsMinusOneWhenAnAttemptRecordFails(): void
+	{
+		// A lost outcome update would retry a delivered webhook, the cron
+		// run must report the failure instead of answering 0.
+		$GLOBALS['conf'] = (object) array('entity' => 1);
+		$db = new FakeDoliDB();
+		$db->fetchQueue[] = $this->dueDeliveryRow();
+		$db->affectedRows = 1;
+		// Reclaim, expire, select and claim succeed, the outcome update fails.
+		$db->queryResults = array(true, true, true, true, false);
+		$worker = new RestplusDeliveryWorker($db);
+
+		$this->assertSame(-1, $worker->processDeliveries());
+		$this->assertNotSame('', $worker->error);
+	}
+
+	public function testDeliverOneSignsWithAFreshTimestamp(): void
+	{
+		// The batch timestamp can be hours old on a slow run, a receiver
+		// tolerance window would reject every signature of that batch.
+		$db = new FakeDoliDB();
+		$worker = new RestplusDeliveryWorker($db);
+
+		$this->invokeDeliverOne($worker, $this->dueDeliveryRow(), time() - 3600);
+
+		$calls = $GLOBALS['restplus_geturl_calls'];
+		$this->assertCount(1, $calls);
+		$signature = '';
+		foreach ($calls[0][4] as $header) {
+			if (str_starts_with($header, 'X-Restplus-Signature: ')) {
+				$signature = substr($header, strlen('X-Restplus-Signature: '));
+			}
+		}
+		$this->assertMatchesRegularExpression('/^t=(\d+),v1=[0-9a-f]{64}$/', $signature);
+		preg_match('/^t=(\d+),/', $signature, $matches);
+		$this->assertEqualsWithDelta(time(), (int) $matches[1], 5);
+	}
+
+	public function testDeliverOnePassesShortConnectTimeoutAndFollowsNoRedirect(): void
+	{
+		$db = new FakeDoliDB();
+		$worker = new RestplusDeliveryWorker($db);
+
+		$this->invokeDeliverOne($worker, $this->dueDeliveryRow(), time());
+
+		$args = $GLOBALS['restplus_geturl_calls'][0];
+		// A redirect answers the wrong endpoint, the 3xx stays a retryable failure.
+		$this->assertSame(0, $args[3]);
+		// The suite runs as Dolibarr 24.0, the per-call timeouts are passed.
+		$this->assertSame(5, $args[8]);
+		$this->assertSame(10, $args[9]);
+	}
+
+	public function testSendNowThrowsTheDatabaseErrorWhenTheReadFails(): void
+	{
+		// A database error must not read as a missing row, the admin would chase a ghost.
+		$GLOBALS['conf'] = (object) array('entity' => 1);
+		$db = new FakeDoliDB();
+		$db->queryResults = array(false);
+		$worker = new RestplusDeliveryWorker($db);
+
+		$this->expectException(RuntimeException::class);
+		$this->expectExceptionMessage('fake database error');
+		$worker->sendNow(5);
+	}
+
+	public function testSendNowThrowsNotFoundWhenTheRowIsMissing(): void
+	{
+		$GLOBALS['conf'] = (object) array('entity' => 1);
+		$db = new FakeDoliDB();
+		$worker = new RestplusDeliveryWorker($db);
+
+		$this->expectException(RuntimeException::class);
+		$this->expectExceptionMessage('Delivery row not found');
+		$worker->sendNow(5);
 	}
 }

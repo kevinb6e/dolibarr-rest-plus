@@ -38,6 +38,9 @@ class FakeDoliDB
 	/** @var int Value returned by affected_rows() */
 	public int $affectedRows = 1;
 
+	/** @var array<int,int> Queue of affected_rows() values, the property above applies when empty */
+	public array $affectedRowsQueue = array();
+
 	/** @var int Transaction call counters */
 	public int $begins = 0;
 	public int $commits = 0;
@@ -70,7 +73,7 @@ class FakeDoliDB
 	 */
 	public function affected_rows($resql): int
 	{
-		return $this->affectedRows;
+		return count($this->affectedRowsQueue) > 0 ? array_shift($this->affectedRowsQueue) : $this->affectedRows;
 	}
 
 	/**

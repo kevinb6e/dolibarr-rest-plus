@@ -136,6 +136,18 @@ class modRestplus extends DolibarrModules
 				'test' => 'isModEnabled("restplus")',
 				'priority' => 50,
 			),
+			1 => array(
+				'label' => 'RestplusPurgeOldData',
+				'jobtype' => 'method',
+				'class' => '/restplus/class/purge.class.php',
+				'objectname' => 'RestplusPurge',
+				'method' => 'run',
+				'frequency' => 1,
+				'unitfrequency' => 86400, // every day
+				'status' => 1,
+				'test' => 'isModEnabled("restplus")',
+				'priority' => 60,
+			),
 		);
 
 		// Module rights (permissions)
