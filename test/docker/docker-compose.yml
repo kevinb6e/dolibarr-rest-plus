@@ -1,0 +1,48 @@
+# Integration test harness for dolibarr-api-bridge (ticket #12).
+# Spins up a real Dolibarr instance from the official dolibarr/dolibarr
+# image with this repository mounted as the custom/dolibridge module.
+# Driven by test/docker/run.sh. See test/docker/README.md.
+
+services:
+  mariadb:
+    image: mariadb:11
+    environment:
+      MYSQL_ROOT_PASSWORD: dolibridgeci
+      MYSQL_DATABASE: dolidb
+      MYSQL_USER: dolidbuser
+      MYSQL_PASSWORD: dolidbpass
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  web:
+    image: ${DOLI_IMAGE:-dolibarr/dolibarr:20.0.4-php8.2}
+    environment:
+      DOLI_INSTALL_AUTO: "1"
+      DOLI_DB_HOST: mariadb
+      DOLI_DB_NAME: dolidb
+      DOLI_DB_USER: dolidbuser
+      DOLI_DB_PASSWORD: dolidbpass
+      DOLI_URL_ROOT: ${DOLI_URL_ROOT:-http://localhost:8080}
+      DOLI_ADMIN_LOGIN: admin
+      DOLI_ADMIN_PASSWORD: adminpassword
+      DOLI_COMPANY_NAME: DolibridgeCI
+      # Keep www-data on its image default uid so the entrypoint skips
+      # the chown of /var/www/html. That chown would hit the bind mounted
+      # module directory and change file ownership on the host.
+      WWW_USER_ID: "33"
+      WWW_GROUP_ID: "33"
+    ports:
+      - "${DOLI_HTTP_PORT:-8080}:80"
+    volumes:
+      # The repository root IS the module directory.
+      - ${MODULE_DIR:-../..}:/var/www/html/custom/dolibridge
+      - dolibridge_documents:/var/www/documents
+    depends_on:
+      mariadb:
+        condition: service_healthy
+
+volumes:
+  dolibridge_documents:

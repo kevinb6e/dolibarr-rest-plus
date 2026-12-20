@@ -1,16 +1,17 @@
 # test/hurl/api/dolibridge/20_recurring_invoices.hurl
 # Tests for the Dolibridge recurring invoice endpoints.
 # Preconditions: the dolibridge module is deployed and enabled, and the
-#   runner supplies hostnport and dolapikey variables. A thirdparty with
-#   id {{socid}} must exist and be readable by the API key user.
-# Run with:
-#   hurl --variable hostnport=127.0.0.1:8080 --variable dolapikey=<key> \
-#     --variable socid=1 --test test/hurl/api/dolibridge/20_recurring_invoices.hurl
+#   runner supplies hostnport, dolapikey and socid variables. A thirdparty
+#   with id {{socid}} must exist and be readable by the API key user.
+# Run with (easiest through the harness):
+#   test/docker/run.sh [dolibarr-image]
 #
-# STATUS: NOT RUN. No live Dolibarr instance was available when this file
-#   was written. The 400 pins follow directly from the endpoint code.
-#   201/403/404 pins are deliberately absent until someone confirms them
-#   against a live instance.
+# STATUS: RUN IN CI. The 400/404 pins below are verified live on
+#   Dolibarr 20.0.4 and 24.0.4 through the docker harness of test/docker/.
+#   The 201 create pin is absent on purpose: the create insert targets
+#   columns that only exist after 20.0 (rule_for_lines_dates,
+#   fk_societe_rib), so the happy path fails on the oldest supported
+#   version. Tracked in issue #16.
 
 # Unknown header field is rejected with a collected error list.
 POST http://{{hostnport}}/api/index.php/dolibridge/v1/recurring-invoices
@@ -148,9 +149,9 @@ HTTP 400
 body contains "status"
 body not contains "xdebug-error"
 
-# TODO after first live run: pin 201 with full serialized resource including
-#   lines array, integer minor units for money fields, frequency and
-#   unit_frequency echoed back, and the Idempotency-Key replay header.
-#   Pin 403 for API key without facture->creer right.
-#   Pin the full lifecycle: POST create, GET one, GET list, PUT update,
-#   DELETE, then GET one returns 404.
+# TODO once the 20.0 recurring create issue is fixed: pin 201 with full
+#   serialized resource including lines array, integer minor units for
+#   money fields, frequency and unit_frequency echoed back, and the
+#   Idempotency-Key replay header. Pin 403 for an API key without
+#   facture->creer right. Pin the full lifecycle: POST create, GET one,
+#   GET list, PUT update, DELETE, then GET one returns 404.

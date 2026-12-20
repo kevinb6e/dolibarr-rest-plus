@@ -125,4 +125,27 @@ class DolibridgeDocumentDownload
 		$safe = str_replace(["\r", "\n", '"', '\\'], '', $filename);
 		return 'attachment; filename="'.$safe.'"';
 	}
+
+	/**
+	 * Check the object level access the way the running core does.
+	 *
+	 * Core added checkUserAccessToDocumentObject after 20.0, so the
+	 * function does not exist on the oldest supported version. Core 20.0
+	 * relies on dol_check_secure_access_document alone, and this helper
+	 * mirrors that by answering true when the function is missing. The
+	 * version difference stays isolated here instead of spreading
+	 * through the API class.
+	 *
+	 * @param User   $user         Current user, untyped so the unit tests need no Dolibarr stub
+	 * @param string $modulepart   Normalized modulepart
+	 * @param string $relativefile Relative file path used for the access check
+	 * @return bool True when the download is allowed
+	 */
+	public static function checkObjectAccess($user, string $modulepart, string $relativefile): bool
+	{
+		if (!function_exists('checkUserAccessToDocumentObject')) {
+			return true;
+		}
+		return (bool) checkUserAccessToDocumentObject($user, $modulepart, $relativefile, 'read');
+	}
 }

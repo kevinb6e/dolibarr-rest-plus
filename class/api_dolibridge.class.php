@@ -36,6 +36,9 @@ require_once __DIR__.'/listquery.class.php';
  * Each method carries its own @url annotation with the /v1/ prefix.
  * Authentication and error serialization are the core ones, inherited from
  * DolibarrApi and Restler. Errors are thrown as RestException only.
+ * The @param tags of routed methods stay plain (array, int). Restler
+ * parses them at runtime and crashes on union or generic syntax, so the
+ * detailed shapes live in the description text instead.
  *
  * @access protected
  * @class DolibarrApiAccess {@requires user,external}
@@ -111,6 +114,11 @@ class Dolibridge extends DolibarrApi
 	{
 		global $conf;
 
+		// The API bootstrap loads files.lib.php but not security.lib.php.
+		// checkUserAccessToDocumentObject lives there on the versions that
+		// have it, so the require stays local to this endpoint.
+		require_once DOL_DOCUMENT_ROOT.'/core/lib/security.lib.php';
+
 		// The nohtml filter keeps traversal sequences intact on purpose.
 		// The path safety check below rejects them with a 403 like core does.
 		// A stricter filter would silently rewrite traversal attempts into other paths.
@@ -133,7 +141,7 @@ class Dolibridge extends DolibarrApi
 		if (!$accessallowed) {
 			throw new RestException(403);
 		}
-		if (!checkUserAccessToDocumentObject(DolibarrApiAccess::$user, $modulepart, $relativefile, 'read')) {
+		if (!DolibridgeDocumentDownload::checkObjectAccess(DolibarrApiAccess::$user, $modulepart, $relativefile)) {
 			throw new RestException(403, 'Access not allowed to the object of this document');
 		}
 
@@ -464,7 +472,7 @@ class Dolibridge extends DolibarrApi
 	 * A replayed request returns the stored response with the header
 	 * X-Dolibridge-Idempotent-Replay set to true.
 	 *
-	 * @param array<string,mixed>|null $request_data Core header field names plus an optional lines array
+	 * @param array $request_data Core header field names plus an optional lines array
 	 * @return array<string,mixed> Full serialized invoice resource, money in integer minor units
 	 *
 	 * @url POST v1/invoices
@@ -931,7 +939,7 @@ class Dolibridge extends DolibarrApi
 	 * An Idempotency-Key header makes the create safe to retry, with the same
 	 * replay, 422 and 409 semantics as the invoice create endpoint.
 	 *
-	 * @param array<string,mixed>|null $request_data Boundary field names plus an optional lines array
+	 * @param array $request_data Boundary field names plus an optional lines array
 	 * @return array<string,mixed> Full serialized recurring invoice resource, money in integer minor units
 	 *
 	 * @url POST v1/recurring-invoices
@@ -1005,7 +1013,7 @@ class Dolibridge extends DolibarrApi
 	 * update produces one webhook event.
 	 *
 	 * @param int $id Recurring invoice rowid
-	 * @param array<string,mixed>|null $request_data Boundary field names plus an optional lines array
+	 * @param array $request_data Boundary field names plus an optional lines array
 	 * @return array<string,mixed> Full serialized recurring invoice resource
 	 *
 	 * @url PUT v1/recurring-invoices/{id}

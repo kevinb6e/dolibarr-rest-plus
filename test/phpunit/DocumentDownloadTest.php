@@ -158,4 +158,14 @@ final class DocumentDownloadTest extends TestCase
 			DolibridgeDocumentDownload::buildContentDisposition("FA\"2026\r\nX-Evil: 1\\.pdf")
 		);
 	}
+
+	public function testObjectAccessIsAllowedWhenCoreFunctionIsMissing(): void
+	{
+		// The unit environment has no Dolibarr, so
+		// checkUserAccessToDocumentObject does not exist here. That is the
+		// Dolibarr 20.0 situation, where the helper must answer true.
+		$this->assertFalse(function_exists('checkUserAccessToDocumentObject'));
+		$user = new \stdClass();
+		$this->assertTrue(DolibridgeDocumentDownload::checkObjectAccess($user, 'mycompany', 'ci-fixture.txt'));
+	}
 }

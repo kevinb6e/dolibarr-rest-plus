@@ -9,6 +9,27 @@ conventions strictly — read `AGENTS.md` before writing any code.
 2. Enable the module in **Home → Modules/Applications → Interface → Dolibridge**.
 3. Run tests: `vendor/bin/phpunit test/phpunit/` (unit tests, no DB required).
 
+## Running the integration suite
+
+The hurl suite under `test/hurl/api/dolibridge/` runs against a real
+Dolibarr instance spun up by the docker harness in `test/docker/`.
+See `test/docker/README.md` for the full documentation.
+
+```bash
+# Oldest supported version
+test/docker/run.sh
+
+# Latest stable
+test/docker/run.sh dolibarr/dolibarr:24.0.4-php8.5
+```
+
+Requirements: docker with the compose plugin, curl, and hurl. The harness
+auto installs Dolibarr, activates the module, creates the fixtures (a
+thirdparty, a draft invoice, a restricted user, a download fixture file),
+then runs every hurl file and tears everything down. `KEEP=1` leaves the
+containers running for debugging. CI runs the same script on the Dolibarr
+20.0 and 24.0 images, so a green local run on both images matches CI.
+
 ## Pull request process
 
 1. Branch from `main`. One issue per branch.

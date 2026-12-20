@@ -1,0 +1,44 @@
+name: Integration
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  hurl:
+    name: hurl suite on Dolibarr ${{ matrix.dolibarr }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Oldest supported version and latest stable. The image tags pin
+          # both the Dolibarr version and the PHP version of the leg.
+          - dolibarr: '20.0.4'
+            image: 'dolibarr/dolibarr:20.0.4-php8.2'
+          - dolibarr: '24.0.4'
+            image: 'dolibarr/dolibarr:24.0.4-php8.5'
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install hurl
+        run: |
+          set -euo pipefail
+          # The official hurl image, wrapped as a hurl binary on PATH so
+          # test/docker/run.sh stays unchanged. The network host flag lets
+          # the container reach the Dolibarr port published on the runner.
+          # The distro package is not available on every runner Ubuntu,
+          # and the release binary depends on the runner libxml2 version.
+          docker pull ghcr.io/orange-opensource/hurl:7.1.0
+          sudo tee /usr/local/bin/hurl >/dev/null <<'EOF'
+          #!/bin/bash
+          exec docker run --rm --network host -v "${PWD}:/workspace" -w /workspace ghcr.io/orange-opensource/hurl:7.1.0 "$@"
+          EOF
+          sudo chmod +x /usr/local/bin/hurl
+          hurl --version
+
+      - name: Run the hurl suite against a real Dolibarr ${{ matrix.dolibarr }}
+        run: test/docker/run.sh ${{ matrix.image }}

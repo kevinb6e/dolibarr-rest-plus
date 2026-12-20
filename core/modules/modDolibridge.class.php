@@ -155,12 +155,15 @@ class modDolibridge extends DolibarrModules
 	{
 		global $conf, $langs;
 
-		// Create module data directories
-		if (!is_dir($conf->dolibarr_main_data_root . '/dolibridge')) {
-			dol_mkdir($conf->dolibarr_main_data_root . '/dolibridge');
+		// Create module data directories. DOL_DATA_ROOT is the constant core
+		// defines for the documents directory. The conf property of the same
+		// name does not exist, so reading it warned and targeted the
+		// filesystem root instead of the documents directory.
+		if (!is_dir(DOL_DATA_ROOT . '/dolibridge')) {
+			dol_mkdir(DOL_DATA_ROOT . '/dolibridge');
 		}
-		if (!is_dir($conf->dolibarr_main_data_root . '/dolibridge/temp')) {
-			dol_mkdir($conf->dolibarr_main_data_root . '/dolibridge/temp');
+		if (!is_dir(DOL_DATA_ROOT . '/dolibridge/temp')) {
+			dol_mkdir(DOL_DATA_ROOT . '/dolibridge/temp');
 		}
 
 		// Table creation is delegated to _load_tables so future tickets only add SQL files.
