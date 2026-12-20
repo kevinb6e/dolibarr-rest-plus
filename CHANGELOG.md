@@ -5,6 +5,15 @@ Format imitates the Prometheus changelog: one line per entry,
 `- [TAG] Component: sentence. #PR` under a `## <version> / <date>` heading.
 TAG: `NEW`, `FIX`, `CHANGE`, `PERF`, `SEC`, `DEPRECATE`, `REMOVE`.
 
+## Unreleased
+
+- [NEW] Tests: docker integration harness in test/docker/ spinning up real Dolibarr instances from the official image, with a setup script for module activation and fixtures, and a runner for the hurl suite. #12
+- [NEW] CI: integration workflow running the hurl suite on a Dolibarr docker matrix (20.0.4 and 24.0.4), plus a PHPUnit job on PHP 8.1/8.2/8.3 in the lint workflow. #12
+- [NEW] Tests: hurl pins verified against live instances — 201 create with lines and integer minor units, atomicity on a rejected line, idempotency replay and 422, raw download 200 with headers, read 200 shapes with paging URLs, 401 and 403. #12
+- [FIX] API: routed method @param tags now use plain types, because Restler 3.1 crashes on union and generic docblock syntax before the method runs. #12
+- [FIX] API: download endpoint requires security.lib.php itself and runs the object access check through a compat helper, because the core function does not exist on Dolibarr 20.0. #12
+- [FIX] Descriptor: module data directories are created under DOL_DATA_ROOT, the conf property previously read does not exist in core. #12
+
 ## 1.0.0 / 2026-12-20
 
 - [NEW] Project: initial plan — spec, 13 implementation issues, AGENTS.md. #1
@@ -27,9 +36,3 @@ TAG: `NEW`, `FIX`, `CHANGE`, `PERF`, `SEC`, `DEPRECATE`, `REMOVE`.
 - [NEW] Docs: 5 remaining upstream issues filed on Dolibarr/dolibarr (#44637 to #44641), tracker in docs/upstream-issues.md updated. #13
 - [NEW] Docs: ADR 0007 records the Dolistore submission deferral — v1.0.0 ships GitHub-first. #13
 - [FIX] Spec: idempotency table name corrected to llx_dolibridge_idempotencykey, matching the SQL files, in docs/SPEC.md and ADR 0004. #13
-- [NEW] Tests: docker integration harness in test/docker/ spinning up real Dolibarr instances from the official image, with a setup script for module activation and fixtures, and a runner for the hurl suite. #12
-- [NEW] CI: integration workflow running the hurl suite on a Dolibarr docker matrix (20.0.4 and 24.0.4), plus a PHPUnit job on PHP 8.1/8.2/8.3 in the lint workflow. #12
-- [NEW] Tests: hurl pins verified against live instances — 201 create with lines and integer minor units, atomicity on a rejected line, idempotency replay and 422, raw download 200 with headers, read 200 shapes with paging URLs, 401 and 403. #12
-- [FIX] API: routed method @param tags now use plain types, because Restler 3.1 crashes on union and generic docblock syntax before the method runs. #12
-- [FIX] API: download endpoint requires security.lib.php itself and runs the object access check through a compat helper, because the core function does not exist on Dolibarr 20.0. #12
-- [FIX] Descriptor: module data directories are created under DOL_DATA_ROOT, the conf property previously read does not exist in core. #12
