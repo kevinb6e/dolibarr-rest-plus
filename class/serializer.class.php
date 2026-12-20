@@ -59,6 +59,10 @@ class RestplusSerializer
 		'fk_facture_source' => 'int',
 		'note_public' => 'string',
 		'model_pdf' => 'string',
+		// Persisted column Facture::fetch loads: relative path of the last main
+		// generated document, empty when no template with update_main_doc_field
+		// ever generated one. Read-only, never triggers generation.
+		'last_main_doc' => 'string',
 		'multicurrency_code' => 'string',
 		'multicurrency_tx' => 'float',
 		'multicurrency_total_ht' => 'money',

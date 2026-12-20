@@ -8163,6 +8163,10 @@
                     "model_pdf": {
                         "type": "string"
                     },
+                    "last_main_doc": {
+                        "description": "Relative path of the last main generated document, loaded by Facture::fetch from the persisted column. Empty when no document was ever generated. Read-only, never triggers generation.",
+                        "type": "string"
+                    },
                     "multicurrency_code": {
                         "type": "string"
                     },

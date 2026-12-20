@@ -295,6 +295,29 @@ final class SerializerTest extends TestCase
 		$this->assertSame(['id', 'desc'], array_keys($out));
 	}
 
+	public function testSerializeInvoiceExposesLastMainDoc(): void
+	{
+		// Facture::fetch loads the persisted last_main_doc column, so a consumer
+		// mirroring documents reads the last generated file without calling build.
+		$invoice = $this->mock([
+			'id' => 42,
+			'last_main_doc' => 'facture/FA2412-0001/FA2412-0001.pdf',
+		]);
+
+		$out = $this->serializer->serializeInvoice($invoice);
+
+		$this->assertSame('facture/FA2412-0001/FA2412-0001.pdf', $out['last_main_doc']);
+	}
+
+	public function testSerializeInvoiceOmitsLastMainDocWhenPropertyAbsent(): void
+	{
+		$invoice = $this->mock(['id' => 42]);
+
+		$out = $this->serializer->serializeInvoice($invoice);
+
+		$this->assertArrayNotHasKey('last_main_doc', $out);
+	}
+
 	public function testInvoiceWithoutLinesHasNoLinesKey(): void
 	{
 		// An absent lines property must not invent an empty key. Strict consumers read key presence.

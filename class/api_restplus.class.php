@@ -146,6 +146,7 @@ require_once __DIR__.'/accounting.class.php';
  *     @OA\Property(property="fk_facture_source", type="integer"),
  *     @OA\Property(property="note_public", type="string"),
  *     @OA\Property(property="model_pdf", type="string"),
+ *     @OA\Property(property="last_main_doc", type="string", description="Relative path of the last main generated document, loaded by Facture::fetch from the persisted column. Empty when no document was ever generated. Read-only, never triggers generation."),
  *     @OA\Property(property="multicurrency_code", type="string"),
  *     @OA\Property(property="multicurrency_tx", type="number", format="float"),
  *     @OA\Property(property="multicurrency_total_ht", type="integer", description="Minor units"),
