@@ -40,6 +40,9 @@ if (!$res && file_exists("../../main.inc.php")) {
 if (!$res && file_exists("../../../main.inc.php")) {
 	$res = include_once "../../../main.inc.php";
 }
+if (!$res && file_exists("../../../../main.inc.php")) {
+	$res = include_once "../../../../main.inc.php";
+}
 if (!$res) {
 	die("Include of main fails");
 }

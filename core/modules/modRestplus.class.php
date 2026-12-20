@@ -103,8 +103,10 @@ class modRestplus extends DolibarrModules
 			"/restplus/temp",
 		);
 
-		// Config pages (admin setup)
-		$this->config_page_url = array("setup.php@restplus");
+		// Config pages (admin setup). Full path required for external modules:
+		// the 'page@module' syntax resolves to /module/admin/page which is
+		// wrong for modules installed under custom/.
+		$this->config_page_url = array("/custom/restplus/admin/setup.php");
 
 		// Dependencies
 		$this->hidden = false;
