@@ -123,4 +123,36 @@ final class TargetAdminDbTest extends TestCase
 		$sql = (string) end($db->queries);
 		$this->assertStringContainsString('LIMIT 100, 100', $sql);
 	}
+
+	public function testListDeliveriesKeepsRowsWhoseEventIsGone(): void
+	{
+		// An INNER JOIN hides deliveries whose event row was purged, the admin log must show them.
+		$db = new FakeDoliDB();
+		$admin = new RestplusTargetAdmin($db);
+
+		$admin->listDeliveries(1);
+
+		$sql = (string) end($db->queries);
+		$this->assertStringContainsString('LEFT JOIN llx_restplus_event', $sql);
+		$this->assertStringContainsString('COALESCE(e.type, d.fk_event)', $sql);
+		// The entity filter must not discard the rows the LEFT JOIN just saved.
+		$this->assertStringContainsString('e.event_id IS NULL', $sql);
+	}
+
+	public function testReplayDeliveryUsesAPortableExistsGuard(): void
+	{
+		// UPDATE with INNER JOIN is MySQL only, PostgreSQL rejects it.
+		$db = new FakeDoliDB();
+		$db->affectedRows = 1;
+		$admin = new RestplusTargetAdmin($db);
+
+		$this->assertTrue($admin->replayDelivery(7, 2));
+
+		$sql = (string) end($db->queries);
+		$this->assertStringNotContainsString('INNER JOIN', $sql);
+		$this->assertStringContainsString('WHERE rowid = 7', $sql);
+		$this->assertStringContainsString("status = 'failed'", $sql);
+		$this->assertStringContainsString('EXISTS (SELECT 1 FROM llx_restplus_event', $sql);
+		$this->assertStringContainsString('e.entity = 2', $sql);
+	}
 }

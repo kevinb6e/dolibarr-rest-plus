@@ -17,6 +17,7 @@
 -- configured limit per minute, last_refill is the epoch of the last update.
 CREATE TABLE llx_restplus_ratelimit (
   rowid integer AUTO_INCREMENT PRIMARY KEY,
+  entity integer NOT NULL DEFAULT 1,
   api_key_hash varchar(64) NOT NULL,
   tokens double NOT NULL,
   last_refill integer NOT NULL

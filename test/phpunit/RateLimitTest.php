@@ -167,6 +167,7 @@ final class RateLimitTest extends TestCase
 	public function testCheckNeverMovesTheStoredRefillBackwards(): void
 	{
 		// Clock skew between nodes must not push the stored refill timestamp backwards and mint free tokens.
+		$GLOBALS['conf'] = (object) array('entity' => 1);
 		$db = new FakeDoliDB();
 		$db->fetchQueue = array((object) array('tokens' => 5.0, 'last_refill' => time()));
 		$rateLimit = new RestplusRateLimit($db);
@@ -176,6 +177,41 @@ final class RateLimitTest extends TestCase
 		$this->assertTrue($decision['allowed']);
 		$sql = (string) end($db->queries);
 		$this->assertStringContainsString('GREATEST(last_refill,', $sql);
+		unset($GLOBALS['conf']);
+	}
+
+	public function testCheckScopesEveryQueryByEntity(): void
+	{
+		// Two entities sharing one API key must not share one bucket.
+		$GLOBALS['conf'] = (object) array('entity' => 2);
+		$db = new FakeDoliDB();
+		$db->fetchQueue = array((object) array('tokens' => 5.0, 'last_refill' => time()));
+		$rateLimit = new RestplusRateLimit($db);
+
+		$rateLimit->check('api-key-1');
+
+		$this->assertCount(2, $db->queries);
+		foreach ($db->queries as $sql) {
+			$this->assertStringContainsString('entity = 2', $sql);
+		}
+		unset($GLOBALS['conf']);
+	}
+
+	public function testCheckInsertCarriesTheEntity(): void
+	{
+		// The first claim of a bucket must land in the row of the current entity.
+		$GLOBALS['conf'] = (object) array('entity' => 3);
+		$db = new FakeDoliDB();
+		$rateLimit = new RestplusRateLimit($db);
+
+		$rateLimit->check('api-key-1');
+
+		$this->assertCount(2, $db->queries);
+		$insert = $db->queries[1];
+		$this->assertStringContainsString('INSERT INTO llx_restplus_ratelimit', $insert);
+		$this->assertStringContainsString('(entity, api_key_hash, tokens, last_refill)', $insert);
+		$this->assertStringContainsString('VALUES (3,', $insert);
+		unset($GLOBALS['conf']);
 	}
 
 	/**

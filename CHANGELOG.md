@@ -7,6 +7,10 @@ TAG: `NEW`, `FIX`, `CHANGE`, `PERF`, `SEC`, `DEPRECATE`, `REMOVE`.
 
 ## Unreleased
 
+- [FIX] SQL: idempotency endpoint column capped at 64 characters, because the unique index on (entity, user_id, endpoint, key_hash) needed 776 bytes and InnoDB configurations without large prefix support reject keys over 767 bytes. #25
+- [FIX] SQL: rate limit buckets carry an entity column and every bucket query scopes on it, because two entities sharing one API key shared one bucket. #25
+- [FIX] Admin: delivery replay guards on EXISTS instead of an UPDATE with INNER JOIN that PostgreSQL rejects, and the delivery log lists deliveries whose event row was purged instead of hiding them. #25
+- [CHANGE] SQL: dolibarr_allversions.sql mirrors the individual llx_*.sql files exactly, IF NOT EXISTS dropped and index definitions aligned, so fresh installs and upgraded installs cannot drift apart. #25
 - [FIX] API: money serialization rounds the decimal string instead of round(value * 100), which dropped half cents once the product exceeded the float precision. #24
 - [FIX] API: date input reads 8-digit strings as Ymd dates instead of 1970 epochs, rejects fractional float epochs and lenient naive shapes, and the serializer skips private properties, keeps empty strings on string fields, covers every field the invoice input accepts, and drops note_private from the order output. #24
 - [FIX] API: string input requires a real string, integer input rejects values beyond the int range, lines:null is validated, recurring frequency requires a unit on update too, note_private leaves the recurring input, paging beyond the last page answers 400, and single-value status filters use = instead of IN (). #24

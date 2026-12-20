@@ -27,8 +27,9 @@ use Luracast\Restler\RestException;
  *
  * The bucket state lives in the database because several PHP processes
  * serve concurrent requests and no in process counter can see the others.
- * The bucket identity derives from the authenticated user id, never from
- * a request parameter, so a forged key cannot buy a fresh bucket. Only
+ * The bucket identity derives from the authenticated user id and the current
+ * entity, never from a request parameter, so a forged key cannot buy a fresh
+ * bucket. Only
  * the hash of that identity reaches the table, so a database leak
  * exposes no usable credential material. The static methods carry the
  * bucket math so they run under PHPUnit without a database. The instance
@@ -143,16 +144,19 @@ class RestplusRateLimit
 	 */
 	public function check(string $apiKey): array
 	{
+		global $conf;
+
+		$entity = (int) $conf->entity;
 		$keyHash = self::hashKey($apiKey);
 		$now = dol_now();
 		$limit = self::limitPerMinute();
 
-		$row = $this->fetchRow($keyHash);
+		$row = $this->fetchRow($entity, $keyHash);
 		if ($row === null) {
 			$decision = self::decide(null, $now, $limit);
-			if ($this->insertRow($keyHash, $decision['tokens'], $now) < 0) {
+			if ($this->insertRow($entity, $keyHash, $decision['tokens'], $now) < 0) {
 				// A concurrent request claimed the bucket first, re-read its row.
-				$row = $this->fetchRow($keyHash);
+				$row = $this->fetchRow($entity, $keyHash);
 				if ($row === null) {
 					throw new RestException(500, 'Rate limit claim failed: '.$this->db->lasterror());
 				}
@@ -160,7 +164,7 @@ class RestplusRateLimit
 		}
 		if ($row !== null) {
 			$decision = self::decide($row, $now, $limit);
-			if ($this->updateRow($keyHash, $decision['tokens'], $now) < 0) {
+			if ($this->updateRow($entity, $keyHash, $decision['tokens'], $now) < 0) {
 				throw new RestException(500, 'Rate limit update failed: '.$this->db->lasterror());
 			}
 		}
@@ -172,15 +176,17 @@ class RestplusRateLimit
 	/**
 	 * Read the stored bucket row for a key hash.
 	 *
+	 * @param int    $entity  Entity owning the bucket
 	 * @param string $keyHash Hashed API key
 	 * @return array{tokens: float, last_refill: int}|null The row, null when the key was never seen
 	 * @throws RestException 500 When the query fails
 	 */
-	private function fetchRow(string $keyHash): ?array
+	private function fetchRow(int $entity, string $keyHash): ?array
 	{
 		$sql = 'SELECT tokens, last_refill';
 		$sql .= ' FROM '.$this->db->prefix().'restplus_ratelimit';
-		$sql .= " WHERE api_key_hash = '".$this->db->escape($keyHash)."'";
+		$sql .= ' WHERE entity = '.((int) $entity);
+		$sql .= " AND api_key_hash = '".$this->db->escape($keyHash)."'";
 
 		$resql = $this->db->query($sql);
 		if (!$resql) {
@@ -199,16 +205,17 @@ class RestplusRateLimit
 	/**
 	 * Insert the first bucket row for a key hash.
 	 *
+	 * @param int    $entity  Entity owning the bucket
 	 * @param string $keyHash Hashed API key
 	 * @param float  $tokens  Token count after the first consume
 	 * @param int    $now     Current epoch
 	 * @return int 1 on success, negative when the primary key rejected the claim
 	 */
-	private function insertRow(string $keyHash, float $tokens, int $now): int
+	private function insertRow(int $entity, string $keyHash, float $tokens, int $now): int
 	{
 		$sql = 'INSERT INTO '.$this->db->prefix().'restplus_ratelimit';
-		$sql .= ' (api_key_hash, tokens, last_refill)';
-		$sql .= " VALUES ('".$this->db->escape($keyHash)."', ".((float) $tokens).', '.((int) $now).')';
+		$sql .= ' (entity, api_key_hash, tokens, last_refill)';
+		$sql .= ' VALUES ('.((int) $entity).", '".$this->db->escape($keyHash)."', ".((float) $tokens).', '.((int) $now).')';
 
 		return $this->db->query($sql) ? 1 : -1;
 	}
@@ -216,18 +223,20 @@ class RestplusRateLimit
 	/**
 	 * Persist the bucket state after a decision.
 	 *
+	 * @param int    $entity  Entity owning the bucket
 	 * @param string $keyHash Hashed API key
 	 * @param float  $tokens  Token count after the decision
 	 * @param int    $now     Current epoch
 	 * @return int 1 on success, negative on failure
 	 */
-	private function updateRow(string $keyHash, float $tokens, int $now): int
+	private function updateRow(int $entity, string $keyHash, float $tokens, int $now): int
 	{
 		$sql = 'UPDATE '.$this->db->prefix().'restplus_ratelimit SET';
 		$sql .= ' tokens = '.((float) $tokens).',';
 		// Clock skew between nodes must never push the stored refill backwards and mint free tokens.
 		$sql .= ' last_refill = GREATEST(last_refill, '.((int) $now).')';
-		$sql .= " WHERE api_key_hash = '".$this->db->escape($keyHash)."'";
+		$sql .= ' WHERE entity = '.((int) $entity);
+		$sql .= " AND api_key_hash = '".$this->db->escape($keyHash)."'";
 
 		return $this->db->query($sql) ? 1 : -1;
 	}

@@ -18,7 +18,7 @@ CREATE TABLE llx_restplus_idempotencykey (
   rowid integer AUTO_INCREMENT PRIMARY KEY,
   entity integer NOT NULL DEFAULT 1,
   user_id integer NOT NULL,
-  endpoint varchar(128) NOT NULL,
+  endpoint varchar(64) NOT NULL,
   key_hash varchar(64) NOT NULL,
   request_hash varchar(64) NOT NULL,
   response_code integer DEFAULT NULL,

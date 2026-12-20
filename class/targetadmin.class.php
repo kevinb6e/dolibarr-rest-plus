@@ -429,11 +429,12 @@ class RestplusTargetAdmin
 	{
 		$sql = 'SELECT d.rowid, d.fk_event, d.fk_target, d.status, d.attempts,';
 		$sql .= ' d.next_attempt_at, d.last_http_code, d.last_error, d.last_attempt_at, d.date_creation,';
-		$sql .= ' e.type as event_type, t.label as target_label';
+		$sql .= ' COALESCE(e.type, d.fk_event) as event_type, t.label as target_label';
 		$sql .= ' FROM '.$this->db->prefix().'restplus_delivery d';
-		$sql .= ' INNER JOIN '.$this->db->prefix().'restplus_event e ON e.event_id = d.fk_event';
+		// A purged event must not hide its deliveries, the log keeps them listed.
+		$sql .= ' LEFT JOIN '.$this->db->prefix().'restplus_event e ON e.event_id = d.fk_event';
 		$sql .= ' LEFT JOIN '.$this->db->prefix().'restplus_target t ON t.rowid = d.fk_target';
-		$sql .= ' WHERE e.entity = '.((int) $entity);
+		$sql .= ' WHERE (e.entity = '.((int) $entity).' OR e.event_id IS NULL)';
 		if ($targetId !== null) {
 			$sql .= ' AND d.fk_target = '.((int) $targetId);
 		}
@@ -462,14 +463,16 @@ class RestplusTargetAdmin
 	 */
 	public function replayDelivery(int $rowid, int $entity): bool
 	{
-		$sql = 'UPDATE '.$this->db->prefix().'restplus_delivery d';
-		$sql .= ' INNER JOIN '.$this->db->prefix().'restplus_event e ON e.event_id = d.fk_event';
-		$sql .= " SET d.status = '".$this->db->escape(RestplusWebhookEnqueue::STATUS_PENDING)."'";
-		$sql .= ', d.attempts = 0, d.next_attempt_at = \''.$this->db->idate(dol_now()).'\'';
-		$sql .= ', d.last_http_code = NULL, d.last_error = NULL, d.last_attempt_at = NULL';
-		$sql .= ' WHERE d.rowid = '.((int) $rowid);
-		$sql .= " AND d.status = '".$this->db->escape(RestplusWebhookEnqueue::STATUS_FAILED)."'";
-		$sql .= ' AND e.entity = '.((int) $entity);
+		// EXISTS instead of UPDATE with JOIN keeps the statement portable to PostgreSQL.
+		$sql = 'UPDATE '.$this->db->prefix().'restplus_delivery';
+		$sql .= " SET status = '".$this->db->escape(RestplusWebhookEnqueue::STATUS_PENDING)."'";
+		$sql .= ', attempts = 0, next_attempt_at = \''.$this->db->idate(dol_now()).'\'';
+		$sql .= ', last_http_code = NULL, last_error = NULL, last_attempt_at = NULL';
+		$sql .= ' WHERE rowid = '.((int) $rowid);
+		$sql .= " AND status = '".$this->db->escape(RestplusWebhookEnqueue::STATUS_FAILED)."'";
+		$sql .= ' AND EXISTS (SELECT 1 FROM '.$this->db->prefix().'restplus_event e';
+		$sql .= ' WHERE e.event_id = '.$this->db->prefix().'restplus_delivery.fk_event';
+		$sql .= ' AND e.entity = '.((int) $entity).')';
 
 		$resql = $this->db->query($sql);
 		if (!$resql) {

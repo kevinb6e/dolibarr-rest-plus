@@ -14,5 +14,6 @@
 -- along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 -- The unique index is the idempotency decision itself. Concurrent claims
--- collapse here, so no application level lock is needed.
+-- collapse here, so no application level lock is needed. endpoint stays at
+-- 64 characters so the index fits the 767 byte InnoDB key limit.
 ALTER TABLE llx_restplus_idempotencykey ADD UNIQUE INDEX uk_restplus_idempotencykey (entity, user_id, endpoint, key_hash);

@@ -14,5 +14,6 @@
 -- along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 -- The unique index is the bucket identity itself. Concurrent first claims
--- collapse here, so no application level lock is needed.
-ALTER TABLE llx_restplus_ratelimit ADD UNIQUE INDEX uk_restplus_ratelimit (api_key_hash);
+-- collapse here, so no application level lock is needed. The entity scopes
+-- the bucket, two entities sharing one key never share one bucket.
+ALTER TABLE llx_restplus_ratelimit ADD UNIQUE INDEX uk_restplus_ratelimit (entity, api_key_hash);
