@@ -30,6 +30,7 @@ require_once __DIR__.'/recurringinvoiceinput.class.php';
 require_once __DIR__.'/orderinput.class.php';
 require_once __DIR__.'/documentdownload.class.php';
 require_once __DIR__.'/creditnote.class.php';
+require_once __DIR__.'/invoicedelete.class.php';
 require_once __DIR__.'/idempotency.class.php';
 require_once __DIR__.'/ratelimit.class.php';
 require_once __DIR__.'/listquery.class.php';
@@ -1685,6 +1686,60 @@ class Restplus extends DolibarrApi
 		}
 
 		return $this->serializer->serializeInvoice($invoice, $thirdparty);
+	}
+
+	/**
+	 * Delete a draft invoice.
+	 *
+	 * Only the draft status is deletable. A validated invoice carries a
+	 * legal number and possibly payments, so erasing it would break the
+	 * numbering sequence. Credit notes are refused here and keep their
+	 * own endpoint, which external users cannot reach.
+	 *
+	 * @param int $id Invoice rowid
+	 * @return array<string,mixed> Identity of the deleted resource
+	 *
+	 * @url DELETE v1/invoices/{id}
+	 *
+	 * @throws RestException 403 Rights missing or access denied
+	 * @throws RestException 404 Invoice not found
+	 * @throws RestException 409 Non draft invoice or deletion refused
+	 *
+	 * @OA\Delete(
+	 *     path="/restplus/v1/invoices/{id}",
+	 *     summary="Delete a draft invoice",
+	 *     description="Only draft invoices can be deleted. Validated, paid or cancelled invoices answer 409. Credit notes answer 404 and keep their own endpoint.",
+	 *     @OA\Parameter(name="id", in="path", required=true, description="Invoice rowid", @OA\Schema(type="integer")),
+	 *     @OA\Response(response=200, description="Identity of the deleted resource", @OA\JsonContent(ref="#/components/schemas/DeleteResult")),
+	 *     @OA\Response(response=403, description="Rights missing or access denied", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=404, description="Invoice not found", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=409, description="Non draft invoice or deletion refused", @OA\JsonContent(ref="#/components/schemas/Error"))
+	 * )
+	 */
+	public function deleteInvoice($id)
+	{
+		$this->checkRateLimit();
+		if (!DolibarrApiAccess::$user->hasRight('facture', 'supprimer')) {
+			throw new RestException(403, 'Insufficient rights');
+		}
+
+		require_once DOL_DOCUMENT_ROOT.'/compta/facture/class/facture.class.php';
+
+		$invoice = new Facture($this->db);
+		if ($invoice->fetch(((int) $id)) <= 0 || (int) $invoice->type !== Facture::TYPE_STANDARD) {
+			throw new RestException(404, 'Invoice with id='.((int) $id).' not found');
+		}
+		if (!DolibarrApi::_checkAccessToResource('facture', $invoice->id)) {
+			throw new RestException(403, 'Access not allowed on invoice for login '.DolibarrApiAccess::$user->login);
+		}
+		RestplusInvoiceDelete::assertDraftStatus((int) $invoice->statut);
+
+		$result = $invoice->delete(DolibarrApiAccess::$user);
+		// Core answers 0 when the delete is refused and a negative value on
+		// error: neither means the invoice is gone.
+		RestplusInvoiceDelete::assertDeleteSucceeded((int) $result, (string) $invoice->error);
+
+		return array('id' => (int) $id, 'ref' => $invoice->ref, 'deleted' => true);
 	}
 
 	/**

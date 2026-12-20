@@ -74,6 +74,7 @@ require_once __DIR__.'/../../class/resourceinput.class.php';
 require_once __DIR__.'/../../class/receiptstore.class.php';
 require_once __DIR__.'/../../class/documentdownload.class.php';
 require_once __DIR__.'/../../class/creditnote.class.php';
+require_once __DIR__.'/../../class/invoicedelete.class.php';
 require_once __DIR__.'/../../class/journalentry.class.php';
 require_once __DIR__.'/../../class/idempotency.class.php';
 require_once __DIR__.'/../../class/ratelimit.class.php';
