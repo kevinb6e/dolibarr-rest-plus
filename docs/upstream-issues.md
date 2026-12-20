@@ -6,11 +6,12 @@ additively. This file tracks them.
 | # | Gap | Status | Upstream Issue |
 |---|-----|--------|----------------|
 | 1 | `POST /invoices` ignores nested `lines`, returns only rowid | **Filed** | [Dolibarr/dolibarr#44636](https://github.com/Dolibarr/dolibarr/issues/44636) |
-| 2 | Zero-match search: 404 for thirdparties vs `200 []` for contacts | Planned (ticket #13) | — |
-| 3 | Date format inconsistency (epoch vs string vs ISO 8601) | Planned (ticket #13) | — |
-| 4 | `num_paiement` silently ignored (only `num_payment` works) | Planned (ticket #13) | — |
-| 5 | Document download returns base64 JSON envelope | Planned (ticket #13) | — |
-| 6 | modWebhook: no HMAC, no retry, raw object dump payload | Planned (ticket #13) | — |
+| 2 | Zero-match inconsistency: lookup endpoints 404 vs list endpoints `200 []` | **Filed** | [Dolibarr/dolibarr#44637](https://github.com/Dolibarr/dolibarr/issues/44637) |
+| 3 | Date format inconsistency (epoch int vs `Y-m-d H:i:s` string, input parsing differs per endpoint) | **Filed** | [Dolibarr/dolibarr#44638](https://github.com/Dolibarr/dolibarr/issues/44638) |
+| 4 | `num_paiement` silently ignored (only `num_payment` bound) | **Filed** | [Dolibarr/dolibarr#44639](https://github.com/Dolibarr/dolibarr/issues/44639) |
+| 5 | Document download returns base64 JSON envelope (raw option proposed) | **Filed** | [Dolibarr/dolibarr#44640](https://github.com/Dolibarr/dolibarr/issues/44640) |
+| 6 | modWebhook: no HMAC, no retry, raw object dump payload | **Filed** | [Dolibarr/dolibarr#44641](https://github.com/Dolibarr/dolibarr/issues/44641) |
 
 Issues are filed as **issues only** in v1. PRs follow if maintainers are receptive —
-the module itself is the prototype.
+the module itself is the prototype. Each issue points at the module repo as a reference
+implementation of the proposed behavior.

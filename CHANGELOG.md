@@ -5,7 +5,7 @@ Format imitates the Prometheus changelog: one line per entry,
 `- [TAG] Component: sentence. #PR` under a `## <version> / <date>` heading.
 TAG: `NEW`, `FIX`, `CHANGE`, `PERF`, `SEC`, `DEPRECATE`, `REMOVE`.
 
-## Unreleased
+## 1.0.0 / 2026-12-20
 
 - [NEW] Project: initial plan — spec, 13 implementation issues, AGENTS.md. #1
 - [NEW] Skeleton: module descriptor (ID 145330), LICENSE, CHANGELOG, CONTRIBUTING, CI lint, ADRs. #1
@@ -23,3 +23,7 @@ TAG: `NEW`, `FIX`, `CHANGE`, `PERF`, `SEC`, `DEPRECATE`, `REMOVE`.
 - [FIX] Webhooks: default retry backoff aligned on the spec schedule +5m/+30m/+2h/+8h/+24h, max attempts now derived from the configured schedule. #11
 - [NEW] API: recurring invoice endpoints GET/POST/PUT/DELETE /dolibridge/v1/recurring-invoices with lines, strict collected validation, atomic create from scratch without burning an invoice number, and Idempotency-Key on POST. #14
 - [NEW] Webhooks: BILLREC_CREATE/MODIFY/DELETE map to recurringinvoice.created/updated/deleted, serialized through the shared whitelist serializer. #14
+- [NEW] Docs: README complete — 9-gap pitch, install, quickstart, full endpoint reference, webhook guide with PHP signature verification example, idempotency guide, error reference, compatibility matrix. #13
+- [NEW] Docs: 5 remaining upstream issues filed on Dolibarr/dolibarr (#44637 to #44641), tracker in docs/upstream-issues.md updated. #13
+- [NEW] Docs: ADR 0007 records the Dolistore submission deferral — v1.0.0 ships GitHub-first. #13
+- [FIX] Spec: idempotency table name corrected to llx_dolibridge_idempotencykey, matching the SQL files, in docs/SPEC.md and ADR 0004. #13

@@ -108,7 +108,7 @@ A **strictly additive** public Dolibarr module that ADDS endpoints under its own
 
 **Idempotency** (all bridge POST endpoints):
 - Header `Idempotency-Key: <client-generated unique string, e.g. UUID>`.
-- Scope: per **(API user + endpoint route + key)**. Storage: table `llx_dolibridge_idempotency` (user, endpoint, key hash SHA-256, request hash SHA-256 of raw body, response code + body snapshot, created/expires) with a **unique index on (user, endpoint, key hash)** — the database decides.
+- Scope: per **(API user + endpoint route + key)**. Storage: table `llx_dolibridge_idempotencykey` (user, endpoint, key hash SHA-256, request hash SHA-256 of raw body, response code + body snapshot, created/expires) with a **unique index on (user, endpoint, key hash)** — the database decides.
 - TTL **24h**; expired rows purged by a module cron job.
 - Same key + identical request → stored response replayed with header `X-Dolibridge-Idempotent-Replay: true`.
 - Same key + different payload → **422**. Concurrent in-flight same key → **409** (caught by the unique index).
@@ -145,7 +145,7 @@ A **strictly additive** public Dolibarr module that ADDS endpoints under its own
   2. `llx_dolibridge_target_event` — fk_target, event_type; unique (fk_target, event_type).
   3. `llx_dolibridge_event` — event_id (PK), entity, type, payload (JSON, stored once per occurrence), date_creation.
   4. `llx_dolibridge_delivery` — fk_event, fk_target, status (pending/sent/failed), attempts, next_attempt_at, last_http_code, last_error, last_attempt_at, date fields; unique (fk_event, fk_target). Serves as both queue and log.
-  5. `llx_dolibridge_idempotency` — see Idempotency above.
+  5. `llx_dolibridge_idempotencykey` — see Idempotency above.
 - **Admin UI:** one setup page, admin-only (`$user->admin`), three sections: (1) **Targets** — CRUD (label, URL, active), secret lifecycle (auto-generated on create, masked in list, rotate button), event-type checkboxes grouped by resource, "send test ping" button; (2) **Deliveries** — log list (event type, target, status, attempts, last HTTP code, created) with filters, detail view with full attempt history, replay button; (3) **Settings** — cron frequency, retry backoff schedule, timeout, idempotency TTL, signature tolerance, stored as Dolibarr constants with code defaults. **No REST config endpoints in v1** (v1.1 candidate: `/dolibridge/v1/webhooks`).
 
 ### Permissions

@@ -12,7 +12,7 @@ which is fragile.
 
 ## Decision
 
-`Idempotency-Key` header on all bridge POST endpoints. Table `llx_dolibridge_idempotency`
+`Idempotency-Key` header on all bridge POST endpoints. Table `llx_dolibridge_idempotencykey`
 with **unique index on (user, endpoint, key_hash)** — the database decides, not an
 in-process check.
 
