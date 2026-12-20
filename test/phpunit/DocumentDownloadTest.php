@@ -168,4 +168,89 @@ final class DocumentDownloadTest extends TestCase
 		$user = new \stdClass();
 		$this->assertTrue(RestplusDocumentDownload::checkObjectAccess($user, 'mycompany', 'ci-fixture.txt'));
 	}
+
+	public function testParseObjectIdReturnsZeroWhenAbsent(): void
+	{
+		// An absent object_id lets the caller fall back to original_file.
+		$this->assertSame(0, RestplusDocumentDownload::parseObjectId(''));
+	}
+
+	public function testParseObjectIdAcceptsAPositiveInteger(): void
+	{
+		$this->assertSame(42, RestplusDocumentDownload::parseObjectId('42'));
+		$this->assertSame(7, RestplusDocumentDownload::parseObjectId('007'));
+	}
+
+	public function testParseObjectIdRejectsInvalidValuesWith400(): void
+	{
+		// A present but invalid id is a bad parameter, refused before any
+		// access check so it never reaches the object fetch.
+		foreach (array('abc', '0', '-3', '4.5', '4a', '1e5') as $raw) {
+			try {
+				RestplusDocumentDownload::parseObjectId($raw);
+				$this->fail('Value '.$raw.' must throw');
+			} catch (RestException $e) {
+				$this->assertSame(400, $e->getCode(), 'Value '.$raw);
+				$this->assertSame('bad value for parameter object_id', $e->getMessage(), 'Value '.$raw);
+			}
+		}
+	}
+
+	public function testOriginalFileFromRefBuildsTheRefDirectoryPath(): void
+	{
+		$this->assertSame(
+			'FA2026-0042/FA2026-0042.pdf',
+			RestplusDocumentDownload::originalFileFromRef('FA2026-0042')
+		);
+	}
+
+	public function testOriginalFileFromRefSanitizesForbiddenCharacters(): void
+	{
+		// The ref carries user input, so filesystem forbidden characters
+		// must not reach the derived path.
+		$this->assertSame(
+			'FA2026_0042/FA2026_0042.pdf',
+			RestplusDocumentDownload::originalFileFromRef('FA2026/0042')
+		);
+	}
+
+	public function testOriginalFileFromRefKeepsParenthesesLikeCore(): void
+	{
+		// Draft objects carry a provisional ref with parentheses, and core
+		// keeps them in the directory name, so the resolution must too.
+		$this->assertSame(
+			'(PROV1)/(PROV1).pdf',
+			RestplusDocumentDownload::originalFileFromRef('(PROV1)')
+		);
+	}
+
+	public function testRefDirectoryMapCarriesReadRightsForEverySupportedModulepart(): void
+	{
+		// The download endpoint checks the read right before fetching the
+		// object, so every supported alias must pin its read right here.
+		$expected = array(
+			'facture' => array('facture', 'lire'),
+			'invoice' => array('facture', 'lire'),
+			'facture_fournisseur' => array('fournisseur', 'facture', 'lire'),
+			'invoice_supplier' => array('fournisseur', 'facture', 'lire'),
+			'supplier_invoice' => array('fournisseur', 'facture', 'lire'),
+			'commande' => array('commande', 'lire'),
+			'order' => array('commande', 'lire'),
+			'propal' => array('propal', 'lire'),
+			'proposal' => array('propal', 'lire'),
+			'contrat' => array('contrat', 'lire'),
+			'contract' => array('contrat', 'lire'),
+			'expedition' => array('expedition', 'lire'),
+			'shipment' => array('expedition', 'lire'),
+			'expensereport' => array('expensereport', 'lire'),
+			'fichinter' => array('fichinter', 'lire'),
+			'ficheinter' => array('fichinter', 'lire'),
+			'intervention' => array('fichinter', 'lire'),
+		);
+		foreach ($expected as $modulepart => $rights) {
+			$map = RestplusDocumentDownload::refDirectoryDocumentClass($modulepart);
+			$this->assertNotNull($map, 'Modulepart '.$modulepart);
+			$this->assertSame($rights, $map['read_rights'], 'Modulepart '.$modulepart);
+		}
+	}
 }

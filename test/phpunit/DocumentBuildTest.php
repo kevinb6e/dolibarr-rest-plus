@@ -23,7 +23,7 @@ use PHPUnit\Framework\TestCase;
 /**
  * Unit tests for the document build decisions of RestplusDocumentDownload.
  *
- * No database. No Dolibarr. The generable class map feeds the build
+ * No database. No Dolibarr. The ref-directory class map feeds the build
  * endpoint, so every supported alias and every refusal is pinned here.
  */
 final class DocumentBuildTest extends TestCase
@@ -31,35 +31,35 @@ final class DocumentBuildTest extends TestCase
 	public function testInvoiceAliasesResolveToFacture(): void
 	{
 		foreach (['facture', 'invoice'] as $alias) {
-			$map = RestplusDocumentDownload::generableDocumentClass($alias);
+			$map = RestplusDocumentDownload::refDirectoryDocumentClass($alias);
 			$this->assertNotNull($map, 'Alias '.$alias);
 			$this->assertSame('Facture', $map['class']);
 			$this->assertSame('facture', $map['element']);
-			$this->assertSame(['facture', 'creer'], $map['rights']);
+			$this->assertSame(['facture', 'creer'], $map['write_rights']);
 			$this->assertStringContainsString('facture.class.php', $map['file']);
 		}
 	}
 
 	public function testOrderAndProposalAliasesResolve(): void
 	{
-		$this->assertSame('Commande', RestplusDocumentDownload::generableDocumentClass('order')['class']);
-		$this->assertSame('Commande', RestplusDocumentDownload::generableDocumentClass('commande')['class']);
-		$this->assertSame('Propal', RestplusDocumentDownload::generableDocumentClass('proposal')['class']);
-		$this->assertSame('Propal', RestplusDocumentDownload::generableDocumentClass('propal')['class']);
+		$this->assertSame('Commande', RestplusDocumentDownload::refDirectoryDocumentClass('order')['class']);
+		$this->assertSame('Commande', RestplusDocumentDownload::refDirectoryDocumentClass('commande')['class']);
+		$this->assertSame('Propal', RestplusDocumentDownload::refDirectoryDocumentClass('proposal')['class']);
+		$this->assertSame('Propal', RestplusDocumentDownload::refDirectoryDocumentClass('propal')['class']);
 	}
 
 	public function testSupplierInvoiceAliasCarriesItsOwnRights(): void
 	{
-		$map = RestplusDocumentDownload::generableDocumentClass('supplier_invoice');
+		$map = RestplusDocumentDownload::refDirectoryDocumentClass('supplier_invoice');
 		$this->assertNotNull($map);
 		$this->assertSame('FactureFournisseur', $map['class']);
-		$this->assertSame(['fournisseur', 'facture', 'creer'], $map['rights']);
+		$this->assertSame(['fournisseur', 'facture', 'creer'], $map['write_rights']);
 	}
 
 	public function testUnsupportedModulepartsAreRefused(): void
 	{
 		foreach (['mrp', 'holiday', 'product', 'stock', 'societe', 'mycompany', ''] as $modulepart) {
-			$this->assertNull(RestplusDocumentDownload::generableDocumentClass($modulepart), 'Modulepart '.$modulepart);
+			$this->assertNull(RestplusDocumentDownload::refDirectoryDocumentClass($modulepart), 'Modulepart '.$modulepart);
 		}
 	}
 
