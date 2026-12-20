@@ -72,6 +72,7 @@ if ($action === 'update_settings') {
 		dolibarr_set_const($db, RestplusSettings::TIMEOUT, RestplusSettings::sanitizeTimeout(GETPOSTINT('timeout')), 'chaine', 0, '', $conf->entity);
 		dolibarr_set_const($db, RestplusSettings::IDEMPOTENCY_TTL, RestplusSettings::sanitizeIdempotencyTtl(GETPOSTINT('idempotency_ttl')), 'chaine', 0, '', $conf->entity);
 		dolibarr_set_const($db, RestplusSettings::SIGNATURE_TOLERANCE, RestplusSettings::sanitizeSignatureTolerance(GETPOSTINT('signature_tolerance')), 'chaine', 0, '', $conf->entity);
+		dolibarr_set_const($db, RestplusSettings::RATE_LIMIT_PER_MINUTE, RestplusSettings::sanitizeRateLimitPerMinute(GETPOSTINT('rate_limit')), 'chaine', 0, '', $conf->entity);
 
 		// The descriptor reads its frequency only at activation, so the cron
 		// row is updated too for the change to apply without reactivation.
@@ -124,6 +125,7 @@ $settingsRetrySchedule = implode(',', RestplusSettings::parseRetrySchedule(Restp
 $settingsTimeout = RestplusSettings::sanitizeTimeout(RestplusSettings::globalInt(RestplusSettings::TIMEOUT, 0));
 $settingsIdempotencyTtl = RestplusSettings::sanitizeIdempotencyTtl(RestplusSettings::globalInt(RestplusSettings::IDEMPOTENCY_TTL, 0));
 $settingsSignatureTolerance = RestplusSettings::sanitizeSignatureTolerance(RestplusSettings::globalInt(RestplusSettings::SIGNATURE_TOLERANCE, 0));
+$settingsRateLimit = RestplusSettings::sanitizeRateLimitPerMinute(RestplusSettings::globalInt(RestplusSettings::RATE_LIMIT_PER_MINUTE, 0));
 
 print '<br>';
 print load_fiche_titre($langs->trans('RestplusSettings'), '', '');
@@ -158,6 +160,11 @@ print '</td></tr>'."\n";
 print '<tr class="oddeven"><td>'.$langs->trans('RestplusSettingSignatureTolerance').'</td><td>';
 print '<input type="text" name="signature_tolerance" size="6" value="'.((int) $settingsSignatureTolerance).'">';
 print ' <span class="opacitymedium">'.$langs->trans('RestplusSettingSignatureToleranceHelp').'</span>';
+print '</td></tr>'."\n";
+
+print '<tr class="oddeven"><td>'.$langs->trans('RestplusSettingRateLimit').'</td><td>';
+print '<input type="text" name="rate_limit" size="6" value="'.((int) $settingsRateLimit).'">';
+print ' <span class="opacitymedium">'.$langs->trans('RestplusSettingRateLimitHelp').'</span>';
 print '</td></tr>'."\n";
 
 print '</table>';

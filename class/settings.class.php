@@ -34,12 +34,14 @@ class RestplusSettings
 	public const TIMEOUT = 'RESTPLUS_TIMEOUT';
 	public const IDEMPOTENCY_TTL = 'RESTPLUS_IDEMPOTENCY_TTL';
 	public const SIGNATURE_TOLERANCE = 'RESTPLUS_SIGNATURE_TOLERANCE';
+	public const RATE_LIMIT_PER_MINUTE = 'RESTPLUS_RATELIMIT_PER_MINUTE';
 
 	public const DEFAULT_CRON_FREQUENCY = 5;
 	public const DEFAULT_RETRY_SCHEDULE = '300,1800,7200,28800,86400';
 	public const DEFAULT_TIMEOUT = 10;
 	public const DEFAULT_IDEMPOTENCY_TTL = 86400;
 	public const DEFAULT_SIGNATURE_TOLERANCE = 300;
+	public const DEFAULT_RATE_LIMIT_PER_MINUTE = 100;
 
 	/**
 	 * @var DoliDB|null Database handler, null in the unit suite
@@ -219,6 +221,17 @@ class RestplusSettings
 	public static function sanitizeSignatureTolerance(int $value): int
 	{
 		return self::sanitizeInt($value, self::DEFAULT_SIGNATURE_TOLERANCE, 0, 86400);
+	}
+
+	/**
+	 * Sanitize the rate limit in requests per minute.
+	 *
+	 * @param int $value Candidate value
+	 * @return int Requests per minute, 1 minimum
+	 */
+	public static function sanitizeRateLimitPerMinute(int $value): int
+	{
+		return self::sanitizeInt($value, self::DEFAULT_RATE_LIMIT_PER_MINUTE, 1);
 	}
 
 	/**

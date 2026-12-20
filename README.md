@@ -444,6 +444,32 @@ curl -X POST https://example.com/api/index.php/restplus/v1/invoices \
   -d '{"socid": 7, "lines": [{"desc": "Consulting", "subprice": 1999, "qty": 2, "tva_tx": 20}]}'
 ```
 
+## Rate limiting
+
+Write endpoints (POST, PUT, DELETE) are rate limited per API key with a token bucket.
+Read endpoints (GET) are not limited.
+
+- **Limit:** 100 requests per minute by default (`RESTPLUS_RATELIMIT_PER_MINUTE`, tunable
+  on the admin setup page). Tokens accrue continuously, so a burst never waits for a
+  window boundary.
+- **Exceeded:** 429 with a `Retry-After` header telling when one full token is available
+  again.
+- **Headers:** every write response carries `X-RateLimit-Limit` and
+  `X-RateLimit-Remaining`.
+- **Storage:** the bucket state lives in `llx_restplus_ratelimit`, keyed by the SHA-256
+  hash of the API key. Only the hash is stored, never the raw key.
+
+```bash
+# A write beyond the limit answers 429 with the retry delay.
+curl -i -X POST https://example.com/api/index.php/restplus/v1/invoices \
+  -H "DOLAPIKEY: mykey" -H "Content-Type: application/json" \
+  -d '{"socid": 7, "lines": [{"desc": "Consulting", "subprice": 1999, "qty": 1, "tva_tx": 20}]}'
+# HTTP/1.1 429 Too Many Requests
+# Retry-After: 1
+# X-RateLimit-Limit: 100
+# X-RateLimit-Remaining: 0
+```
+
 ## Error reference
 
 Errors throw `RestException` like core endpoints and inherit Restler's standard error
@@ -457,6 +483,7 @@ serialization — no custom envelope.
 | 404 | Invoice / thirdparty / recurring invoice / file not found |
 | 409 | Idempotency key already being processed (concurrent same key) |
 | 422 | Idempotency key reused with a different payload |
+| 429 | Rate limit exceeded on a write endpoint (`Retry-After` header tells when to retry) |
 | 500 | Creation failed (core error detail carried) |
 | 503 | Database error when retrieving a list |
 
