@@ -7,6 +7,8 @@ TAG: `NEW`, `FIX`, `CHANGE`, `PERF`, `SEC`, `DEPRECATE`, `REMOVE`.
 
 ## Unreleased
 
+- [REMOVE] SQL: drop `sql/dolibarr_allversions.sql`, the duplicated schema mirror. The per-table `llx_*.sql` + `.key.sql` files are the single source of truth (loaded at activation); core `upgrade.php` re-ran the mirror's non-idempotent CREATE TABLEs once per core migration file, and `SchemaSqlTest` drift checks enforced keeping two copies aligned. Future schema changes on existing installs go through version-gated ALTERs in the descriptor `init()`.
+
 - [FIX] Accounting: journal-entry multicurrency_amount serializes as a decimal string with up to 8 fractional digits, day filters keep the input calendar day, doc_date and balance period dates emit Y-m-d, and the piece filter uses prefix matching instead of a full-scan leading wildcard. #38
 - [PERF] Accounting: trial balance reads one ledger scan and computes count, period totals and paging from the grouped rows instead of scanning three times. #38
 - [SEC] API: query parameters read through the single-value guard reject array input (?name[]=x) with 400, checked on the raw request before GETPOST sanitization (most GETPOST filters cast arrays to the string "Array", so checking the sanitized result cannot work). Previously sortfield/sortorder arrays reached string-typed helpers as a 500 TypeError; other filters silently became "Array". GETPOSTINT parameters still coerce arrays to 0. #38

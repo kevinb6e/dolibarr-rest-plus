@@ -20,12 +20,12 @@ declare(strict_types=1);
 use PHPUnit\Framework\TestCase;
 
 /**
- * Consistency tests between the individual SQL files and dolibarr_allversions.sql.
+ * Schema tests on the individual SQL files (the single source of truth,
+ * loaded at activation by _load_tables).
  *
- * The two mechanisms must stay aligned, otherwise a fresh install and an
- * upgraded install end up with different schemas. The index size test
- * guards the InnoDB 767 byte key limit that old MySQL and MariaDB
- * configurations enforce, with utf8mb4 worst case bytes per character.
+ * The index size test guards the InnoDB 767 byte key limit that old MySQL
+ * and MariaDB configurations enforce, with utf8mb4 worst case bytes per
+ * character.
  */
 final class SchemaSqlTest extends TestCase
 {
@@ -123,56 +123,6 @@ final class SchemaSqlTest extends TestCase
 		}
 		// A type this test cannot size must not silent-pass the limit check.
 		throw new RuntimeException('Unknown column type to size: '.$type);
-	}
-
-	public function testIndividualTablesMatchAllversions(): void
-	{
-		$individual = array();
-		foreach (glob(self::SQL_DIR.'/llx_restplus_*.sql') as $file) {
-			if (str_ends_with($file, '.key.sql')) {
-				continue;
-			}
-			$individual = array_merge($individual, $this->columnsFromFile($file));
-		}
-		ksort($individual);
-		$allversions = $this->columnsFromFile(self::SQL_DIR.'/dolibarr_allversions.sql');
-
-		$this->assertSame($individual, $allversions, 'allversions.sql tables drifted from the individual llx_*.sql files');
-	}
-
-	public function testIndividualIndexesMatchAllversions(): void
-	{
-		$individual = array();
-		foreach (glob(self::SQL_DIR.'/llx_restplus_*.key.sql') as $file) {
-			$individual = array_merge($individual, $this->indexesFromFile($file));
-		}
-		ksort($individual);
-		$allversions = $this->indexesFromFile(self::SQL_DIR.'/dolibarr_allversions.sql');
-
-		$this->assertSame($individual, $allversions, 'allversions.sql indexes drifted from the individual .key.sql files');
-	}
-
-	public function testIfNotExistsUsageIsAlignedBetweenBothMechanisms(): void
-	{
-		foreach (glob(self::SQL_DIR.'/llx_restplus_*.sql') as $file) {
-			if (str_ends_with($file, '.key.sql')) {
-				continue;
-			}
-			$individual = $this->normalize((string) file_get_contents($file));
-			$allversions = $this->normalize((string) file_get_contents(self::SQL_DIR.'/dolibarr_allversions.sql'));
-			if (preg_match('/create table (if not exists )?(\w+)/', $individual, $match) !== 1) {
-				continue;
-			}
-			$pattern = '/create table (if not exists )?'.preg_quote($match[2], '/').'\s*\(/';
-			if (preg_match($pattern, $allversions, $allMatch) !== 1) {
-				$this->fail('Table '.$match[2].' missing from allversions.sql');
-			}
-			$this->assertSame(
-				($match[1] ?? '') !== '',
-				($allMatch[1] ?? '') !== '',
-				'IF NOT EXISTS usage differs for table '.$match[2]
-			);
-		}
 	}
 
 	public function testIndexesFitTheInnoDBKeyByteLimit(): void

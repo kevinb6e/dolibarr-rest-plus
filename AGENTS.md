@@ -80,6 +80,13 @@ serialization. Document specific statuses: 400, 404, 409, 422.
 version-conditional code; if unavoidable, isolate in one documented compat helper class covered
 by tests. CI matrix: oldest supported + latest stable.
 
+**Schema — one source of truth.** The per-table `sql/llx_*.sql` + `.key.sql` files (loaded at
+activation by `_load_tables`) are the ONLY schema definition. Do not add a `dolibarr_allversions.sql`
+mirror (deleted: it duplicated the schema, and core `upgrade.php` re-ran its non-idempotent
+CREATE TABLEs once per core migration file). When the schema changes, existing installs get the
+change via version-gated ALTERs in the descriptor `init()` (compare a stored module version
+constant, run the ALTER, bump it) — Dolibarr has no per-module migration runner.
+
 ## Security patterns (learned from review)
 
 **Entity isolation — every query, every fetch.** All SQL queries MUST filter on entity:

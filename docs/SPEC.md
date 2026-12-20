@@ -140,7 +140,7 @@ A **strictly additive** public Dolibarr module that ADDS endpoints under its own
 - **Delivery model:** the trigger handler **never performs HTTP** (Dolibarr triggers run inside the object's DB transaction; provider I/O never inside a transaction) — it only inserts event + delivery rows in the same transaction (atomic with the object change). A module-declared **cron job** (descriptor `cronjobs`, default every 5 minutes, configurable) performs deliveries outside any transaction.
 - **Retry policy:** attempt timeout 10s (configurable); success = any 2xx; on failure retry with backoff **+5min, +30min, +2h, +8h, +24h** (5 retries, ~24h window; configurable constants). Semantics: **at-least-once, ordering not guaranteed** — receivers must dedupe on event `id` (documented prominently in README).
 - **Exhaustion:** delivery marked `failed` with full attempt history (HTTP code, error, duration) retained; **manual replay** from the admin UI re-queues the delivery, sending the **stored payload with a fresh signature timestamp**.
-- **Schema** — 5 tables, all `llx_restplus_*` prefix, SQL files per modulebuilder convention (`llx_*.sql` + `.key.sql` + `data.sql` + `dolibarr_allversions.sql` for version migrations):
+- **Schema** — 5 tables, all `llx_restplus_*` prefix, SQL files per modulebuilder convention (`llx_*.sql` + `.key.sql`, loaded at activation by `_load_tables`):
   1. `llx_restplus_target` — rowid, entity, label, url, secret, active, date fields.
   2. `llx_restplus_target_event` — fk_target, event_type; unique (fk_target, event_type).
   3. `llx_restplus_event` — event_id (PK), entity, type, payload (JSON, stored once per occurrence), date_creation.
@@ -159,7 +159,7 @@ A **strictly additive** public Dolibarr module that ADDS endpoints under its own
 - Depend **only on stable APIs**: business classes (`Facture`, `Societe`, `Contact`, `Paiement`), trigger system, cron, `$db` abstraction, `GETPOST`, `getURLContent`, `DolibarrApi` base class + Restler `@url` annotations.
 - **Never reference core API classes** (they get renamed — `api_facture` → `api_invoices` precedent) or Restler internals beyond annotations.
 - Avoid version-conditional code; if unavoidable, isolate it in **one** documented compat helper class covered by tests.
-- Module upgrades via descriptor version bump + `dolibarr_allversions.sql` migration scripts. Every release runs the full CI matrix and updates the README compatibility table.
+- Module upgrades via descriptor version bump; schema changes on existing installs run as version-gated ALTERs in the descriptor `init()` (compared against a stored module version constant). The per-table `llx_*.sql` files are the single source of truth for the schema — no duplicated migration mirror file. Every release runs the full CI matrix and updates the README compatibility table.
 
 ### Upstream contribution track
 
