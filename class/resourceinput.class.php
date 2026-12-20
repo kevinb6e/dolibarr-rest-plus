@@ -40,18 +40,23 @@ class RestplusResourceInput extends RestplusInvoiceInput
 	/** @var callable|null */
 	private $validator;
 
+	/** @var array<string,string> Public alias name to canonical field name */
+	private array $aliases;
+
 	/**
 	 * @param array<string,string> $headerFields Header field type map
 	 * @param array<string,string> $lineFields   Line field type map, empty when the resource has no lines
 	 * @param array<int,string>    $required     Mandatory header fields on create
 	 * @param callable|null        $validator    Optional extra validator returning error strings
+	 * @param array<string,string> $aliases      Public alias name to canonical field name
 	 */
-	public function __construct(array $headerFields, array $lineFields = [], array $required = [], ?callable $validator = null)
+	public function __construct(array $headerFields, array $lineFields = [], array $required = [], ?callable $validator = null, array $aliases = [])
 	{
 		$this->headerFields = $headerFields;
 		$this->lineFields = $lineFields;
 		$this->required = $required;
 		$this->validator = $validator;
+		$this->aliases = $aliases;
 	}
 
 	/**
@@ -192,6 +197,8 @@ class RestplusResourceInput extends RestplusInvoiceInput
 	 */
 	public static function thirdparty(): self
 	{
+		// Core names the property name where v1 said nom. Accept both so a
+		// consumer written against the core vocabulary keeps working.
 		return new self([
 			'nom' => self::TYPE_STRING,
 			'name_alias' => self::TYPE_STRING,
@@ -220,6 +227,7 @@ class RestplusResourceInput extends RestplusInvoiceInput
 			'idprof6' => self::TYPE_STRING,
 			'tva_intra' => self::TYPE_STRING,
 			'tva_assuj' => self::TYPE_INT,
+			'country_code' => self::TYPE_STRING,
 			'note_private' => self::TYPE_STRING,
 			'note_public' => self::TYPE_STRING,
 			'currency_code' => self::TYPE_STRING,
@@ -239,7 +247,7 @@ class RestplusResourceInput extends RestplusInvoiceInput
 			'import_key' => self::TYPE_STRING,
 			'entity' => self::TYPE_INT,
 			'caller' => self::TYPE_STRING,
-		], [], ['nom']);
+		], [], ['nom'], null, ['name' => 'nom']);
 	}
 
 	/**
@@ -392,10 +400,11 @@ class RestplusResourceInput extends RestplusInvoiceInput
 	{
 		$header = [];
 		foreach ($data as $field => $value) {
-			if ($field === 'lines' || $value === null || !isset($this->headerFields[$field])) {
+			$canonical = $this->aliases[$field] ?? $field;
+			if ($field === 'lines' || $value === null || !isset($this->headerFields[$canonical])) {
 				continue;
 			}
-			$header[$field] = $this->convert($value, $this->headerFields[$field]);
+			$header[$canonical] = $this->convert($value, $this->headerFields[$canonical]);
 		}
 		return $header;
 	}
@@ -427,18 +436,28 @@ class RestplusResourceInput extends RestplusInvoiceInput
 			if ($field === 'lines') {
 				continue;
 			}
-			if (!isset($this->headerFields[$field])) {
+			$canonical = $this->aliases[$field] ?? $field;
+			if (!isset($this->headerFields[$canonical])) {
 				$errors[] = "Unknown field '".$field."'";
 				continue;
 			}
-			foreach ($this->checkType("Field '".$field."'", $value, $this->headerFields[$field]) as $error) {
+			if ($canonical !== $field && array_key_exists($canonical, $data)) {
+				// One value under two keys. Picking one silently would hide a consumer bug.
+				$errors[] = "Fields '".$canonical."' and '".$field."' are aliases, send only one";
+				continue;
+			}
+			foreach ($this->checkType("Field '".$field."'", $value, $this->headerFields[$canonical]) as $error) {
 				$errors[] = $error;
 			}
 		}
 
 		if ($creation) {
 			foreach ($this->required as $field) {
-				if (!array_key_exists($field, $data) || $data[$field] === null) {
+				$provided = array_key_exists($field, $data) && $data[$field] !== null;
+				foreach (array_keys($this->aliases, $field, true) as $alias) {
+					$provided = $provided || (array_key_exists($alias, $data) && $data[$alias] !== null);
+				}
+				if (!$provided) {
 					$errors[] = "Field '".$field."' is mandatory";
 				}
 			}

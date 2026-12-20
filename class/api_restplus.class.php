@@ -157,15 +157,25 @@ require_once __DIR__.'/accounting.class.php';
  * )
  * @OA\Schema(
  *     schema="Thirdparty",
- *     description="Serialized thirdparty. contacts appears only on the single read with include=contacts.",
+ *     description="Serialized thirdparty. contacts appears only on the single read with include=contacts. Both vocabulary twins are exposed like the core API does: nom and name, country_id and country_code. The creation timestamp travels as date_creation, the property core actually sets.",
  *     @OA\Property(property="id", type="integer"),
  *     @OA\Property(property="nom", type="string"),
+ *     @OA\Property(property="name", type="string", description="Core-compatible twin of nom"),
  *     @OA\Property(property="name_alias", type="string"),
  *     @OA\Property(property="email", type="string"),
  *     @OA\Property(property="phone", type="string"),
+ *     @OA\Property(property="address", type="string"),
+ *     @OA\Property(property="zip", type="string"),
+ *     @OA\Property(property="town", type="string"),
+ *     @OA\Property(property="country_id", type="integer"),
+ *     @OA\Property(property="country_code", type="string", description="Core-compatible twin of country_id"),
+ *     @OA\Property(property="tva_intra", type="string"),
+ *     @OA\Property(property="ref_ext", type="string"),
  *     @OA\Property(property="client", type="integer"),
  *     @OA\Property(property="fournisseur", type="integer"),
+ *     @OA\Property(property="code_client", type="string"),
  *     @OA\Property(property="datec", type="string", format="date-time"),
+ *     @OA\Property(property="date_creation", type="string", format="date-time", description="Creation timestamp, the property core sets on Societe"),
  *     @OA\Property(property="contacts", type="array", @OA\Items(ref="#/components/schemas/Contact"))
  * )
  * @OA\Schema(
@@ -524,9 +534,10 @@ require_once __DIR__.'/accounting.class.php';
  * )
  * @OA\Schema(
  *     schema="ThirdpartyInput",
- *     description="Thirdparty create or update input. Unknown fields are rejected with 400.",
+ *     description="Thirdparty create or update input. Unknown fields are rejected with 400. nom also accepts the core-compatible alias name. country_code is resolved to country_id when country_id is absent, like the core API does.",
  *     required={"nom"},
- *     @OA\Property(property="nom", type="string"),
+ *     @OA\Property(property="nom", type="string", description="Mandatory on create. The core-compatible alias name is accepted instead."),
+ *     @OA\Property(property="name", type="string", description="Core-compatible alias of nom"),
  *     @OA\Property(property="name_alias", type="string"),
  *     @OA\Property(property="email", type="string"),
  *     @OA\Property(property="phone", type="string"),
@@ -535,7 +546,11 @@ require_once __DIR__.'/accounting.class.php';
  *     @OA\Property(property="address", type="string"),
  *     @OA\Property(property="zip", type="string"),
  *     @OA\Property(property="town", type="string"),
- *     @OA\Property(property="country_id", type="integer")
+ *     @OA\Property(property="country_id", type="integer"),
+ *     @OA\Property(property="country_code", type="string", description="Resolved to country_id when country_id is absent"),
+ *     @OA\Property(property="tva_intra", type="string"),
+ *     @OA\Property(property="ref_ext", type="string"),
+ *     @OA\Property(property="code_client", type="string")
  * )
  * @OA\Schema(
  *     schema="ThirdpartyStats",
@@ -5836,12 +5851,12 @@ class Restplus extends DolibarrApi
 	 * Create a thirdparty.
 	 *
 	 * @param array $request_data Thirdparty fields
-	 * @return array<string,mixed> Serialized thirdparty
+	 * @return array<string,mixed> Complete serialized thirdparty, echoing what the provider stored
 	 *
 	 * @url POST v1/thirdparties
 	 * @status 201
 	 *
-	 * @throws RestException 400 Validation failed
+	 * @throws RestException 400 Validation failed or unknown country_code
 	 * @throws RestException 403 Rights missing
 	 * @throws RestException 409 Idempotency key already being processed
 	 * @throws RestException 422 Idempotency key reused with a different payload
@@ -5852,8 +5867,8 @@ class Restplus extends DolibarrApi
 	 *     summary="Create a thirdparty",
 	 *     @OA\Parameter(name="Idempotency-Key", in="header", @OA\Schema(type="string")),
 	 *     @OA\RequestBody(required=true, @OA\JsonContent(ref="#/components/schemas/ThirdpartyInput")),
-	 *     @OA\Response(response=201, description="Serialized thirdparty", @OA\JsonContent(ref="#/components/schemas/Thirdparty")),
-	 *     @OA\Response(response=400, description="Validation failed", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=201, description="Complete serialized thirdparty, echoing what the provider stored", @OA\JsonContent(ref="#/components/schemas/Thirdparty")),
+	 *     @OA\Response(response=400, description="Validation failed or unknown country_code", @OA\JsonContent(ref="#/components/schemas/Error")),
 	 *     @OA\Response(response=403, description="Rights missing", @OA\JsonContent(ref="#/components/schemas/Error")),
 	 *     @OA\Response(response=409, description="Idempotency key already being processed", @OA\JsonContent(ref="#/components/schemas/Error")),
 	 *     @OA\Response(response=422, description="Idempotency key reused with a different payload", @OA\JsonContent(ref="#/components/schemas/Error")),
@@ -5888,6 +5903,20 @@ class Restplus extends DolibarrApi
 		if (isset($data['entity']) && ((int) $data['entity']) !== ((int) $conf->entity)) {
 			throw new RestException(403, 'Creating with entity='.((int) $data['entity']).' MUST match the entity of your API user');
 		}
+		if (isset($data['country_code'])) {
+			// Core resolves the code itself on recent versions only. Resolve here
+			// so every supported version stores the same country_id. The code
+			// leaves the payload before the property loop because llx_societe
+			// has no such column.
+			if (!isset($data['country_id'])) {
+				$countryId = (int) dol_getIdFromCode($this->db, (string) $data['country_code'], 'c_country', 'code', 'rowid');
+				if ($countryId <= 0) {
+					throw new RestException(400, 'Unknown country_code');
+				}
+				$data['country_id'] = $countryId;
+			}
+			unset($data['country_code']);
+		}
 		$thirdparty = new Societe($this->db);
 		foreach ($input->normalizeHeader($data) as $field => $value) {
 			if ($field === 'caller') {
@@ -5918,11 +5947,11 @@ class Restplus extends DolibarrApi
 	 *
 	 * @param int $id Thirdparty rowid
 	 * @param array $request_data Partial thirdparty fields
-	 * @return array<string,mixed> Serialized thirdparty
+	 * @return array<string,mixed> Complete serialized thirdparty, echoing what the provider stored
 	 *
 	 * @url PUT v1/thirdparties/{id}
 	 *
-	 * @throws RestException 400 Validation failed
+	 * @throws RestException 400 Validation failed or unknown country_code
 	 * @throws RestException 403 Rights missing or access denied
 	 * @throws RestException 404 Thirdparty not found
 	 * @throws RestException 500 Update failed
@@ -5932,8 +5961,8 @@ class Restplus extends DolibarrApi
 	 *     summary="Update a thirdparty",
 	 *     @OA\Parameter(name="id", in="path", required=true, @OA\Schema(type="integer")),
 	 *     @OA\RequestBody(required=true, @OA\JsonContent(ref="#/components/schemas/ThirdpartyInput")),
-	 *     @OA\Response(response=200, description="Serialized thirdparty", @OA\JsonContent(ref="#/components/schemas/Thirdparty")),
-	 *     @OA\Response(response=400, description="Validation failed", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=200, description="Complete serialized thirdparty, echoing what the provider stored", @OA\JsonContent(ref="#/components/schemas/Thirdparty")),
+	 *     @OA\Response(response=400, description="Validation failed or unknown country_code", @OA\JsonContent(ref="#/components/schemas/Error")),
 	 *     @OA\Response(response=403, description="Rights missing", @OA\JsonContent(ref="#/components/schemas/Error")),
 	 *     @OA\Response(response=404, description="Thirdparty not found", @OA\JsonContent(ref="#/components/schemas/Error")),
 	 *     @OA\Response(response=500, description="Update failed", @OA\JsonContent(ref="#/components/schemas/Error"))
@@ -5963,6 +5992,20 @@ class Restplus extends DolibarrApi
 		}
 		if (isset($data['entity']) && ((int) $data['entity']) !== ((int) $conf->entity)) {
 			throw new RestException(403, 'Updating with entity='.((int) $data['entity']).' MUST match the entity of your API user');
+		}
+		if (isset($data['country_code'])) {
+			// Core resolves the code itself on recent versions only. Resolve here
+			// so every supported version stores the same country_id. The code
+			// leaves the payload before the property loop because llx_societe
+			// has no such column.
+			if (!isset($data['country_id'])) {
+				$countryId = (int) dol_getIdFromCode($this->db, (string) $data['country_code'], 'c_country', 'code', 'rowid');
+				if ($countryId <= 0) {
+					throw new RestException(400, 'Unknown country_code');
+				}
+				$data['country_id'] = $countryId;
+			}
+			unset($data['country_code']);
 		}
 		foreach ($input->normalizeHeader($data) as $field => $value) {
 			if ($field === 'caller') {
