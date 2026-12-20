@@ -17,6 +17,7 @@
 
 declare(strict_types=1);
 
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -209,33 +210,50 @@ final class OpenApiSpecTest extends TestCase
 		}
 	}
 
-	public function testPreExistingOperationContractsArePinned(): void
+	/**
+	 * One dataset per pinned operation, so a single run reports the drift of
+	 * every operation instead of stopping at the first failure.
+	 *
+	 * @return array<string,array{0: string, 1: string, 2: array}> Dataset name => arguments
+	 */
+	public static function pinnedContractProvider(): array
 	{
-		$spec = self::spec();
+		$cases = array();
 		foreach (self::PINNED_CONTRACTS as $path => $methods) {
 			foreach ($methods as $method => $contract) {
-				$operation = $spec['paths'][$path][$method] ?? null;
-				$this->assertIsArray($operation, "Pinned operation $method $path is missing from the spec");
-				$names = array_column($operation['parameters'] ?? array(), 'name');
-				foreach ($contract['params'] as $param) {
-					$this->assertContains($param, $names, "$method $path lost its '$param' parameter documentation");
-				}
-				$schema = self::responseSchema($operation, '200');
-				if (isset($contract['responseRef'])) {
-					$this->assertSame(
-						'#/components/schemas/'.$contract['responseRef'],
-						$schema['$ref'] ?? null,
-						"$method $path 200 response lost its ".$contract['responseRef']." schema"
-					);
-				}
-				if (isset($contract['listRef'])) {
-					$this->assertSame(
-						'#/components/schemas/'.$contract['listRef'],
-						$schema['properties']['data']['items']['$ref'] ?? null,
-						"$method $path 200 response lost its ".$contract['listRef']." list schema"
-					);
-				}
+				$cases[$method.' '.$path] = array($path, $method, $contract);
 			}
+		}
+		return $cases;
+	}
+
+	#[DataProvider('pinnedContractProvider')]
+	public function testPinnedContract(string $path, string $method, array $contract): void
+	{
+		$spec = self::spec();
+		$operation = $spec['paths'][$path][$method] ?? null;
+		$this->assertIsArray($operation, "Pinned operation $method $path is missing from the spec");
+		$names = array_column($operation['parameters'] ?? array(), 'name');
+		$missing = array_values(array_diff($contract['params'], $names));
+		$this->assertSame(
+			array(),
+			$missing,
+			"$method $path lost parameter documentation: ".implode(', ', $missing)
+		);
+		$schema = self::responseSchema($operation, '200');
+		if (isset($contract['responseRef'])) {
+			$this->assertSame(
+				'#/components/schemas/'.$contract['responseRef'],
+				$schema['$ref'] ?? null,
+				"$method $path 200 response lost its ".$contract['responseRef']." schema"
+			);
+		}
+		if (isset($contract['listRef'])) {
+			$this->assertSame(
+				'#/components/schemas/'.$contract['listRef'],
+				$schema['properties']['data']['items']['$ref'] ?? null,
+				"$method $path 200 response lost its ".$contract['listRef']." list schema"
+			);
 		}
 	}
 
