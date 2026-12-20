@@ -8,7 +8,7 @@ PHP 8.1+ / Dolibarr 20.0+. Repo root **is** the module directory — deploy = co
 
 Technical root word: `dolibridge` (dir, descriptor `modDolibridge`, API class `api_dolibridge`,
 URL root `/dolibridge/v1/`). Repo/brand name: `dolibarr-api-bridge`.
-Module numeric ID: **145330** (reserved on the Dolibarr wiki).
+Module numeric ID: **145330** (planned — wiki reservation pending, see issue #02).
 
 ## Repo state
 
