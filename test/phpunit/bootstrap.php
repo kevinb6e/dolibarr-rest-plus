@@ -24,3 +24,4 @@ require_once __DIR__.'/../../class/datenormalizer.class.php';
 require_once __DIR__.'/../../class/serializer.class.php';
 require_once __DIR__.'/../../class/invoiceinput.class.php';
 require_once __DIR__.'/../../class/documentdownload.class.php';
+require_once __DIR__.'/../../class/webhookenqueue.class.php';

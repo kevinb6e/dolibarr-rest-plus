@@ -1,0 +1,269 @@
+<?php
+/* Copyright (C) 2026		Kevin Bataille		<kevin.bataille@cyanet.fr>
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program. If not, see <https://www.gnu.org/licenses/>.
+ */
+
+declare(strict_types=1);
+
+require_once __DIR__.'/serializer.class.php';
+
+/**
+ * Webhook event enqueue helper for the Dolibridge module.
+ *
+ * Triggers run inside the business object transaction, so this helper only
+ * inserts queue rows and never performs HTTP. The delivery cron reads the
+ * queue later, outside any transaction. Pure methods stay free of Dolibarr
+ * dependencies so the unit suite runs without an install.
+ */
+class DolibridgeWebhookEnqueue
+{
+	public const EVENT_INVOICE_CREATED = 'invoice.created';
+	public const EVENT_INVOICE_UPDATED = 'invoice.updated';
+	public const EVENT_INVOICE_DELETED = 'invoice.deleted';
+	public const EVENT_INVOICE_VALIDATED = 'invoice.validated';
+	public const EVENT_INVOICE_UNVALIDATED = 'invoice.unvalidated';
+	public const EVENT_INVOICE_CANCELLED = 'invoice.cancelled';
+	public const EVENT_INVOICE_PAID = 'invoice.paid';
+	public const EVENT_INVOICE_UNPAID = 'invoice.unpaid';
+	public const EVENT_THIRDPARTY_CREATED = 'thirdparty.created';
+	public const EVENT_THIRDPARTY_UPDATED = 'thirdparty.updated';
+	public const EVENT_THIRDPARTY_DELETED = 'thirdparty.deleted';
+	public const EVENT_THIRDPARTY_LINKED = 'thirdparty.linked';
+	public const EVENT_THIRDPARTY_UNLINKED = 'thirdparty.unlinked';
+	public const EVENT_CONTACT_CREATED = 'contact.created';
+	public const EVENT_CONTACT_UPDATED = 'contact.updated';
+	public const EVENT_CONTACT_DELETED = 'contact.deleted';
+	public const EVENT_CONTACT_STATUS_CHANGED = 'contact.status-changed';
+
+	public const STATUS_PENDING = 'pending';
+	public const STATUS_SENT = 'sent';
+	public const STATUS_FAILED = 'failed';
+
+	/**
+	 * @var array<string,string> Map of Dolibarr trigger code to dot notation event type
+	 */
+	public const TRIGGER_EVENT_MAP = [
+		'BILL_CREATE' => self::EVENT_INVOICE_CREATED,
+		'BILL_MODIFY' => self::EVENT_INVOICE_UPDATED,
+		'BILL_DELETE' => self::EVENT_INVOICE_DELETED,
+		'BILL_VALIDATE' => self::EVENT_INVOICE_VALIDATED,
+		'BILL_UNVALIDATE' => self::EVENT_INVOICE_UNVALIDATED,
+		'BILL_CANCEL' => self::EVENT_INVOICE_CANCELLED,
+		'BILL_PAYED' => self::EVENT_INVOICE_PAID,
+		'BILL_UNPAYED' => self::EVENT_INVOICE_UNPAID,
+		'COMPANY_CREATE' => self::EVENT_THIRDPARTY_CREATED,
+		'COMPANY_MODIFY' => self::EVENT_THIRDPARTY_UPDATED,
+		'COMPANY_DELETE' => self::EVENT_THIRDPARTY_DELETED,
+		'COMPANY_LINK' => self::EVENT_THIRDPARTY_LINKED,
+		'COMPANY_UNLINK' => self::EVENT_THIRDPARTY_UNLINKED,
+		'CONTACT_CREATE' => self::EVENT_CONTACT_CREATED,
+		'CONTACT_MODIFY' => self::EVENT_CONTACT_UPDATED,
+		'CONTACT_DELETE' => self::EVENT_CONTACT_DELETED,
+		'CONTACT_ENABLEDISABLE' => self::EVENT_CONTACT_STATUS_CHANGED,
+	];
+
+	/**
+	 * @var DoliDB|null Database handler, null in the unit suite
+	 */
+	protected $db;
+
+	/**
+	 * @var DolibridgeSerializer Shared whitelist serializer, one whitelist feeds both surfaces
+	 */
+	private DolibridgeSerializer $serializer;
+
+	/**
+	 * Constructor.
+	 *
+	 * @param DoliDB|null $db Database handler, null when only pure methods are used
+	 * @param DolibridgeSerializer|null $serializer Optional serializer override for tests
+	 */
+	public function __construct($db = null, ?DolibridgeSerializer $serializer = null)
+	{
+		$this->db = $db;
+		$this->serializer = $serializer ?? new DolibridgeSerializer();
+	}
+
+	/**
+	 * Map a Dolibarr trigger code to its event type.
+	 *
+	 * @param string $action Trigger code like BILL_CREATE
+	 * @return string|null Event type, null when the code is not subscribed
+	 */
+	public function eventTypeForTrigger(string $action): ?string
+	{
+		return self::TRIGGER_EVENT_MAP[$action] ?? null;
+	}
+
+	/**
+	 * Tell whether an event type shrinks its payload to identity fields.
+	 *
+	 * @param string $eventType Event type like invoice.deleted
+	 * @return bool True for the deleted suffix only
+	 */
+	public function isDeleteEvent(string $eventType): bool
+	{
+		return str_ends_with($eventType, '.deleted');
+	}
+
+	/**
+	 * Generate a unique event id.
+	 *
+	 * Receivers deduplicate on this id, so every occurrence needs a globally
+	 * unique value. Random bytes avoid any dependency on database sequences.
+	 *
+	 * @return string Id like evt_ followed by an RFC 4122 version 4 uuid
+	 */
+	public function generateEventId(): string
+	{
+		$bytes = random_bytes(16);
+		$bytes[6] = chr((ord($bytes[6]) & 0x0f) | 0x40);
+		$bytes[8] = chr((ord($bytes[8]) & 0x3f) | 0x80);
+		$hex = bin2hex($bytes);
+		return 'evt_'.substr($hex, 0, 8).'-'.substr($hex, 8, 4).'-'.substr($hex, 12, 4).'-'.substr($hex, 16, 4).'-'.substr($hex, 20);
+	}
+
+	/**
+	 * Build the Stripe style event envelope around a business object.
+	 *
+	 * @param string $eventType Event type like invoice.created
+	 * @param object $object Business object or stdClass mock carrying an element property
+	 * @param string|null $eventId Forced event id, generated when null
+	 * @param int|null $created Epoch of the occurrence, now when null
+	 * @return array<string,mixed> Envelope with id, type, created and data.object keys
+	 */
+	public function buildEnvelope(string $eventType, object $object, ?string $eventId = null, ?int $created = null): array
+	{
+		return [
+			'id' => $eventId ?? $this->generateEventId(),
+			'type' => $eventType,
+			'created' => DolibridgeDateNormalizer::toIso8601($created ?? time()),
+			'data' => ['object' => $this->serializeForEvent($eventType, $object)],
+		];
+	}
+
+	/**
+	 * Serialize a business object for an event type.
+	 *
+	 * Dispatch reads the element string instead of instanceof, so unit tests
+	 * use stdClass mocks and no core class loads in the pure suite. Delete
+	 * events shrink to identity because a removed object must not publish
+	 * its business data to receivers.
+	 *
+	 * @param string $eventType Event type like invoice.created
+	 * @param object $object Business object or stdClass mock carrying an element property
+	 * @return array<string,mixed> Cleaned resource, or identity fields for delete events
+	 */
+	public function serializeForEvent(string $eventType, object $object): array
+	{
+		if ($this->isDeleteEvent($eventType)) {
+			return $this->buildIdentity($object);
+		}
+		$element = isset($object->element) ? (string) $object->element : '';
+		return match ($element) {
+			'facture' => $this->serializer->serializeInvoice($object),
+			'societe' => $this->serializer->serializeThirdparty($object),
+			'contact' => $this->serializer->serializeContact($object),
+			default => throw new InvalidArgumentException('No serializer for element '.$element),
+		};
+	}
+
+	/**
+	 * Build the identity-only payload of a delete event.
+	 *
+	 * @param object $object Business object or stdClass mock
+	 * @return array<string,mixed> Array with id, ref and type keys
+	 */
+	public function buildIdentity(object $object): array
+	{
+		return [
+			'id' => isset($object->id) ? (int) $object->id : 0,
+			'ref' => isset($object->ref) ? (string) $object->ref : null,
+			'type' => isset($object->element) ? (string) $object->element : '',
+		];
+	}
+
+	/**
+	 * Insert one event row plus one delivery row per subscribed active target.
+	 *
+	 * No begin or commit happens here. The trigger runs inside the business
+	 * object transaction, so these inserts commit or roll back with it.
+	 * Provider IO stays out of the transaction because only rows are written.
+	 *
+	 * @param string $eventType Event type like invoice.created
+	 * @param object $object Business object being observed
+	 * @return string|null The event id, null when no active target subscribes
+	 */
+	public function enqueueEvent(string $eventType, object $object): ?string
+	{
+		global $conf;
+
+		$targetIds = $this->findSubscribedTargetIds($eventType);
+		if (empty($targetIds)) {
+			// An event without subscriber would stay in the table forever with no reader.
+			return null;
+		}
+
+		$now = dol_now();
+		$eventId = $this->generateEventId();
+		$envelope = $this->buildEnvelope($eventType, $object, $eventId, $now);
+		$payload = json_encode($envelope);
+
+		$sql = 'INSERT INTO '.$this->db->prefix().'dolibridge_event (event_id, entity, type, payload, date_creation)';
+		$sql .= " VALUES ('".$this->db->escape($eventId)."', ".((int) $conf->entity);
+		$sql .= ", '".$this->db->escape($eventType)."', '".$this->db->escape($payload)."', '".$this->db->idate($now)."')";
+		if (!$this->db->query($sql)) {
+			throw new RuntimeException('Failed to insert webhook event: '.$this->db->lasterror());
+		}
+
+		foreach ($targetIds as $targetId) {
+			$sql = 'INSERT INTO '.$this->db->prefix().'dolibridge_delivery';
+			$sql .= ' (fk_event, fk_target, status, attempts, next_attempt_at, date_creation)';
+			$sql .= " VALUES ('".$this->db->escape($eventId)."', ".((int) $targetId);
+			$sql .= ", '".$this->db->escape(self::STATUS_PENDING)."', 0, '".$this->db->idate($now)."', '".$this->db->idate($now)."')";
+			if (!$this->db->query($sql)) {
+				throw new RuntimeException('Failed to insert webhook delivery: '.$this->db->lasterror());
+			}
+		}
+
+		return $eventId;
+	}
+
+	/**
+	 * Find active targets of the current entity subscribed to an event type.
+	 *
+	 * @param string $eventType Event type like invoice.created
+	 * @return array<int> List of target rowids
+	 */
+	private function findSubscribedTargetIds(string $eventType): array
+	{
+		global $conf;
+
+		$sql = 'SELECT t.rowid FROM '.$this->db->prefix().'dolibridge_target t';
+		$sql .= ' INNER JOIN '.$this->db->prefix().'dolibridge_target_event te ON te.fk_target = t.rowid';
+		$sql .= " WHERE te.event_type = '".$this->db->escape($eventType)."'";
+		$sql .= ' AND t.active = 1 AND t.entity = '.((int) $conf->entity);
+
+		$resql = $this->db->query($sql);
+		if (!$resql) {
+			throw new RuntimeException('Failed to read webhook targets: '.$this->db->lasterror());
+		}
+		$ids = [];
+		while ($obj = $this->db->fetch_object($resql)) {
+			$ids[] = (int) $obj->rowid;
+		}
+		return $ids;
+	}
+}

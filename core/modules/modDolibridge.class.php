@@ -163,8 +163,13 @@ class modDolibridge extends DolibarrModules
 			dol_mkdir($conf->dolibarr_main_data_root . '/dolibridge/temp');
 		}
 
-		// SQL tables are created in later tickets (webhook schema in #08, idempotency in #07).
-		// This ticket creates no tables — strictly additive invariant.
+		// Table creation is delegated to _load_tables so future tickets only add SQL files.
+		// It runs llx_*.sql files then llx_*.key.sql files from sql/.
+		// The idempotency table of ticket #07 lands in the same directory later.
+		$result = $this->_load_tables('/dolibridge/sql/');
+		if ($result < 0) {
+			return -1; // Do not activate module if error 'not allowed' returned when loading module SQL queries
+		}
 
 		return $this->_init(array(), $options);
 	}

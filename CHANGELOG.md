@@ -13,3 +13,4 @@ TAG: `NEW`, `FIX`, `CHANGE`, `PERF`, `SEC`, `DEPRECATE`, `REMOVE`.
 - [NEW] API: raw document download endpoint GET /dolibridge/v1/documents/download, core access checks, no base64. #6
 - [NEW] API: POST /dolibridge/v1/invoices creates invoice with lines atomically, strict collected validation, 201 full resource. #5
 - [FIX] Serializer: invoice whitelist targets total_tva, the real Facture property, so the VAT total is no longer dropped. #5
+- [NEW] Webhooks: 4 queue tables (target, target_event, event, delivery), trigger interface for 17 event types, enqueue helper with Stripe style envelope. #8
