@@ -300,4 +300,86 @@ final class SerializerTest extends TestCase
 
 		$this->assertArrayNotHasKey('lines', $out);
 	}
+
+	public function testSerializeInvoiceListSerializesEachInvoice(): void
+	{
+		$invoices = [
+			$this->mock(['id' => 1, 'ref' => 'FA1', 'total_ttc' => 10.0]),
+			$this->mock(['id' => 2, 'ref' => 'FA2', 'total_ttc' => 20.0]),
+		];
+
+		$out = $this->serializer->serializeInvoiceList($invoices);
+
+		$this->assertCount(2, $out);
+		$this->assertSame(1, $out[0]['id']);
+		$this->assertSame(1000, $out[0]['total_ttc']);
+		$this->assertSame(2, $out[1]['id']);
+		$this->assertSame(2000, $out[1]['total_ttc']);
+	}
+
+	public function testSerializeInvoiceListKeepsEmbeddedThirdparty(): void
+	{
+		// The list endpoint embeds on demand, so the list serializer must not drop it.
+		$invoice = $this->mock(['id' => 1, 'ref' => 'FA1', 'socid' => 7]);
+		$thirdparty = $this->mock(['id' => 7, 'nom' => 'ACME Corp']);
+
+		$out = $this->serializer->serializeInvoiceList([$invoice], [7 => $thirdparty]);
+
+		$this->assertSame('ACME Corp', $out[0]['thirdparty']['nom']);
+	}
+
+	public function testSerializeInvoiceListWithoutMapEmbedsNothing(): void
+	{
+		$invoice = $this->mock(['id' => 1, 'ref' => 'FA1', 'socid' => 7]);
+
+		$out = $this->serializer->serializeInvoiceList([$invoice]);
+
+		$this->assertArrayNotHasKey('thirdparty', $out[0]);
+	}
+
+	public function testSerializeThirdpartyListSerializesEachThirdparty(): void
+	{
+		$thirdparties = [
+			$this->mock(['id' => 7, 'nom' => 'ACME Corp']),
+			$this->mock(['id' => 8, 'nom' => 'Globex']),
+		];
+
+		$out = $this->serializer->serializeThirdpartyList($thirdparties);
+
+		$this->assertCount(2, $out);
+		$this->assertSame(7, $out[0]['id']);
+		$this->assertSame('Globex', $out[1]['nom']);
+	}
+
+	public function testInvoiceEmbedsThirdpartyOnlyWhenPassedExplicitly(): void
+	{
+		// Trigger objects often carry a populated thirdparty property. Reading it
+		// here would silently change webhook payload shapes, so the embed is an
+		// explicit argument only.
+		$invoice = $this->mock(['id' => 1, 'ref' => 'FA1']);
+		$invoice->thirdparty = $this->mock(['id' => 7, 'nom' => 'ACME Corp']);
+		$this->assertArrayNotHasKey('thirdparty', $this->serializer->serializeInvoice($invoice));
+
+		$thirdparty = $this->mock(['id' => 7, 'nom' => 'ACME Corp', 'db' => new stdClass()]);
+		$out = $this->serializer->serializeInvoice($invoice, $thirdparty);
+
+		$this->assertSame(7, $out['thirdparty']['id']);
+		$this->assertSame('ACME Corp', $out['thirdparty']['nom']);
+		$this->assertArrayNotHasKey('db', $out['thirdparty']);
+	}
+
+	public function testThirdpartyEmbedsContactsOnlyWhenPassed(): void
+	{
+		// Societe declares no contacts property, so the embed travels as an
+		// explicit argument instead of a dynamic property deprecated in PHP 8.2.
+		$thirdparty = $this->mock(['id' => 7, 'nom' => 'ACME Corp']);
+		$this->assertArrayNotHasKey('contacts', $this->serializer->serializeThirdparty($thirdparty));
+
+		$contact = $this->mock(['id' => 11, 'lastname' => 'Doe', 'socid' => 7, 'db' => new stdClass()]);
+		$out = $this->serializer->serializeThirdparty($thirdparty, [$contact]);
+
+		$this->assertCount(1, $out['contacts']);
+		$this->assertSame('Doe', $out['contacts'][0]['lastname']);
+		$this->assertArrayNotHasKey('db', $out['contacts'][0]);
+	}
 }

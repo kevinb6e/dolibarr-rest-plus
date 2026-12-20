@@ -25,6 +25,7 @@ require_once __DIR__.'/serializer.class.php';
 require_once __DIR__.'/invoiceinput.class.php';
 require_once __DIR__.'/documentdownload.class.php';
 require_once __DIR__.'/idempotency.class.php';
+require_once __DIR__.'/listquery.class.php';
 
 /**
  * API class for the Dolibridge bridge endpoints.
@@ -42,6 +43,24 @@ class Dolibridge extends DolibarrApi
 {
 	/** @var string Route identifier scoping idempotency keys for invoice creation */
 	private const IDEMPOTENCY_ENDPOINT_INVOICE = 'v1/invoices';
+
+	/** @var array<string,string> Invoice list sort whitelist, public name to SQL column */
+	private const INVOICE_SORTFIELDS = [
+		'rowid' => 't.rowid',
+		'ref' => 't.ref',
+		'date' => 't.date',
+		'total_ht' => 't.total_ht',
+		'total_ttc' => 't.total_ttc',
+	];
+
+	/** @var array<string,string> Thirdparty list sort whitelist, public name to SQL column */
+	private const THIRDPARTY_SORTFIELDS = [
+		'rowid' => 't.rowid',
+		'nom' => 't.nom',
+		'name_alias' => 't.name_alias',
+		'email' => 't.email',
+		'datec' => 't.datec',
+	];
 
 	/**
 	 * @var DolibridgeSerializer Shared whitelist serializer for every resource shape
@@ -148,6 +167,274 @@ class Dolibridge extends DolibarrApi
 		header('Content-Length: '.((int) dol_filesize($original_file)));
 		readfileLowMemory($original_file_osencoded);
 		exit;
+	}
+
+	/**
+	 * List invoices with paging, filtering, sorting and on demand embeds.
+	 *
+	 * The paging block carries absolute navigation URLs, so a consumer walks
+	 * the list without building query strings. Rights mirror the core list:
+	 * an external user only sees their own thirdparty, and an internal user
+	 * without the client voir right only sees their own sales perimeter.
+	 * A zero match list answers 200 with an empty data array, because a list
+	 * endpoint reports a collection, not a missing resource.
+	 *
+	 * @return array{data: array<int,array<string,mixed>>, meta: array{paging: array<string,mixed>}}
+	 *
+	 * @url GET v1/invoices
+	 *
+	 * @throws RestException 400 Bad value for parameter status, sortfield, sortorder or include
+	 * @throws RestException 403 Rights missing
+	 * @throws RestException 503 Database error when retrieving the list
+	 */
+	public function getInvoiceList()
+	{
+		if (!DolibarrApiAccess::$user->hasRight('facture', 'lire')) {
+			throw new RestException(403, 'Insufficient rights');
+		}
+
+		require_once DOL_DOCUMENT_ROOT.'/compta/facture/class/facture.class.php';
+		require_once DOL_DOCUMENT_ROOT.'/societe/class/societe.class.php';
+		require_once DOL_DOCUMENT_ROOT.'/core/lib/company.lib.php';
+
+		$page = DolibridgeListQuery::normalizePage(GETPOSTINT('page'));
+		$pageSize = DolibridgeListQuery::normalizePageSize(GETPOSTINT('pageSize'));
+		$status = GETPOST('status', 'nohtml');
+		$thirdpartyId = GETPOSTINT('thirdparty_id');
+		$sortfield = DolibridgeListQuery::normalizeSortfield(GETPOST('sortfield', 'nohtml'), self::INVOICE_SORTFIELDS, 'rowid');
+		$sortorder = DolibridgeListQuery::normalizeSortorder(GETPOST('sortorder', 'nohtml'));
+		$include = DolibridgeListQuery::parseInclude(GETPOST('include', 'nohtml'), array('lines', 'thirdparty'));
+
+		$sql = 'SELECT t.rowid';
+		$sql .= ' FROM '.$this->db->prefix().'facture AS t';
+		$sql .= ' INNER JOIN '.$this->db->prefix().'societe AS s ON (s.rowid = t.fk_soc)';
+		$sql .= ' WHERE t.entity IN ('.getEntity('invoice').')';
+		if (DolibarrApiAccess::$user->socid > 0) {
+			// External users only see their own thirdparty, like the core list does.
+			$sql .= ' AND t.fk_soc = '.((int) DolibarrApiAccess::$user->socid);
+		} elseif ($thirdpartyId > 0) {
+			$sql .= ' AND t.fk_soc = '.((int) $thirdpartyId);
+		}
+		if (!DolibarrApiAccess::$user->socid && !DolibarrApiAccess::$user->hasRight('societe', 'client', 'voir')) {
+			$sql .= ' AND '.getSalesRepresentativeSqlFilter('t.fk_soc', (int) DolibarrApiAccess::$user->id);
+		}
+		$sql .= DolibridgeListQuery::invoiceStatusSql($status);
+
+		$sqlTotals = str_replace('SELECT t.rowid', 'SELECT COUNT(t.rowid) as total', $sql);
+
+		$sql .= $this->db->order($sortfield, $sortorder);
+		$sql .= $this->db->plimit($pageSize, $pageSize * $page);
+
+		$resql = $this->db->query($sql);
+		if (!$resql) {
+			dol_syslog(__METHOD__.' SQL error when retrieving invoice list: '.$this->db->lasterror(), LOG_ERR);
+			throw new RestException(503, 'Error when retrieving invoice list');
+		}
+
+		$invoices = array();
+		while ($obj = $this->db->fetch_object($resql)) {
+			$invoice = new Facture($this->db);
+			if ($invoice->fetch($obj->rowid) > 0) {
+				$this->applyInvoiceLinesInclude($invoice, $include);
+				$invoices[] = $invoice;
+			}
+		}
+		$this->db->free($resql);
+
+		// One query for every thirdparty of the page, instead of one per invoice.
+		$thirdpartyBySocid = array();
+		if (in_array('thirdparty', $include, true)) {
+			$socids = array();
+			foreach ($invoices as $invoice) {
+				$socids[(int) $invoice->socid] = (int) $invoice->socid;
+			}
+			$thirdpartyBySocid = $this->fetchThirdpartiesBySocid(array_values($socids));
+		}
+
+		$total = 0;
+		$resqlTotals = $this->db->query($sqlTotals);
+		if ($resqlTotals) {
+			$totalObj = $this->db->fetch_object($resqlTotals);
+			$total = $totalObj ? (int) $totalObj->total : 0;
+			$this->db->free($resqlTotals);
+		}
+
+		return array(
+			'data' => $this->serializer->serializeInvoiceList($invoices, $thirdpartyBySocid),
+			'meta' => array(
+				'paging' => DolibridgeListQuery::buildPaging(
+					$page,
+					$pageSize,
+					$total,
+					$this->listBaseUrl('v1/invoices'),
+					$this->currentListParams(array('status', 'thirdparty_id', 'sortfield', 'sortorder', 'include', 'pageSize'))
+				),
+			),
+		);
+	}
+
+	/**
+	 * Get one invoice with on demand embeds.
+	 *
+	 * @param int $id Invoice rowid
+	 * @return array<string,mixed> Serialized invoice resource
+	 *
+	 * @url GET v1/invoices/{id}
+	 *
+	 * @throws RestException 400 Bad value for parameter include
+	 * @throws RestException 403 Rights missing or access denied on the invoice
+	 * @throws RestException 404 Invoice not found
+	 */
+	public function getInvoice($id)
+	{
+		if (!DolibarrApiAccess::$user->hasRight('facture', 'lire')) {
+			throw new RestException(403, 'Insufficient rights');
+		}
+
+		require_once DOL_DOCUMENT_ROOT.'/compta/facture/class/facture.class.php';
+		require_once DOL_DOCUMENT_ROOT.'/societe/class/societe.class.php';
+
+		$invoice = new Facture($this->db);
+		if ($invoice->fetch(((int) $id)) <= 0) {
+			throw new RestException(404, 'Invoice with id='.((int) $id).' not found');
+		}
+		if (!DolibarrApi::_checkAccessToResource('facture', $invoice->id)) {
+			throw new RestException(403, 'Access not allowed on invoice for login '.DolibarrApiAccess::$user->login);
+		}
+
+		$include = DolibridgeListQuery::parseInclude(GETPOST('include', 'nohtml'), array('lines', 'thirdparty'));
+		$this->applyInvoiceLinesInclude($invoice, $include);
+
+		$thirdparty = null;
+		if (in_array('thirdparty', $include, true) && $invoice->socid > 0) {
+			$thirdparty = new Societe($this->db);
+			if ($thirdparty->fetch($invoice->socid) <= 0) {
+				$thirdparty = null;
+			}
+		}
+
+		return $this->serializer->serializeInvoice($invoice, $thirdparty);
+	}
+
+	/**
+	 * List thirdparties with paging, filtering and sorting.
+	 *
+	 * The list supports no include parameter. Embedding contacts would cost
+	 * one query per row, and the single thirdparty endpoint covers that need.
+	 * Rights mirror the core list, including the external user restriction.
+	 *
+	 * @return array{data: array<int,array<string,mixed>>, meta: array{paging: array<string,mixed>}}
+	 *
+	 * @url GET v1/thirdparties
+	 *
+	 * @throws RestException 400 Bad value for parameter status, sortfield, sortorder or include
+	 * @throws RestException 403 Rights missing
+	 * @throws RestException 503 Database error when retrieving the list
+	 */
+	public function getThirdpartyList()
+	{
+		if (!DolibarrApiAccess::$user->hasRight('societe', 'lire')) {
+			throw new RestException(403, 'Insufficient rights');
+		}
+
+		require_once DOL_DOCUMENT_ROOT.'/societe/class/societe.class.php';
+		require_once DOL_DOCUMENT_ROOT.'/core/lib/company.lib.php';
+
+		$page = DolibridgeListQuery::normalizePage(GETPOSTINT('page'));
+		$pageSize = DolibridgeListQuery::normalizePageSize(GETPOSTINT('pageSize'));
+		$status = GETPOST('status', 'nohtml');
+		$sortfield = DolibridgeListQuery::normalizeSortfield(GETPOST('sortfield', 'nohtml'), self::THIRDPARTY_SORTFIELDS, 'rowid');
+		$sortorder = DolibridgeListQuery::normalizeSortorder(GETPOST('sortorder', 'nohtml'));
+		DolibridgeListQuery::parseInclude(GETPOST('include', 'nohtml'), array());
+
+		$sql = 'SELECT t.rowid';
+		$sql .= ' FROM '.$this->db->prefix().'societe AS t';
+		$sql .= ' WHERE t.entity IN ('.getEntity('societe').')';
+		if (DolibarrApiAccess::$user->socid > 0) {
+			$sql .= ' AND t.rowid = '.((int) DolibarrApiAccess::$user->socid);
+		} elseif (!DolibarrApiAccess::$user->hasRight('societe', 'client', 'voir')) {
+			$sql .= ' AND '.getSalesRepresentativeSqlFilter('t.rowid', (int) DolibarrApiAccess::$user->id);
+		}
+		$sql .= DolibridgeListQuery::thirdpartyStatusSql($status);
+
+		$sqlTotals = str_replace('SELECT t.rowid', 'SELECT COUNT(t.rowid) as total', $sql);
+
+		$sql .= $this->db->order($sortfield, $sortorder);
+		$sql .= $this->db->plimit($pageSize, $pageSize * $page);
+
+		$resql = $this->db->query($sql);
+		if (!$resql) {
+			dol_syslog(__METHOD__.' SQL error when retrieving thirdparty list: '.$this->db->lasterror(), LOG_ERR);
+			throw new RestException(503, 'Error when retrieving thirdparty list');
+		}
+
+		$thirdparties = array();
+		while ($obj = $this->db->fetch_object($resql)) {
+			$thirdparty = new Societe($this->db);
+			if ($thirdparty->fetch($obj->rowid) > 0) {
+				$thirdparties[] = $thirdparty;
+			}
+		}
+		$this->db->free($resql);
+
+		$total = 0;
+		$resqlTotals = $this->db->query($sqlTotals);
+		if ($resqlTotals) {
+			$totalObj = $this->db->fetch_object($resqlTotals);
+			$total = $totalObj ? (int) $totalObj->total : 0;
+			$this->db->free($resqlTotals);
+		}
+
+		return array(
+			'data' => $this->serializer->serializeThirdpartyList($thirdparties),
+			'meta' => array(
+				'paging' => DolibridgeListQuery::buildPaging(
+					$page,
+					$pageSize,
+					$total,
+					$this->listBaseUrl('v1/thirdparties'),
+					$this->currentListParams(array('status', 'sortfield', 'sortorder', 'pageSize'))
+				),
+			),
+		);
+	}
+
+	/**
+	 * Get one thirdparty with on demand embeds.
+	 *
+	 * @param int $id Thirdparty rowid
+	 * @return array<string,mixed> Serialized thirdparty resource
+	 *
+	 * @url GET v1/thirdparties/{id}
+	 *
+	 * @throws RestException 400 Bad value for parameter include
+	 * @throws RestException 403 Rights missing or access denied on the thirdparty
+	 * @throws RestException 404 Thirdparty not found
+	 */
+	public function getThirdparty($id)
+	{
+		if (!DolibarrApiAccess::$user->hasRight('societe', 'lire')) {
+			throw new RestException(403, 'Insufficient rights');
+		}
+
+		require_once DOL_DOCUMENT_ROOT.'/societe/class/societe.class.php';
+
+		$thirdparty = new Societe($this->db);
+		if ($thirdparty->fetch(((int) $id)) <= 0) {
+			throw new RestException(404, 'Thirdparty with id='.((int) $id).' not found');
+		}
+		if (!DolibarrApi::_checkAccessToResource('societe', $thirdparty->id)) {
+			throw new RestException(403, 'Access not allowed on thirdparty for login '.DolibarrApiAccess::$user->login);
+		}
+
+		$include = DolibridgeListQuery::parseInclude(GETPOST('include', 'nohtml'), array('contacts'));
+
+		$contacts = null;
+		if (in_array('contacts', $include, true)) {
+			$contacts = $this->fetchThirdpartyContacts((int) $thirdparty->id);
+		}
+
+		return $this->serializer->serializeThirdparty($thirdparty, $contacts);
 	}
 
 	/**
@@ -375,5 +662,123 @@ class Dolibridge extends DolibarrApi
 		);
 
 		return $result;
+	}
+
+	/**
+	 * Apply the lines include decision on one invoice.
+	 *
+	 * Facture::fetch loads the lines already, so an unrequested lines embed is
+	 * dropped here instead of being sent.
+	 *
+	 * @param Facture           $invoice Invoice to complete
+	 * @param array<int,string> $include Requested relationship names
+	 * @return void
+	 */
+	private function applyInvoiceLinesInclude(Facture $invoice, array $include): void
+	{
+		if (in_array('lines', $include, true)) {
+			// The guard covers versions where fetch would not load the lines.
+			if (!isset($invoice->lines)) {
+				$invoice->getLinesArray();
+			}
+		} else {
+			unset($invoice->lines);
+		}
+	}
+
+	/**
+	 * Load thirdparties in one query, mapped by rowid.
+	 *
+	 * @param array<int,int> $socids Thirdparty rowids
+	 * @return array<int,Societe> Map of socid to Societe instance
+	 */
+	private function fetchThirdpartiesBySocid(array $socids): array
+	{
+		$thirdparties = array();
+		if (empty($socids)) {
+			return $thirdparties;
+		}
+
+		$sql = 'SELECT rowid FROM '.$this->db->prefix().'societe';
+		$sql .= ' WHERE rowid IN ('.implode(',', array_map('intval', $socids)).')';
+
+		$resql = $this->db->query($sql);
+		if ($resql) {
+			while ($obj = $this->db->fetch_object($resql)) {
+				$thirdparty = new Societe($this->db);
+				if ($thirdparty->fetch($obj->rowid) > 0) {
+					$thirdparties[(int) $thirdparty->id] = $thirdparty;
+				}
+			}
+			$this->db->free($resql);
+		}
+
+		return $thirdparties;
+	}
+
+	/**
+	 * Load the contacts of one thirdparty.
+	 *
+	 * @param int $socid Thirdparty rowid
+	 * @return array<int,Contact> Contact instances ordered by rowid
+	 */
+	private function fetchThirdpartyContacts(int $socid): array
+	{
+		require_once DOL_DOCUMENT_ROOT.'/contact/class/contact.class.php';
+
+		$sql = 'SELECT rowid FROM '.$this->db->prefix().'socpeople';
+		$sql .= ' WHERE fk_soc = '.((int) $socid);
+		$sql .= ' AND entity IN ('.getEntity('socpeople').')';
+		$sql .= $this->db->order('rowid', 'ASC');
+
+		$contacts = array();
+		$resql = $this->db->query($sql);
+		if ($resql) {
+			while ($obj = $this->db->fetch_object($resql)) {
+				$contact = new Contact($this->db);
+				if ($contact->fetch($obj->rowid) > 0) {
+					$contacts[] = $contact;
+				}
+			}
+			$this->db->free($resql);
+		}
+
+		return $contacts;
+	}
+
+	/**
+	 * Absolute URL of a list endpoint, used as the base of paging links.
+	 *
+	 * dol_buildpath type 2 prefixes the main URL root with protocol and host,
+	 * so the links resolve from any consumer location.
+	 *
+	 * @param string $route Route inside the dolibridge root, like v1/invoices
+	 * @return string Absolute URL without query string
+	 */
+	private function listBaseUrl(string $route): string
+	{
+		return dol_buildpath('api/index.php/dolibridge/'.$route, 2);
+	}
+
+	/**
+	 * Read the current list query parameters for the paging URLs.
+	 *
+	 * A paging link that dropped the active filters would silently widen the
+	 * list, so every sent parameter is carried over. Only sent parameters are
+	 * kept, to keep the URLs short.
+	 *
+	 * @param array<int,string> $names Parameter names to preserve
+	 * @return array<string,string> Map of name to raw value
+	 */
+	private function currentListParams(array $names): array
+	{
+		$params = array();
+		foreach ($names as $name) {
+			$value = GETPOST($name, 'nohtml');
+			if ($value !== '' && $value !== null && !is_array($value)) {
+				$params[$name] = $value;
+			}
+		}
+		return $params;
 	}
 }

@@ -48,6 +48,8 @@ rights as core create (`facture->creer` plus thirdparty access).
 - Dates accept epoch, `Y-m-d H:i:s`, or ISO 8601. Responses are ISO 8601 UTC.
 - Null means the field is omitted. Send nothing rather than an empty string.
 - Response: 201 with the full serialized invoice, lines included. No read-back GET.
+  The response carries every changed record: the invoice and the lines created
+  with it, so a consumer never re-reads what it just wrote.
 - A failing line rolls back the whole invoice. Core triggers (`BILL_CREATE`) fire
   normally inside the transaction.
 
@@ -62,6 +64,43 @@ curl -X POST https://example.com/api/index.php/dolibridge/v1/invoices \
     ]
   }'
 ```
+
+### GET /dolibridge/v1/invoices
+
+Lists invoices with paging, filtering, sorting and on demand embeds. Requires
+`facture->lire`. External users only see their own thirdparty.
+
+- Query params: `page` (default 0), `pageSize` (default 100, max 1000),
+  `status` (`draft|validated|paid|cancelled`), `thirdparty_id`,
+  `sortfield` (`rowid|ref|date|total_ht|total_ttc`), `sortorder` (`ASC|DESC`),
+  `include` (comma separated: `lines`, `thirdparty`).
+- Unknown `status`, `sortfield`, `sortorder` or `include` values are rejected
+  with 400. Sort fields reach SQL only through the whitelist.
+- Response: `{data: [...], meta: {paging: {...}}}`. `paging` carries `page`,
+  `pageSize`, `total`, `pageCount` and absolute `firstUrl`, `previousUrl`,
+  `nextUrl`, `lastUrl` that preserve the active query params. `previousUrl`
+  and `nextUrl` are null at the edges.
+- A zero match list answers 200 with an empty `data` array.
+
+### GET /dolibridge/v1/invoices/{id}
+
+Returns one serialized invoice. `include=lines,thirdparty` embeds the
+requested relationships. 404 when the invoice does not exist, 403 when the
+API user cannot access it.
+
+### GET /dolibridge/v1/thirdparties
+
+Lists thirdparties with the same paging pattern. Requires `societe->lire`.
+
+- Query params: `page`, `pageSize`, `status` (`active|inactive`),
+  `sortfield` (`rowid|nom|name_alias|email|datec`), `sortorder`.
+- No `include` on the list: embedding contacts would cost one query per row.
+  Use the single read below.
+
+### GET /dolibridge/v1/thirdparties/{id}
+
+Returns one serialized thirdparty. `include=contacts` embeds its contacts.
+404 when the thirdparty does not exist, 403 when access is denied.
 
 ## Docs
 

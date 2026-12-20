@@ -16,3 +16,5 @@ TAG: `NEW`, `FIX`, `CHANGE`, `PERF`, `SEC`, `DEPRECATE`, `REMOVE`.
 - [NEW] Webhooks: 4 queue tables (target, target_event, event, delivery), trigger interface for 17 event types, enqueue helper with Stripe style envelope. #8
 - [NEW] API: Idempotency-Key on POST /dolibridge/v1/invoices — unique index claims, replay with stored response, 422 on payload mismatch, 409 on concurrent, 24h TTL. #7
 - [NEW] Webhooks: delivery worker cron every 5 min, HMAC-SHA256 signature header, backoff retry up to 10 attempts, attempt outcome logged on the delivery row. #10
+- [NEW] API: read endpoints GET /dolibridge/v1/invoices, /invoices/{id}, /thirdparties, /thirdparties/{id} with include embeds, meta.paging navigation URLs, whitelisted sorting and status filtering. #15
+- [NEW] Serializer: serializeInvoiceList, serializeThirdpartyList, embedded thirdparty on invoice and contacts on thirdparty. #15

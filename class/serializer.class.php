@@ -103,10 +103,15 @@ class DolibridgeSerializer
 	/**
 	 * Serialize an invoice business object.
 	 *
-	 * @param object $invoice Facture instance, or a stdClass mock with the same properties in tests
+	 * The thirdparty embed is an explicit argument, never a property sniff.
+	 * Trigger objects often carry a populated thirdparty property, and reading
+	 * it here would silently change webhook payload shapes.
+	 *
+	 * @param object      $invoice    Facture instance, or a stdClass mock with the same properties in tests
+	 * @param object|null $thirdparty Societe to embed, null when include=thirdparty was not requested
 	 * @return array<string,mixed> Cleaned resource, money in integer cents, dates in ISO 8601 UTC
 	 */
-	public function serializeInvoice(object $invoice): array
+	public function serializeInvoice(object $invoice, ?object $thirdparty = null): array
 	{
 		$result = $this->serializeWithWhitelist($invoice, self::INVOICE_WHITELIST);
 		// Lines travel nested so a create response needs no read-back GET.
@@ -115,6 +120,29 @@ class DolibridgeSerializer
 			foreach ($invoice->lines as $line) {
 				$result['lines'][] = $this->serializeInvoiceLine($line);
 			}
+		}
+		if ($thirdparty !== null) {
+			$result['thirdparty'] = $this->serializeThirdparty($thirdparty);
+		}
+		return $result;
+	}
+
+	/**
+	 * Serialize a list of invoice business objects.
+	 *
+	 * @param array<int,object>     $invoices         Facture instances or stdClass mocks
+	 * @param array<int,object>     $thirdpartyBySocid Map of socid to Societe, embedded when provided
+	 * @return array<int,array<string,mixed>> Cleaned resources, one per invoice
+	 */
+	public function serializeInvoiceList(array $invoices, array $thirdpartyBySocid = []): array
+	{
+		$result = [];
+		foreach ($invoices as $invoice) {
+			$thirdparty = null;
+			if (isset($invoice->socid) && isset($thirdpartyBySocid[(int) $invoice->socid])) {
+				$thirdparty = $thirdpartyBySocid[(int) $invoice->socid];
+			}
+			$result[] = $this->serializeInvoice($invoice, $thirdparty);
 		}
 		return $result;
 	}
@@ -133,12 +161,38 @@ class DolibridgeSerializer
 	/**
 	 * Serialize a thirdparty business object.
 	 *
-	 * @param object $thirdparty Societe instance, or a stdClass mock with the same properties in tests
+	 * Societe declares no contacts property, so the contacts embed travels as
+	 * an explicit argument. A dynamic property would be deprecated in PHP 8.2.
+	 *
+	 * @param object             $thirdparty Societe instance, or a stdClass mock with the same properties in tests
+	 * @param array<int,object>|null $contacts Contact instances to embed, null when not requested
 	 * @return array<string,mixed> Cleaned resource, dates in ISO 8601 UTC
 	 */
-	public function serializeThirdparty(object $thirdparty): array
+	public function serializeThirdparty(object $thirdparty, ?array $contacts = null): array
 	{
-		return $this->serializeWithWhitelist($thirdparty, self::THIRDPARTY_WHITELIST);
+		$result = $this->serializeWithWhitelist($thirdparty, self::THIRDPARTY_WHITELIST);
+		if ($contacts !== null) {
+			$result['contacts'] = [];
+			foreach ($contacts as $contact) {
+				$result['contacts'][] = $this->serializeContact($contact);
+			}
+		}
+		return $result;
+	}
+
+	/**
+	 * Serialize a list of thirdparty business objects.
+	 *
+	 * @param array<int,object> $thirdparties Societe instances or stdClass mocks
+	 * @return array<int,array<string,mixed>> Cleaned resources, one per thirdparty
+	 */
+	public function serializeThirdpartyList(array $thirdparties): array
+	{
+		$result = [];
+		foreach ($thirdparties as $thirdparty) {
+			$result[] = $this->serializeThirdparty($thirdparty);
+		}
+		return $result;
 	}
 
 	/**
