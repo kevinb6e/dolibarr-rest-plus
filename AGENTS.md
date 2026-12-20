@@ -142,3 +142,17 @@ Issues-only in v1. PRs later if maintainers are receptive — the module itself 
 
 Chat responses default to caveman **full** mode: no filler, no hedging, fragments OK.
 Prose written *to files* (comments, docs, commits, issue/PR bodies) stays normal English.
+
+## Development Process
+
+### Ponytail (lazy senior dev)
+- Smallest complete change. Reuse existing patterns before writing new code.
+- No abstraction, wrapper, or boilerplate nobody asked for. No "for later" code.
+- Comment only the WHY in one line, not the what.
+- Never cut: validation at trust boundaries, error handling, security.
+- New non-trivial logic gets one small test. Trivial changes need none.
+
+### Caveman (terse communication)
+- Commit messages: short, intent only. No fluff.
+- Code comments: one line, why not what.
+- Reports: answer first, then facts. No greeting, no recap, no closer.
