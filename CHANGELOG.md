@@ -7,6 +7,11 @@ TAG: `NEW`, `FIX`, `CHANGE`, `PERF`, `SEC`, `DEPRECATE`, `REMOVE`.
 
 ## Unreleased
 
+- [FIX] Accounting: journal-entry multicurrency_amount serializes as a decimal string with up to 8 fractional digits, day filters keep the input calendar day, doc_date and balance period dates emit Y-m-d, and the piece filter uses prefix matching instead of a full-scan leading wildcard. #38
+- [PERF] Accounting: trial balance reads one ledger scan and computes count, period totals and paging from the grouped rows instead of scanning three times. #38
+- [SEC] API: query parameters read through the single-value guard reject array input (?name[]=x) with 400, checked on the raw request before GETPOST sanitization (most GETPOST filters cast arrays to the string "Array", so checking the sanitized result cannot work). Previously sortfield/sortorder arrays reached string-typed helpers as a 500 TypeError; other filters silently became "Array". GETPOSTINT parameters still coerce arrays to 0. #38
+- [NEW] Tests: rights guard unit tests for external users and missing accounting read right, plus hurl pins for 401/403 accounting access and array query parameters. #38
+- [CHANGE] API: payment multicurrency_amount stays integer minor units — the decimal-string precision fix is applied to the new accounting journal endpoints only; changing the existing payments shape is deferred to a versioned change (breaking for existing consumers). #38
 - [NEW] API: read-only accounting endpoints for journal entries (filters, paging, single read), chart of accounts, per-account balance and trial balance; amounts are integer minor units, dates ISO 8601 UTC, core `accounting->mouvements->lire` right enforced and external users refused. #34 #35
 - [NEW] Webhooks: `bankline.updated` and `bankline.deleted` events from `BANKACCOUNTLINE_MODIFY` and `BANKACCOUNTLINE_DELETE` with whitelist bank line serializer. Core has no insert trigger and shares MODIFY with reconciliation, so no `bankline.created` or `bankline.reconciled` events exist. #36
 - [SEC] API: accounting endpoints (journal entries, accounts, balances, trial balance) scope on `entity = current`, not `entity IN (0, current)`; core never shares accountancy data across entities and the wider clause leaked entity-0 ledger rows and balance sums in multicompany. #34 #35

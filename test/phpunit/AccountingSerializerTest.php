@@ -55,6 +55,7 @@ final class AccountingSerializerTest extends TestCase
 			'label_operation' => 'Invoice line',
 			'debit' => 120.5,
 			'credit' => 0.0,
+			'multicurrency_amount' => 12.345,
 			'lettering_code' => null,
 			'entity' => 1,
 			'extraparams' => '{"internal":true}',
@@ -64,10 +65,11 @@ final class AccountingSerializerTest extends TestCase
 		$out = $this->serializer->serializeJournalEntry($entry);
 
 		$this->assertSame(17, $out['id']);
-		$this->assertSame('2026-12-20T00:00:00Z', $out['doc_date']);
+		$this->assertSame('2026-12-20', $out['doc_date']);
 		$this->assertSame('2026-12-20T10:30:00Z', $out['doc_date_hour']);
 		$this->assertSame(12050, $out['debit']);
 		$this->assertSame(0, $out['credit']);
+		$this->assertSame('12.345', $out['multicurrency_amount']);
 		$this->assertArrayNotHasKey('db', $out);
 		$this->assertArrayNotHasKey('entity', $out);
 		$this->assertArrayNotHasKey('extraparams', $out);
@@ -113,7 +115,7 @@ final class AccountingSerializerTest extends TestCase
 		$this->assertSame(12345, $out['debit']);
 		$this->assertSame(2345, $out['credit']);
 		$this->assertSame(10000, $out['balance']);
-		$this->assertSame('2026-01-01T00:00:00Z', $out['date_from']);
+		$this->assertSame('2026-01-01', $out['date_from']);
 		$this->assertNull($out['date_to']);
 	}
 

@@ -68,7 +68,8 @@ final class AccountingRepositoryTest extends TestCase
 		$this->assertStringContainsString("t.doc_date >= '2026-01-01'", $dataSql);
 		$this->assertStringContainsString("t.doc_date <= '2026-01-31'", $dataSql);
 		$this->assertStringContainsString("t.numero_compte = '411000'", $dataSql);
-		$this->assertStringContainsString("t.doc_ref LIKE '%FA001%'", $dataSql);
+		$this->assertStringContainsString("t.doc_ref LIKE 'FA001%'", $dataSql);
+		$this->assertStringNotContainsString("LIKE '%FA001%'", $dataSql);
 		$this->assertStringContainsString("t.thirdparty_code = 'CUST01'", $dataSql);
 		$countSql = $this->db->queries[1];
 		$this->assertStringContainsString('t.entity = 3', $countSql);
@@ -95,6 +96,20 @@ final class AccountingRepositoryTest extends TestCase
 		} catch (RestException $e) {
 			$this->assertSame(400, $e->getCode());
 		}
+	}
+
+	public function testDateFilterKeepsTheCalendarDayWrittenInZonedInput(): void
+	{
+		$this->db->queryResults = [true, true];
+		$this->db->fetchQueue = [false, $this->row(['total' => 0])];
+		$filters = [
+			'date_from' => '2026-01-15T23:00:00-05:00',
+			'date_to' => '2026-01-15T01:00:00+05:00',
+		];
+		$this->accounting->fetchJournalEntries(1, $filters, 0, 100, 't.rowid', 'ASC');
+		$this->assertStringContainsString("t.doc_date >= '2026-01-15'", $this->db->queries[0]);
+		$this->assertStringContainsString("t.doc_date <= '2026-01-15'", $this->db->queries[0]);
+		$this->assertStringNotContainsString('2026-01-16', $this->db->queries[0]);
 	}
 
 	public function testAccountListAndSingleFetchScopeEntity(): void
@@ -163,29 +178,34 @@ final class AccountingRepositoryTest extends TestCase
 		$this->assertNull($zero->date_from);
 	}
 
-	public function testTrialBalanceScopesBothTablesAndHandlesZeroMatch(): void
+	public function testTrialBalanceScopesBothTablesAndAggregatesInOneQuery(): void
 	{
-		$this->db->queryResults = [true, true, true, true];
+		$this->db->queryResults = [true];
 		$this->db->fetchQueue = [
 			$this->row(['account_number' => '411000', 'label' => 'Customers', 'debit' => 50.0, 'credit' => 20.0]),
+			$this->row(['account_number' => '512000', 'label' => 'Bank', 'debit' => 10.0, 'credit' => 0.0]),
 			false,
-			$this->row(['total' => 1]),
-			$this->row(['debit' => 50.0, 'credit' => 20.0]),
 		];
-		$result = $this->accounting->fetchTrialBalance(7, '2026-01-01', '2026-01-31', 0, 100, 'agg.numero_compte', 'ASC');
-		$this->assertSame(1, $result['total']);
+		$result = $this->accounting->fetchTrialBalance(7, '2026-01-01', '2026-01-31', 0, 1, 'agg.numero_compte', 'ASC');
+		$this->assertCount(1, $this->db->queries, 'Trial balance must scan the ledger once');
+		$this->assertStringContainsString('entity = 7', $this->db->queries[0]);
+		$this->assertStringNotContainsString('IN (0', $this->db->queries[0]);
+		$this->assertSame(2, $result['total']);
+		$this->assertCount(1, $result['rows']);
+		$this->assertSame('411000', $result['rows'][0]->account_number);
 		$this->assertSame(3000, $result['rows'][0]->balance);
-		$this->assertSame(3000, $result['totals']['balance']);
-		foreach ($this->db->queries as $sql) {
-			$this->assertStringContainsString('entity = 7', $sql);
-			$this->assertStringNotContainsString('IN (0', $sql);
-		}
+		// Totals cover the whole period, not only the returned page.
+		$this->assertSame(6000, $result['totals']['debit']);
+		$this->assertSame(2000, $result['totals']['credit']);
+		$this->assertSame(4000, $result['totals']['balance']);
 
 		$this->db->queries = [];
-		$this->db->fetchQueue = [false, $this->row(['total' => 0]), $this->row(['debit' => null, 'credit' => null])];
+		$this->db->fetchQueue = [false];
 		$empty = $this->accounting->fetchTrialBalance(7, null, null, 0, 100, 'agg.numero_compte', 'ASC');
+		$this->assertCount(1, $this->db->queries);
 		$this->assertSame([], $empty['rows']);
 		$this->assertSame(0, $empty['total']);
 		$this->assertSame(0, $empty['totals']['balance']);
 	}
+
 }

@@ -109,7 +109,7 @@ to the current Dolibarr instance, and prompts for your `DOLAPIKEY` to enable
 
 - **Auth:** `DOLAPIKEY` header. Core rights reused (`facture->creer`, `societe->lire`, ...). Module-owned business expenses use `restplus` rights (`read`, `create`, `update`, `delete`). Accounting read endpoints require `accounting->mouvements->lire` and refuse external portal users (`socid > 0`).
 - **Money:** integer minor units (cents). Send `1999` for 19.99.
-- **Dates:** ISO 8601 UTC out. Input accepts epoch, `Y-m-d H:i:s`, or ISO 8601.
+- **Dates:** ISO 8601 UTC for datetimes, `Y-m-d` for pure DATE columns. Input accepts epoch, `Y-m-d H:i:s`, or ISO 8601; day-granularity filters keep the calendar day written in the input offset.
 - **Errors:** core `RestException` format via Restler.
 - **Lists:** `{data: [...], meta: {paging: {firstUrl, nextUrl, ...}}}` with absolute nav URLs.
 - **Embeds:** `?include=lines,thirdparty` on single-read endpoints.

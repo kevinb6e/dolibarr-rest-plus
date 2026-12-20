@@ -404,7 +404,7 @@ require_once __DIR__.'/accounting.class.php';
  *     schema="WebhookEvent",
  *     description="Stripe-style webhook envelope. Delivery is at-least-once and ordering is not guaranteed: deduplicate on id, also carried in the X-Restplus-Event-Id header. Every delivery is signed with X-Restplus-Signature (HMAC-SHA256 of <timestamp>.<raw body>). data.object uses the same whitelist serializer as the REST responses; deleted events shrink to identity fields.",
  *     @OA\Property(property="id", type="string", example="evt_9f2c7a41-b6d8-4c3e-8a1f-5d2e7c9a0b41"),
- *     @OA\Property(property="type", type="string", example="invoice.created", description="One of the 29 trigger-derived event types (invoice.*, thirdparty.*, contact.*, recurringinvoice.*, order.*), or ping"),
+ *     @OA\Property(property="type", type="string", example="invoice.created", description="One of the module trigger-derived event types, or ping"),
  *     @OA\Property(property="created", type="string", format="date-time"),
  *     @OA\Property(property="data", type="object",
  *         @OA\Property(property="object", type="object", description="Serialized resource, same shape as the REST response schemas")
@@ -630,7 +630,7 @@ require_once __DIR__.'/accounting.class.php';
  *     @OA\Property(property="id", type="integer"),
  *     @OA\Property(property="ref", type="string"),
  *     @OA\Property(property="piece_num", type="integer"),
- *     @OA\Property(property="doc_date", type="string", format="date-time"),
+ *     @OA\Property(property="doc_date", type="string", format="date", description="Pure DATE column, Y-m-d"),
  *     @OA\Property(property="doc_date_hour", type="string", format="date-time"),
  *     @OA\Property(property="doc_type", type="string"),
  *     @OA\Property(property="doc_ref", type="string"),
@@ -646,7 +646,7 @@ require_once __DIR__.'/accounting.class.php';
  *     @OA\Property(property="credit", type="integer", description="Minor units"),
  *     @OA\Property(property="montant", type="integer", description="Minor units"),
  *     @OA\Property(property="sens", type="string"),
- *     @OA\Property(property="multicurrency_amount", type="integer", description="Minor units"),
+ *     @OA\Property(property="multicurrency_amount", type="string", description="Decimal string with up to 8 fractional digits, because currency minor-unit counts vary"),
  *     @OA\Property(property="multicurrency_code", type="string"),
  *     @OA\Property(property="matching_general", type="integer"),
  *     @OA\Property(property="lettering_code", type="string"),
@@ -687,8 +687,8 @@ require_once __DIR__.'/accounting.class.php';
  *     @OA\Property(property="account_id", type="integer"),
  *     @OA\Property(property="account_number", type="string"),
  *     @OA\Property(property="label", type="string"),
- *     @OA\Property(property="date_from", type="string", format="date-time", nullable=true),
- *     @OA\Property(property="date_to", type="string", format="date-time", nullable=true),
+ *     @OA\Property(property="date_from", type="string", format="date", nullable=true),
+ *     @OA\Property(property="date_to", type="string", format="date", nullable=true),
  *     @OA\Property(property="debit", type="integer", description="Minor units"),
  *     @OA\Property(property="credit", type="integer", description="Minor units"),
  *     @OA\Property(property="balance", type="integer", description="Minor units, debit minus credit")
@@ -915,9 +915,9 @@ class Restplus extends DolibarrApi
 		// The nohtml filter keeps traversal sequences intact on purpose.
 		// The path safety check below rejects them with a 403 like core does.
 		// A stricter filter would silently rewrite traversal attempts into other paths.
-		$modulepart = GETPOST('modulepart', 'alpha');
-		$original_file = GETPOST('original_file', 'nohtml');
-		$subdir = GETPOST('subdir', 'nohtml');
+		$modulepart = $this->getSingleValueParam('modulepart', 'alpha');
+		$original_file = $this->getSingleValueParam('original_file');
+		$subdir = $this->getSingleValueParam('subdir');
 
 		RestplusDocumentDownload::assertRequiredParams($modulepart, $original_file);
 		$modulepart = RestplusDocumentDownload::normalizeModulepart($modulepart, !empty(DolibarrApiAccess::$user->admin));
@@ -1032,11 +1032,11 @@ class Restplus extends DolibarrApi
 
 		$page = RestplusListQuery::normalizePage(GETPOSTINT('page'));
 		$pageSize = RestplusListQuery::normalizePageSize(GETPOSTINT('pageSize'));
-		$status = GETPOST('status', 'nohtml');
+		$status = $this->getSingleValueParam('status');
 		$thirdpartyId = GETPOSTINT('thirdparty_id');
-		$sortfield = RestplusListQuery::normalizeSortfield(GETPOST('sortfield', 'nohtml'), self::INVOICE_SORTFIELDS, 'rowid');
-		$sortorder = RestplusListQuery::normalizeSortorder(GETPOST('sortorder', 'nohtml'));
-		$include = RestplusListQuery::parseInclude(GETPOST('include', 'nohtml'), array('lines', 'thirdparty'));
+		$sortfield = RestplusListQuery::normalizeSortfield($this->getSingleValueParam('sortfield'), self::INVOICE_SORTFIELDS, 'rowid');
+		$sortorder = RestplusListQuery::normalizeSortorder($this->getSingleValueParam('sortorder'));
+		$include = RestplusListQuery::parseInclude($this->getSingleValueParam('include'), array('lines', 'thirdparty'));
 
 		$sql = 'SELECT t.rowid';
 		$sql .= ' FROM '.$this->db->prefix().'facture AS t';
@@ -1147,7 +1147,7 @@ class Restplus extends DolibarrApi
 			throw new RestException(403, 'Access not allowed on invoice for login '.DolibarrApiAccess::$user->login);
 		}
 
-		$include = RestplusListQuery::parseInclude(GETPOST('include', 'nohtml'), array('lines', 'thirdparty'));
+		$include = RestplusListQuery::parseInclude($this->getSingleValueParam('include'), array('lines', 'thirdparty'));
 		$this->applyInvoiceLinesInclude($invoice, $include);
 
 		$thirdparty = null;
@@ -1207,10 +1207,10 @@ class Restplus extends DolibarrApi
 
 		$page = RestplusListQuery::normalizePage(GETPOSTINT('page'));
 		$pageSize = RestplusListQuery::normalizePageSize(GETPOSTINT('pageSize'));
-		$status = GETPOST('status', 'nohtml');
-		$sortfield = RestplusListQuery::normalizeSortfield(GETPOST('sortfield', 'nohtml'), self::THIRDPARTY_SORTFIELDS, 'rowid');
-		$sortorder = RestplusListQuery::normalizeSortorder(GETPOST('sortorder', 'nohtml'));
-		RestplusListQuery::parseInclude(GETPOST('include', 'nohtml'), array());
+		$status = $this->getSingleValueParam('status');
+		$sortfield = RestplusListQuery::normalizeSortfield($this->getSingleValueParam('sortfield'), self::THIRDPARTY_SORTFIELDS, 'rowid');
+		$sortorder = RestplusListQuery::normalizeSortorder($this->getSingleValueParam('sortorder'));
+		RestplusListQuery::parseInclude($this->getSingleValueParam('include'), array());
 
 		$sql = 'SELECT t.rowid';
 		$sql .= ' FROM '.$this->db->prefix().'societe AS t';
@@ -1306,7 +1306,7 @@ class Restplus extends DolibarrApi
 			throw new RestException(403, 'Access not allowed on thirdparty for login '.DolibarrApiAccess::$user->login);
 		}
 
-		$include = RestplusListQuery::parseInclude(GETPOST('include', 'nohtml'), array('contacts'));
+		$include = RestplusListQuery::parseInclude($this->getSingleValueParam('include'), array('contacts'));
 
 		$contacts = null;
 		if (in_array('contacts', $include, true)) {
@@ -1736,11 +1736,11 @@ class Restplus extends DolibarrApi
 
 		$page = RestplusListQuery::normalizePage(GETPOSTINT('page'));
 		$pageSize = RestplusListQuery::normalizePageSize(GETPOSTINT('pageSize'));
-		$status = GETPOST('status', 'nohtml');
+		$status = $this->getSingleValueParam('status');
 		$thirdpartyId = GETPOSTINT('thirdparty_id');
-		$sortfield = RestplusListQuery::normalizeSortfield(GETPOST('sortfield', 'nohtml'), self::RECURRING_INVOICE_SORTFIELDS, 'rowid');
-		$sortorder = RestplusListQuery::normalizeSortorder(GETPOST('sortorder', 'nohtml'));
-		$include = RestplusListQuery::parseInclude(GETPOST('include', 'nohtml'), array('lines'));
+		$sortfield = RestplusListQuery::normalizeSortfield($this->getSingleValueParam('sortfield'), self::RECURRING_INVOICE_SORTFIELDS, 'rowid');
+		$sortorder = RestplusListQuery::normalizeSortorder($this->getSingleValueParam('sortorder'));
+		$include = RestplusListQuery::parseInclude($this->getSingleValueParam('include'), array('lines'));
 
 		$sql = 'SELECT t.rowid';
 		$sql .= ' FROM '.$this->db->prefix().'facture_rec AS t';
@@ -2577,11 +2577,11 @@ class Restplus extends DolibarrApi
 
 		$page = RestplusListQuery::normalizePage(GETPOSTINT('page'));
 		$pageSize = RestplusListQuery::normalizePageSize(GETPOSTINT('pageSize'));
-		$status = GETPOST('status', 'nohtml');
+		$status = $this->getSingleValueParam('status');
 		$thirdpartyId = GETPOSTINT('thirdparty_id');
-		$sortfield = RestplusListQuery::normalizeSortfield(GETPOST('sortfield', 'nohtml'), self::ORDER_SORTFIELDS, 'rowid');
-		$sortorder = RestplusListQuery::normalizeSortorder(GETPOST('sortorder', 'nohtml'));
-		$include = RestplusListQuery::parseInclude(GETPOST('include', 'nohtml'), array('lines', 'thirdparty'));
+		$sortfield = RestplusListQuery::normalizeSortfield($this->getSingleValueParam('sortfield'), self::ORDER_SORTFIELDS, 'rowid');
+		$sortorder = RestplusListQuery::normalizeSortorder($this->getSingleValueParam('sortorder'));
+		$include = RestplusListQuery::parseInclude($this->getSingleValueParam('include'), array('lines', 'thirdparty'));
 
 		$sql = 'SELECT t.rowid';
 		$sql .= ' FROM '.$this->db->prefix().'commande AS t';
@@ -2692,7 +2692,7 @@ class Restplus extends DolibarrApi
 			throw new RestException(403, 'Access not allowed on order for login '.DolibarrApiAccess::$user->login);
 		}
 
-		$include = RestplusListQuery::parseInclude(GETPOST('include', 'nohtml'), array('lines', 'thirdparty'));
+		$include = RestplusListQuery::parseInclude($this->getSingleValueParam('include'), array('lines', 'thirdparty'));
 		$this->applyOrderLinesInclude($order, $include);
 
 		$thirdparty = null;
@@ -3556,11 +3556,11 @@ class Restplus extends DolibarrApi
 
 		$page = RestplusListQuery::normalizePage(GETPOSTINT('page'));
 		$pageSize = RestplusListQuery::normalizePageSize(GETPOSTINT('pageSize'));
-		$status = GETPOST('status', 'nohtml');
+		$status = $this->getSingleValueParam('status');
 		$thirdpartyId = GETPOSTINT('thirdparty_id');
-		$sortfield = RestplusListQuery::normalizeSortfield(GETPOST('sortfield', 'nohtml'), self::PROPOSAL_SORTFIELDS, 'rowid');
-		$sortorder = RestplusListQuery::normalizeSortorder(GETPOST('sortorder', 'nohtml'));
-		$include = RestplusListQuery::parseInclude(GETPOST('include', 'nohtml'), array('lines', 'thirdparty'));
+		$sortfield = RestplusListQuery::normalizeSortfield($this->getSingleValueParam('sortfield'), self::PROPOSAL_SORTFIELDS, 'rowid');
+		$sortorder = RestplusListQuery::normalizeSortorder($this->getSingleValueParam('sortorder'));
+		$include = RestplusListQuery::parseInclude($this->getSingleValueParam('include'), array('lines', 'thirdparty'));
 
 		$sql = 'SELECT t.rowid FROM '.$this->db->prefix().'propal AS t';
 		$sql .= ' INNER JOIN '.$this->db->prefix().'societe AS s ON (s.rowid = t.fk_soc)';
@@ -3667,7 +3667,7 @@ class Restplus extends DolibarrApi
 			throw new RestException(403, 'Access not allowed on proposal for login '.DolibarrApiAccess::$user->login);
 		}
 
-		$include = RestplusListQuery::parseInclude(GETPOST('include', 'nohtml'), array('lines', 'thirdparty'));
+		$include = RestplusListQuery::parseInclude($this->getSingleValueParam('include'), array('lines', 'thirdparty'));
 		if (in_array('lines', $include, true)) {
 			$proposal->fetch_lines();
 		}
@@ -4322,9 +4322,9 @@ class Restplus extends DolibarrApi
 		$page = RestplusListQuery::normalizePage(GETPOSTINT('page'));
 		$pageSize = RestplusListQuery::normalizePageSize(GETPOSTINT('pageSize'));
 		$thirdpartyId = GETPOSTINT('thirdparty_id');
-		$sortfield = RestplusListQuery::normalizeSortfield(GETPOST('sortfield', 'nohtml'), self::PAYMENT_SORTFIELDS, 'rowid');
-		$sortorder = RestplusListQuery::normalizeSortorder(GETPOST('sortorder', 'nohtml'));
-		$include = RestplusListQuery::parseInclude(GETPOST('include', 'nohtml'), array('invoice', 'thirdparty'));
+		$sortfield = RestplusListQuery::normalizeSortfield($this->getSingleValueParam('sortfield'), self::PAYMENT_SORTFIELDS, 'rowid');
+		$sortorder = RestplusListQuery::normalizeSortorder($this->getSingleValueParam('sortorder'));
+		$include = RestplusListQuery::parseInclude($this->getSingleValueParam('include'), array('invoice', 'thirdparty'));
 
 		$sql = 'SELECT t.rowid FROM '.$this->db->prefix().'paiement AS t';
 		$sql .= ' WHERE t.entity IN ('.getEntity('invoice').')';
@@ -4438,7 +4438,7 @@ class Restplus extends DolibarrApi
 		if ($payment->fetch(((int) $id)) <= 0) {
 			throw new RestException(404, 'Payment with id='.((int) $id).' not found');
 		}
-		$include = RestplusListQuery::parseInclude(GETPOST('include', 'nohtml'), array('invoice', 'thirdparty'));
+		$include = RestplusListQuery::parseInclude($this->getSingleValueParam('include'), array('invoice', 'thirdparty'));
 		$invoice = $this->fetchPaymentInvoice($payment);
 		$thirdparty = null;
 		if ($invoice !== null && in_array('thirdparty', $include, true)) {
@@ -4839,10 +4839,10 @@ class Restplus extends DolibarrApi
 
 		$page = RestplusListQuery::normalizePage(GETPOSTINT('page'));
 		$pageSize = RestplusListQuery::normalizePageSize(GETPOSTINT('pageSize'));
-		$status = GETPOST('status', 'nohtml');
-		$sortfield = RestplusListQuery::normalizeSortfield(GETPOST('sortfield', 'nohtml'), self::PRODUCT_SORTFIELDS, 'rowid');
-		$sortorder = RestplusListQuery::normalizeSortorder(GETPOST('sortorder', 'nohtml'));
-		$include = RestplusListQuery::parseInclude(GETPOST('include', 'nohtml'), array('category', 'stock'));
+		$status = $this->getSingleValueParam('status');
+		$sortfield = RestplusListQuery::normalizeSortfield($this->getSingleValueParam('sortfield'), self::PRODUCT_SORTFIELDS, 'rowid');
+		$sortorder = RestplusListQuery::normalizeSortorder($this->getSingleValueParam('sortorder'));
+		$include = RestplusListQuery::parseInclude($this->getSingleValueParam('include'), array('category', 'stock'));
 
 		$sql = 'SELECT t.rowid FROM '.$this->db->prefix().'product AS t';
 		$sql .= ' WHERE t.entity IN ('.getEntity('product').')';
@@ -4926,7 +4926,7 @@ class Restplus extends DolibarrApi
 		if (!DolibarrApi::_checkAccessToResource('product', $product->id)) {
 			throw new RestException(403, 'Access not allowed on product for login '.DolibarrApiAccess::$user->login);
 		}
-		$include = RestplusListQuery::parseInclude(GETPOST('include', 'nohtml'), array('category', 'stock'));
+		$include = RestplusListQuery::parseInclude($this->getSingleValueParam('include'), array('category', 'stock'));
 		$categories = in_array('category', $include, true) ? $this->fetchProductCategories((int) $product->id) : null;
 		$stock = in_array('stock', $include, true) ? $this->productStockSummary($product) : null;
 		return $this->serializer->serializeProduct($product, $categories, $stock);
@@ -5868,10 +5868,10 @@ class Restplus extends DolibarrApi
 
 		$page = RestplusListQuery::normalizePage(GETPOSTINT('page'));
 		$pageSize = RestplusListQuery::normalizePageSize(GETPOSTINT('pageSize'));
-		$status = GETPOST('status', 'nohtml');
-		$sortfield = RestplusListQuery::normalizeSortfield(GETPOST('sortfield', 'nohtml'), self::EXPENSE_SORTFIELDS, 'rowid');
-		$sortorder = RestplusListQuery::normalizeSortorder(GETPOST('sortorder', 'nohtml'));
-		$include = RestplusListQuery::parseInclude(GETPOST('include', 'nohtml'), array('lines', 'thirdparty'));
+		$status = $this->getSingleValueParam('status');
+		$sortfield = RestplusListQuery::normalizeSortfield($this->getSingleValueParam('sortfield'), self::EXPENSE_SORTFIELDS, 'rowid');
+		$sortorder = RestplusListQuery::normalizeSortorder($this->getSingleValueParam('sortorder'));
+		$include = RestplusListQuery::parseInclude($this->getSingleValueParam('include'), array('lines', 'thirdparty'));
 
 		$sql = 'SELECT t.rowid FROM '.$this->db->prefix().'expensereport AS t';
 		$sql .= ' WHERE t.entity IN ('.getEntity('expensereport').')';
@@ -5964,7 +5964,7 @@ class Restplus extends DolibarrApi
 		if (!DolibarrApi::_checkAccessToResource('expensereport', $expense->id)) {
 			throw new RestException(403, 'Access not allowed on expense report for login '.DolibarrApiAccess::$user->login);
 		}
-		$include = RestplusListQuery::parseInclude(GETPOST('include', 'nohtml'), array('lines', 'thirdparty'));
+		$include = RestplusListQuery::parseInclude($this->getSingleValueParam('include'), array('lines', 'thirdparty'));
 		if (!in_array('lines', $include, true)) {
 			unset($expense->lines);
 		}
@@ -6622,12 +6622,12 @@ class Restplus extends DolibarrApi
 		$this->requireBusinessExpenseRight('read');
 		$page = RestplusListQuery::normalizePage(GETPOSTINT('page'));
 		$pageSize = RestplusListQuery::normalizePageSize(GETPOSTINT('pageSize'));
-		$category = GETPOST('category', 'nohtml');
+		$category = $this->getSingleValueParam('category');
 		$project = GETPOSTINT('project');
-		$dateFromRaw = GETPOST('date_from', 'nohtml');
-		$dateToRaw = GETPOST('date_to', 'nohtml');
-		$sortfield = RestplusListQuery::normalizeSortfield(GETPOST('sortfield', 'nohtml'), self::BUSINESS_EXPENSE_SORTFIELDS, 'rowid');
-		$sortorder = RestplusListQuery::normalizeSortorder(GETPOST('sortorder', 'nohtml'));
+		$dateFromRaw = $this->getSingleValueParam('date_from');
+		$dateToRaw = $this->getSingleValueParam('date_to');
+		$sortfield = RestplusListQuery::normalizeSortfield($this->getSingleValueParam('sortfield'), self::BUSINESS_EXPENSE_SORTFIELDS, 'rowid');
+		$sortorder = RestplusListQuery::normalizeSortorder($this->getSingleValueParam('sortorder'));
 
 		$dateFrom = null;
 		if ($dateFromRaw !== '') {
@@ -7115,9 +7115,10 @@ class Restplus extends DolibarrApi
 		$page = RestplusListQuery::normalizePage(GETPOSTINT('page'));
 		$pageSize = RestplusListQuery::normalizePageSize(GETPOSTINT('pageSize'));
 		$countryId = GETPOSTINT('country_id');
-		$active = GETPOSTINT('active');
-		$sortfield = RestplusListQuery::normalizeSortfield(GETPOST('sortfield', 'nohtml'), self::TAX_RATE_SORTFIELDS, 'rowid');
-		$sortorder = RestplusListQuery::normalizeSortorder(GETPOST('sortorder', 'nohtml'));
+		$activeRaw = $this->getSingleValueParam('active');
+		$active = (int) $activeRaw;
+		$sortfield = RestplusListQuery::normalizeSortfield($this->getSingleValueParam('sortfield'), self::TAX_RATE_SORTFIELDS, 'rowid');
+		$sortorder = RestplusListQuery::normalizeSortorder($this->getSingleValueParam('sortorder'));
 
 		$sql = 'SELECT t.rowid AS id, t.entity, t.fk_pays, t.type_vat, t.code, t.taux,';
 		$sql .= ' t.localtax1, t.localtax2, t.localtax1_type, t.localtax2_type, t.use_default,';
@@ -7127,7 +7128,7 @@ class Restplus extends DolibarrApi
 		if ($countryId > 0) {
 			$sql .= ' AND t.fk_pays = '.((int) $countryId);
 		}
-		if (GETPOST('active', 'nohtml') !== '') {
+		if ($activeRaw !== '') {
 			$sql .= ' AND t.active = '.($active > 0 ? 1 : 0);
 		}
 		$sqlTotals = str_replace('SELECT t.rowid AS id', 'SELECT COUNT(t.rowid) as total', $sql);
@@ -7403,20 +7404,15 @@ class Restplus extends DolibarrApi
 	/**
 	 * Enforce read access to the accounting ledger.
 	 *
-	 * External portal users are refused even when a right is attached to
-	 * their account, because accounting data spans every thirdparty.
+	 * The rule lives in RestplusAccounting so the unit suite covers the
+	 * external-user and missing-right refusals without booting Dolibarr.
 	 *
 	 * @return void
-	 * @throws RestException 403 When the caller lacks the core ledger read right
+	 * @throws RestException 403 When the caller cannot read the ledger
 	 */
 	private function requireAccountingReadRight(): void
 	{
-		if (DolibarrApiAccess::$user->socid > 0) {
-			throw new RestException(403, 'External users cannot access accounting data');
-		}
-		if (!DolibarrApiAccess::$user->hasRight('accounting', 'mouvements', 'lire')) {
-			throw new RestException(403, 'Permission to read the accounting ledger required');
-		}
+		RestplusAccounting::requireReadRight(DolibarrApiAccess::$user);
 	}
 
 	/**
@@ -7425,17 +7421,23 @@ class Restplus extends DolibarrApi
 	 * GETPOST returns an array for ?name[]=x; with strict_types that would
 	 * reach string-typed calls as a TypeError (500) instead of a 400.
 	 *
-	 * @param string $name Parameter name
+	 * @param string $name   Parameter name
+	 * @param string $filter GETPOST filter, nohtml by default
 	 * @return string Raw string value, empty string when absent
 	 * @throws RestException 400 When the parameter is an array
 	 */
-	private function getSingleValueParam(string $name): string
+	private function getSingleValueParam(string $name, string $filter = 'nohtml'): string
 	{
-		$value = GETPOST($name, 'nohtml');
-		if (is_array($value)) {
+		// Check the RAW input before GETPOST: most sanitizers (nohtml, int...)
+		// cast an array to the string "Array", so is_array() on the GETPOST
+		// result would never fire. Only aZ09comma/alpha pass arrays through.
+		// The raw value is used solely to reject arrays, never as a value:
+		// the parameter still flows through GETPOST sanitization below.
+		$raw = $_GET[$name] ?? $_POST[$name] ?? null;
+		if (is_array($raw)) {
 			throw new RestException(400, 'Bad value for parameter '.$name.'. Expected a single value');
 		}
-		return (string) $value;
+		return RestplusListQuery::singleValueString(GETPOST($name, $filter), $name);
 	}
 
 	/**
@@ -7457,7 +7459,7 @@ class Restplus extends DolibarrApi
 	 *     @OA\Parameter(name="date_from", in="query", @OA\Schema(type="string")),
 	 *     @OA\Parameter(name="date_to", in="query", @OA\Schema(type="string")),
 	 *     @OA\Parameter(name="account", in="query", @OA\Schema(type="string")),
-	 *     @OA\Parameter(name="piece", in="query", @OA\Schema(type="string")),
+	 *     @OA\Parameter(name="piece", in="query", description="Prefix match on doc_ref or ref, exact on numeric piece_num", @OA\Schema(type="string")),
 	 *     @OA\Parameter(name="thirdparty", in="query", @OA\Schema(type="string")),
 	 *     @OA\Parameter(name="sortfield", in="query", @OA\Schema(type="string", enum={"rowid","date","piece_num","doc_ref","account","debit","credit"})),
 	 *     @OA\Parameter(name="sortorder", in="query", @OA\Schema(type="string", enum={"ASC","DESC"})),
@@ -7680,6 +7682,7 @@ class Restplus extends DolibarrApi
 	 * @OA\Get(
 	 *     path="/restplus/v1/accounting/trial-balance",
 	 *     summary="Compute trial balance totals per account",
+	 *     description="Totals cover the whole period; rows are paged. One ledger scan feeds rows, count and totals.",
 	 *     @OA\Parameter(name="page", in="query", @OA\Schema(type="integer", minimum=0)),
 	 *     @OA\Parameter(name="pageSize", in="query", @OA\Schema(type="integer", minimum=1, maximum=1000)),
 	 *     @OA\Parameter(name="date_from", in="query", @OA\Schema(type="string")),

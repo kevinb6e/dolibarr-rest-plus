@@ -33,6 +33,10 @@ documents/download. Signed webhooks with 40+ event types. OpenAPI 3.1 + Swagger 
 
 - **DB abstraction only**: `$db` for all queries. Never native PDO/MySQLi. Always `$db->prefix()`.
 - **Input handling**: `GETPOST()` / `GETPOSTINT()` / `GETPOSTARRAY()`. Never `$_GET`/`$_POST`.
+  One documented exception: `getSingleValueParam()` reads `$_GET`/`$_POST` raw **only to detect
+  and reject array input** (`?name[]=x`) before GETPOST sanitization — most GETPOST filters cast
+  arrays to the string "Array", so the check must happen on the raw value. The parameter value
+  itself still flows through GETPOST.
 - **HTTP calls**: `getURLContent()`. Never native curl.
 - **Dolibarr wrappers**: `dol_now()`, `dol_strlen()`, etc. Check `htdocs/core/lib/` first.
 - **SQL escaping**: `$db->escape()` for strings, `((int) $var)` for integers.

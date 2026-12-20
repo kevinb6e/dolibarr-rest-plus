@@ -6161,6 +6161,7 @@
                     {
                         "name": "piece",
                         "in": "query",
+                        "description": "Prefix match on doc_ref or ref, exact on numeric piece_num",
                         "schema": {
                             "type": "string"
                         }
@@ -6607,7 +6608,7 @@
         "/restplus/v1/accounting/trial-balance": {
             "get": {
                 "summary": "Compute trial balance totals per account",
-                "description": "Compute trial balance totals per account over a period.",
+                "description": "Totals cover the whole period; rows are paged. One ledger scan feeds rows, count and totals.",
                 "operationId": "de55802ff8b865ae4dbd90a3f5074f6f",
                 "parameters": [
                     {
@@ -7800,7 +7801,7 @@
                         "example": "evt_9f2c7a41-b6d8-4c3e-8a1f-5d2e7c9a0b41"
                     },
                     "type": {
-                        "description": "One of the 29 trigger-derived event types (invoice.*, thirdparty.*, contact.*, recurringinvoice.*, order.*), or ping",
+                        "description": "One of the module trigger-derived event types, or ping",
                         "type": "string",
                         "example": "invoice.created"
                     },
@@ -8436,8 +8437,9 @@
                         "type": "integer"
                     },
                     "doc_date": {
+                        "description": "Pure DATE column, Y-m-d",
                         "type": "string",
-                        "format": "date-time"
+                        "format": "date"
                     },
                     "doc_date_hour": {
                         "type": "string",
@@ -8489,8 +8491,8 @@
                         "type": "string"
                     },
                     "multicurrency_amount": {
-                        "description": "Minor units",
-                        "type": "integer"
+                        "description": "Decimal string with up to 8 fractional digits, because currency minor-unit counts vary",
+                        "type": "string"
                     },
                     "multicurrency_code": {
                         "type": "string"
@@ -8611,14 +8613,14 @@
                             "string",
                             "null"
                         ],
-                        "format": "date-time"
+                        "format": "date"
                     },
                     "date_to": {
                         "type": [
                             "string",
                             "null"
                         ],
-                        "format": "date-time"
+                        "format": "date"
                     },
                     "debit": {
                         "description": "Minor units",

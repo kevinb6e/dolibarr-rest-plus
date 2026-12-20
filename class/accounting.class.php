@@ -62,11 +62,32 @@ class RestplusAccounting
 		if (trim($value) === '') {
 			return null;
 		}
-		$epoch = RestplusDateNormalizer::fromInput($value);
-		if ($epoch === null) {
+		// Validate the full input first, then keep the calendar day written in
+		// it. Converting to epoch then UTC shifts a zoned day by one.
+		if (RestplusDateNormalizer::fromInput($value) === null) {
 			throw new RestException(400, 'Bad value for parameter '.$name.'. Expected a date');
 		}
-		return gmdate('Y-m-d', $epoch);
+		return RestplusDateNormalizer::toDateOnly($value);
+	}
+
+	/**
+	 * Enforce the rights required by accounting read endpoints.
+	 *
+	 * External portal users are refused even with a right attached, because
+	 * ledger rows span every thirdparty in the entity.
+	 *
+	 * @param object $user User with public socid and hasRight()
+	 * @return void
+	 * @throws RestException 403 When the caller cannot read the ledger
+	 */
+	public static function requireReadRight(object $user): void
+	{
+		if ((int) ($user->socid ?? 0) > 0) {
+			throw new RestException(403, 'External users cannot access accounting data');
+		}
+		if (!method_exists($user, 'hasRight') || !$user->hasRight('accounting', 'mouvements', 'lire')) {
+			throw new RestException(403, 'Permission to read the accounting ledger required');
+		}
 	}
 
 	/**
@@ -296,50 +317,43 @@ class RestplusAccounting
 		$sql .= ' FROM ('.$aggregate.') AS agg';
 		$sql .= ' LEFT JOIN ('.$accounts.') AS acc ON acc.account_number = agg.numero_compte';
 		$sql .= $this->db->order($sortColumn, $sortOrder);
-		$sql .= $this->db->plimit($pageSize, $pageSize * $page);
 
+		// One ledger scan feeds the rows, the count and the period totals.
+		// The grouped result holds one row per account, so paging in PHP
+		// avoids two extra aggregate scans with the same numbers.
 		$resql = $this->db->query($sql);
 		if (!$resql) {
 			throw new RestException(503, 'Error when retrieving trial balance: '.$this->db->lasterror());
 		}
-		$rows = array();
+		$all = array();
+		$totalDebit = 0;
+		$totalCredit = 0;
 		while ($obj = $this->db->fetch_object($resql)) {
 			$debit = RestplusSerializer::toMinorUnits($obj->debit);
 			$credit = RestplusSerializer::toMinorUnits($obj->credit);
-			$rows[] = (object) array(
+			$all[] = (object) array(
 				'account_number' => (string) $obj->account_number,
 				'label' => (string) $obj->label,
 				'debit' => $debit,
 				'credit' => $credit,
 				'balance' => $debit - $credit,
 			);
+			$totalDebit += $debit;
+			$totalCredit += $credit;
 		}
 		$this->db->free($resql);
 
-		$sqlCount = 'SELECT COUNT(*) AS total FROM ('.$aggregate.') AS agg';
-		$resqlCount = $this->db->query($sqlCount);
-		if (!$resqlCount) {
-			throw new RestException(503, 'Error when counting trial balance: '.$this->db->lasterror());
-		}
-		$totalObj = $this->db->fetch_object($resqlCount);
-		$total = $totalObj ? (int) $totalObj->total : 0;
-		$this->db->free($resqlCount);
-
-		$sqlTotals = 'SELECT SUM(t.debit) AS debit, SUM(t.credit) AS credit';
-		$sqlTotals .= ' FROM '.$this->db->prefix().'accounting_bookkeeping AS t'.$where;
-		$resqlTotals = $this->db->query($sqlTotals);
-		if (!$resqlTotals) {
-			throw new RestException(503, 'Error when computing trial balance totals: '.$this->db->lasterror());
-		}
-		$sum = $this->db->fetch_object($resqlTotals);
-		$this->db->free($resqlTotals);
-		$debit = RestplusSerializer::toMinorUnits($sum ? $sum->debit : 0);
-		$credit = RestplusSerializer::toMinorUnits($sum ? $sum->credit : 0);
+		$total = count($all);
+		$rows = $pageSize > 0 ? array_slice($all, $pageSize * $page, $pageSize) : $all;
 
 		return array(
 			'rows' => $rows,
 			'total' => $total,
-			'totals' => array('debit' => $debit, 'credit' => $credit, 'balance' => $debit - $credit),
+			'totals' => array(
+				'debit' => $totalDebit,
+				'credit' => $totalCredit,
+				'balance' => $totalDebit - $totalCredit,
+			),
 		);
 	}
 
@@ -368,8 +382,10 @@ class RestplusAccounting
 		}
 		$piece = trim((string) ($filters['piece'] ?? ''));
 		if ($piece !== '') {
+			// Prefix match can use an index. A leading wildcard forces a full
+			// scan of a bookkeeping table that grows to millions of rows.
 			$escaped = $this->db->escape($piece);
-			$where .= " AND (t.doc_ref LIKE '%".$escaped."%' OR t.ref LIKE '%".$escaped."%'";
+			$where .= " AND (t.doc_ref LIKE '".$escaped."%' OR t.ref LIKE '".$escaped."%'";
 			if (ctype_digit($piece)) {
 				$where .= ' OR t.piece_num = '.((int) $piece);
 			}

@@ -41,6 +41,42 @@ class RestplusDateNormalizer
 	}
 
 	/**
+	 * Convert any accepted input to its calendar day in Y-m-d form.
+	 *
+	 * Date-only database columns carry no instant. Taking a UTC day from a
+	 * zoned value shifts the day for consumers in other offsets, so the
+	 * calendar day written in the input wins when one is present.
+	 *
+	 * @param mixed $value Epoch, numeric string, Y-m-d, datetime or ISO 8601
+	 * @return string|null Y-m-d day, null when unparseable or empty
+	 */
+	public static function toDateOnly(mixed $value): ?string
+	{
+		if ($value === null) {
+			return null;
+		}
+		if (is_string($value)) {
+			$trimmed = trim($value);
+			if ($trimmed === '') {
+				return null;
+			}
+			$epoch = self::fromInput($trimmed);
+			if ($epoch === null) {
+				return null;
+			}
+			if (preg_match('/^(\d{4}-\d{2}-\d{2})(?:$|[ T])/', $trimmed, $matches) === 1) {
+				return $matches[1];
+			}
+			return gmdate('Y-m-d', $epoch);
+		}
+		$epoch = self::fromInput($value);
+		if ($epoch === null) {
+			return null;
+		}
+		return gmdate('Y-m-d', $epoch);
+	}
+
+	/**
 	 * Convert any accepted input to a Unix epoch.
 	 *
 	 * Naive datetimes are read as UTC. Dolibarr stores naive datetimes while

@@ -955,7 +955,7 @@ class RestplusSerializer
 		'id' => 'int',
 		'ref' => 'string',
 		'piece_num' => 'int',
-		'doc_date' => 'date',
+		'doc_date' => 'day',
 		'doc_date_hour' => 'date',
 		'doc_type' => 'string',
 		'doc_ref' => 'string',
@@ -971,7 +971,7 @@ class RestplusSerializer
 		'credit' => 'money',
 		'montant' => 'money',
 		'sens' => 'string',
-		'multicurrency_amount' => 'money',
+		'multicurrency_amount' => 'decimal',
 		'multicurrency_code' => 'string',
 		'matching_general' => 'int',
 		'lettering_code' => 'string',
@@ -1016,8 +1016,8 @@ class RestplusSerializer
 		'account_id' => 'int',
 		'account_number' => 'string',
 		'label' => 'string',
-		'date_from' => 'date',
-		'date_to' => 'date',
+		'date_from' => 'day',
+		'date_to' => 'day',
 		'debit' => 'minor',
 		'credit' => 'minor',
 		'balance' => 'minor',
@@ -1059,6 +1059,26 @@ class RestplusSerializer
 		'emetteur' => 'string',
 		'bank_chq' => 'string',
 	];
+
+	/**
+	 * Format a decimal value as a plain string with up to 8 fractional digits.
+	 *
+	 * A fixed minor-unit integer cannot represent multicurrency amounts:
+	 * KWD has 3 minor digits, CLF 4 and BTC 8. The column is double(24,8),
+	 * so the string carries the stored precision instead of rounding it away.
+	 *
+	 * @param mixed $value Major-unit decimal value
+	 * @return string Decimal string without trailing zeros
+	 */
+	private static function toDecimalString(mixed $value): string
+	{
+		$formatted = number_format((float) $value, 8, '.', '');
+		$formatted = rtrim(rtrim($formatted, '0'), '.');
+		if ($formatted === '' || $formatted === '-0') {
+			return '0';
+		}
+		return $formatted;
+	}
 
 	/**
 	 * Convert a major-unit money value to integer minor units.
@@ -1217,6 +1237,10 @@ class RestplusSerializer
 			'string' => (string) $value,
 			'float' => (float) $value,
 			'date' => RestplusDateNormalizer::toIso8601($value),
+			// DATE columns have no time. A midnight-UTC instant reads as the
+			// previous calendar day for consumers behind UTC.
+			'day' => RestplusDateNormalizer::toDateOnly($value),
+			'decimal' => self::toDecimalString($value),
 			// round($v * 100) drops half cents once the product exceeds the float
 			// precision. number_format rounds the decimal string instead.
 			'money' => self::toMinorUnits($value),

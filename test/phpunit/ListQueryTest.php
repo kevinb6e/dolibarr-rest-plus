@@ -249,4 +249,16 @@ final class ListQueryTest extends TestCase
 			$this->assertStringContainsString('page', $e->getMessage());
 		}
 	}
+	public function testSingleValueStringRejectsArrays(): void
+	{
+		$this->assertSame('abc', RestplusListQuery::singleValueString('abc', 'status'));
+		$this->assertSame('', RestplusListQuery::singleValueString(null, 'status'));
+		try {
+			RestplusListQuery::singleValueString(array('x'), 'status');
+			$this->fail('Expected 400 for array parameter');
+		} catch (RestException $e) {
+			$this->assertSame(400, $e->getCode());
+			$this->assertStringContainsString('status', $e->getMessage());
+		}
+	}
 }

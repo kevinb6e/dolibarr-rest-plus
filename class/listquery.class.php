@@ -66,6 +66,25 @@ class RestplusListQuery
 	}
 
 	/**
+	 * Validate one raw query parameter as a single string value.
+	 *
+	 * GETPOST returns an array for ?name[]=x. With strict_types, passing that
+	 * array to a string-typed helper raises a TypeError and a 500 response.
+	 *
+	 * @param mixed  $value Raw value from GETPOST
+	 * @param string $name  Parameter name used in the error
+	 * @return string Single value, empty string for null
+	 * @throws RestException 400 When the value is an array
+	 */
+	public static function singleValueString(mixed $value, string $name): string
+	{
+		if (is_array($value)) {
+			throw new RestException(400, 'Bad value for parameter '.$name.'. Expected a single value');
+		}
+		return $value === null ? '' : (string) $value;
+	}
+
+	/**
 	 * Normalize the page number.
 	 *
 	 * @param int $page Raw page parameter

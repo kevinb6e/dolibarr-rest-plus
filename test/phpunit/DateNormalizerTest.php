@@ -126,6 +126,19 @@ final class DateNormalizerTest extends TestCase
 		$this->assertSame('2026-12-20T14:30:00Z', RestplusDateNormalizer::toIso8601('2026-12-20T09:30:00-05:00'));
 	}
 
+	public function testToDateOnlyKeepsTheInputCalendarDay(): void
+	{
+		$this->assertSame('2026-01-15', RestplusDateNormalizer::toDateOnly('2026-01-15'));
+		$this->assertSame('2026-01-15', RestplusDateNormalizer::toDateOnly('2026-01-15 23:30:00'));
+		$this->assertSame('2026-01-15', RestplusDateNormalizer::toDateOnly('2026-01-15T23:00:00-05:00'));
+		$this->assertSame('2026-01-15', RestplusDateNormalizer::toDateOnly('2026-01-15T01:00:00+05:00'));
+		$this->assertSame('2026-01-15', RestplusDateNormalizer::toDateOnly('20260115'));
+		$this->assertSame('1970-01-01', RestplusDateNormalizer::toDateOnly(0));
+		$this->assertNull(RestplusDateNormalizer::toDateOnly('2026-02-30'));
+		$this->assertNull(RestplusDateNormalizer::toDateOnly(''));
+		$this->assertNull(RestplusDateNormalizer::toDateOnly(null));
+	}
+
 	public function testToIso8601RejectsUnparseableValues(): void
 	{
 		$this->assertNull(RestplusDateNormalizer::toIso8601('garbage'));
