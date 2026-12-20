@@ -7,6 +7,7 @@ TAG: `NEW`, `FIX`, `CHANGE`, `PERF`, `SEC`, `DEPRECATE`, `REMOVE`.
 
 ## Unreleased
 
+- [FIX] Module descriptor: override getDescLong() to return plain text instead of parent method that wraps README markdown in nested <div class="moduledesclong"> tags, which modulehelp.php double-wraps and some renderers display as escaped HTML with literal \n. #27
 - [NEW] Docs: interactive Swagger UI page at /custom/restplus/api-doc.php, accessible to any logged-in user, serving the OpenAPI spec with the server URL rewritten to the current instance and DOLAPIKEY pre-fill from browser localStorage for "Try it out". Linked from the admin setup page and the Tools menu. #26
 - [FIX] Webhooks: payload encoding throws on unencodable input instead of storing false, a failed enqueue deletes the rows it already inserted because the trigger swallows the error and the business transaction commits, and the envelope created field is epoch seconds like Stripe instead of an ISO string. #23
 - [FIX] Webhooks: the delivery cron claims each row with an atomic status compare-and-swap, reclaims claims left stale by a dead worker, signs every attempt with a fresh timestamp, caps the connect timeout at 5s with the configured timeout on the response only, passes the timeout arguments only on Dolibarr 22+, fails the pending rows of deactivated targets, follows no redirect, returns -1 when an outcome update fails, and throws the database error when a delivery read fails instead of reporting a missing row. #23
