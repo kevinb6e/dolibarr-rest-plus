@@ -122,7 +122,8 @@ class RestplusTargetAdmin
 	{
 		return array_values(array_unique(array_merge(
 			RestplusWebhookEnqueue::TRIGGER_EVENT_MAP,
-			RestplusWebhookEnqueue::API_EVENT_TYPES
+			RestplusWebhookEnqueue::API_EVENT_TYPES,
+			RestplusWebhookEnqueue::CREDITNOTE_EVENT_TYPES
 		)));
 	}
 

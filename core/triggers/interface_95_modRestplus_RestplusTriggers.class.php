@@ -68,7 +68,9 @@ class InterfaceRestplusTriggers extends DolibarrTriggers
 		}
 
 		$enqueue = new RestplusWebhookEnqueue($this->db);
-		$eventType = $enqueue->eventTypeForTrigger((string) $action);
+		// The object context lets the mapper relabel BILL_* triggers fired
+		// for a credit note (type=2 invoice) as creditnote.* events.
+		$eventType = $enqueue->eventTypeForTrigger((string) $action, is_object($object) ? $object : null);
 		if ($eventType === null) {
 			return 0;
 		}

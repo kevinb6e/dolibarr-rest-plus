@@ -205,6 +205,43 @@ class RestplusListQuery
 	}
 
 	/**
+	 * Map a thirdparty exact-match filter to its SQL fragment.
+	 *
+	 * The search-before-create pattern needs exact matches, not the hostile
+	 * semantics of the core sqlfilters search. The value is trimmed and
+	 * escaped by the caller provided escaper; the column comes from a fixed
+	 * whitelist so no request value ever reaches the SQL as a column name.
+	 *
+	 * Email matching uses a plain equality on purpose: the default MySQL
+	 * collations are case-insensitive, so the email index stays usable,
+	 * where a LOWER() wrap would force a full scan. On PostgreSQL the
+	 * comparison is case-sensitive; that deviation is documented in the
+	 * README rather than paid for on every MySQL install.
+	 *
+	 * @param string   $field  Filter name: ref_ext, email or vat
+	 * @param string   $value  Raw filter value, trimmed inside
+	 * @param callable $escape Escaper, usually the database handler escape method
+	 * @return string SQL fragment starting with AND, empty when no filter
+	 * @throws RestException 400 When the filter name is unknown
+	 */
+	public static function thirdpartyFilterSql(string $field, string $value, callable $escape): string
+	{
+		$columns = [
+			'ref_ext' => 't.ref_ext',
+			'email' => 't.email',
+			'vat' => 't.tva_intra',
+		];
+		$value = trim($value);
+		if ($value === '') {
+			return '';
+		}
+		if (!isset($columns[$field])) {
+			throw new RestException(400, 'Bad value for parameter '.$field);
+		}
+		return " AND ".$columns[$field]." = '".$escape($value)."'";
+	}
+
+	/**
 	 * Map a recurring invoice status name to its SQL filter fragment.
 	 *
 	 * The names mirror the core template list, where a draft has no frequency

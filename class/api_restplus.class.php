@@ -29,6 +29,7 @@ require_once __DIR__.'/invoiceinput.class.php';
 require_once __DIR__.'/recurringinvoiceinput.class.php';
 require_once __DIR__.'/orderinput.class.php';
 require_once __DIR__.'/documentdownload.class.php';
+require_once __DIR__.'/creditnote.class.php';
 require_once __DIR__.'/idempotency.class.php';
 require_once __DIR__.'/ratelimit.class.php';
 require_once __DIR__.'/listquery.class.php';
@@ -116,7 +117,7 @@ require_once __DIR__.'/accounting.class.php';
  * )
  * @OA\Schema(
  *     schema="Invoice",
- *     description="Serialized invoice. Money fields are integer minor units, dates ISO 8601 UTC. lines and thirdparty appear only when requested or when the endpoint returns them nested.",
+ *     description="Serialized invoice. Money fields are integer minor units, dates ISO 8601 UTC. lines, thirdparty, payments and creditnotes appear only when requested or when the endpoint returns them nested.",
  *     @OA\Property(property="id", type="integer"),
  *     @OA\Property(property="ref", type="string"),
  *     @OA\Property(property="ref_ext", type="string"),
@@ -150,7 +151,9 @@ require_once __DIR__.'/accounting.class.php';
  *     @OA\Property(property="multicurrency_total_ttc", type="integer", description="Minor units"),
  *     @OA\Property(property="import_key", type="string"),
  *     @OA\Property(property="lines", type="array", @OA\Items(ref="#/components/schemas/InvoiceLine")),
- *     @OA\Property(property="thirdparty", ref="#/components/schemas/Thirdparty")
+ *     @OA\Property(property="thirdparty", ref="#/components/schemas/Thirdparty"),
+ *     @OA\Property(property="payments", type="array", description="Embedded on the invoice single read with include=payments", @OA\Items(ref="#/components/schemas/Payment")),
+ *     @OA\Property(property="creditnotes", type="array", description="Credit notes linked to this invoice, embedded on the single read with include=creditnotes", @OA\Items(ref="#/components/schemas/Invoice"))
  * )
  * @OA\Schema(
  *     schema="Thirdparty",
@@ -716,6 +719,9 @@ class Restplus extends DolibarrApi
 	/** @var string Route identifier scoping idempotency keys for invoice creation */
 	private const IDEMPOTENCY_ENDPOINT_INVOICE = 'v1/invoices';
 
+	/** @var string Route identifier scoping idempotency keys for credit note creation */
+	private const IDEMPOTENCY_ENDPOINT_CREDIT_NOTE = 'v1/credit-notes';
+
 	/** @var array<string,string> Invoice list sort whitelist, public name to SQL column */
 	private const INVOICE_SORTFIELDS = [
 		'rowid' => 't.rowid',
@@ -958,11 +964,8 @@ class Restplus extends DolibarrApi
 			}
 		}
 
-		$filename = basename($original_file);
-		$original_file_osencoded = dol_osencode($original_file);
-
 		if (!dol_is_file($original_file)) {
-			dol_syslog("Try to download not found file ".$original_file_osencoded, LOG_WARNING);
+			dol_syslog("Try to download not found file ".dol_osencode($original_file), LOG_WARNING);
 			throw new RestException(404, 'File not found');
 		}
 
@@ -970,15 +973,474 @@ class Restplus extends DolibarrApi
 		// the Dolibarr shutdown code, which still queries through it, and
 		// PHP returns it at script end anyway.
 
-		// Restler would JSON encode any returned value. The bytes therefore
-		// leave through direct headers and a streamed read. This mirrors the
-		// PassThrough helper Restler uses for files outside the web root.
-		// The exit stops the serializer from replacing the Content-Type header.
+		$this->streamDocumentFile($original_file);
+	}
+
+	/**
+	 * Generate a document on demand and stream its raw bytes.
+	 *
+	 * Two input variants reach the same pipeline. original_file mirrors the
+	 * core builddoc endpoint (relative path, object fetched from the file
+	 * name). object_id fetches the object first and derives the ref
+	 * directory path from it, which covers the moduleparts whose documents
+	 * live in the ref-named directory; the other moduleparts keep working
+	 * through original_file. Generation goes through the business layer
+	 * (the object generateDocument method), never through the core API
+	 * class, and the access checks mirror core builddoc in write mode.
+	 *
+	 * @url POST v1/documents/build
+	 *
+	 * @throws RestException 400 Bad value for parameter modulepart, original_file or object_id
+	 * @throws RestException 403 Access denied, including path traversal attempts
+	 * @throws RestException 404 Object or generated file not found
+	 * @throws RestException 429 Rate limit exceeded
+	 * @throws RestException 500 Error generating document
+	 *
+	 * @OA\Post(
+	 *     path="/restplus/v1/documents/build",
+	 *     summary="Generate a document and stream its bytes",
+	 *     description="Generate the document when absent (or when regenerate is passed) and stream the raw bytes, so the whole generate-then-download chain lives under the restplus root. Generation requires the write right on the module, like the core builddoc endpoint; the download endpoint requires the read right only. Supported moduleparts: facture, supplier_invoice, order, proposal, contract, shipment, expensereport, intervention and their core aliases.",
+	 *     @OA\Parameter(name="modulepart", in="query", required=true, description="Module part, e.g. facture", @OA\Schema(type="string")),
+	 *     @OA\Parameter(name="original_file", in="query", description="Relative file path, e.g. FA2412-0001/FA2412-0001.pdf. Required unless object_id is passed.", @OA\Schema(type="string")),
+	 *     @OA\Parameter(name="object_id", in="query", description="Object rowid. Alternative to original_file for moduleparts whose documents live in the ref-named directory.", @OA\Schema(type="integer")),
+	 *     @OA\Parameter(name="subdir", in="query", description="Optional subdirectory joined ahead of original_file", @OA\Schema(type="string")),
+	 *     @OA\Parameter(name="regenerate", in="query", description="Pass 1 or true to force regeneration of an existing document", @OA\Schema(type="string")),
+	 *     @OA\Response(response=200, description="Raw file bytes with Content-Type, Content-Disposition and Content-Length headers",
+	 *         @OA\MediaType(mediaType="application/octet-stream", @OA\Schema(type="string", format="binary"))
+	 *     ),
+	 *     @OA\Response(response=400, description="Bad value for parameter modulepart, original_file or object_id", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=403, description="Access denied, including path traversal attempts", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=404, description="Object or generated file not found", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=429, description="Rate limit exceeded", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=500, description="Error generating document", @OA\JsonContent(ref="#/components/schemas/Error"))
+	 * )
+	 */
+	public function postDocumentBuild()
+	{
+		global $conf;
+
+		// The API bootstrap loads files.lib.php but not security.lib.php.
+		require_once DOL_DOCUMENT_ROOT.'/core/lib/security.lib.php';
+
+		$this->checkRateLimit();
+
+		$modulepart = $this->getSingleValueParam('modulepart', 'alpha');
+		$original_file = $this->getSingleValueParam('original_file');
+		$objectId = (int) $this->getSingleValueParam('object_id');
+		$subdir = $this->getSingleValueParam('subdir');
+		$regenerateRaw = $this->getSingleValueParam('regenerate');
+		$regenerate = ($regenerateRaw === '1' || strtolower($regenerateRaw) === 'true');
+
+		if ($modulepart === '') {
+			throw new RestException(400, 'bad value for parameter modulepart');
+		}
+		$modulepart = RestplusDocumentDownload::normalizeModulepart($modulepart, !empty(DolibarrApiAccess::$user->admin));
+
+		$generable = RestplusDocumentDownload::generableDocumentClass($modulepart);
+		if ($generable === null) {
+			throw new RestException(403, 'Generation not available for this modulepart');
+		}
+
+		if ($objectId > 0) {
+			// Object id variant: fetch the object to learn its ref, derive the
+			// ref-directory relative path and rejoin the shared pipeline. The
+			// coarse right check runs before the fetch so a caller without any
+			// right on the module cannot probe object existence.
+			if (!DolibarrApiAccess::$user->hasRight(...$generable['rights'])) {
+				throw new RestException(403, 'Insufficient rights');
+			}
+			require_once DOL_DOCUMENT_ROOT.$generable['file'];
+			$className = $generable['class'];
+			$object = new $className($this->db);
+			if ($object->fetch($objectId) <= 0) {
+				throw new RestException(404, 'Object with id='.$objectId.' not found');
+			}
+			$ref = dol_sanitizeFileName((string) $object->ref);
+			$original_file = $ref.'/'.$ref.'.pdf';
+		}
+
+		RestplusDocumentDownload::assertRequiredParams($modulepart, $original_file);
+
+		$relativefile = RestplusDocumentDownload::buildRelativeFile($original_file, $subdir);
+
+		// Traversal check on the RAW relative path: the secure access lookup
+		// below strips the dot segments, so checking its result only would
+		// make this branch dead code.
+		RestplusDocumentDownload::assertSafePath($relativefile);
+
+		$entity = $conf->entity;
+		$check_access = dol_check_secure_access_document($modulepart, $relativefile, $entity, DolibarrApiAccess::$user, '', 'write');
+		$accessallowed = $check_access['accessallowed'];
+		$sqlprotectagainstexternals = $check_access['sqlprotectagainstexternals'];
+		$original_file = $check_access['original_file'];
+
+		if (!$accessallowed) {
+			throw new RestException(403);
+		}
+		if (!RestplusDocumentDownload::checkObjectAccess(DolibarrApiAccess::$user, $modulepart, $relativefile, 'write')) {
+			throw new RestException(403, 'Access not allowed to the object of this document');
+		}
+
+		// External users only build documents of their own thirdparty, the
+		// same restriction the download endpoint applies.
+		if (DolibarrApiAccess::$user->socid > 0) {
+			if ($sqlprotectagainstexternals) {
+				$resql = $this->db->query($sqlprotectagainstexternals);
+				if ($resql) {
+					$num = $this->db->num_rows($resql);
+					$i = 0;
+					while ($i < $num) {
+						$obj = $this->db->fetch_object($resql);
+						if (DolibarrApiAccess::$user->socid != $obj->fk_soc) {
+							throw new RestException(403, 'Not allowed to build documents with such a ref');
+						}
+						$i++;
+					}
+				}
+			}
+		}
+
+		if ($regenerate || !dol_is_file($original_file)) {
+			$this->generateDocumentFile($generable, $relativefile, $original_file);
+		}
+
+		$this->streamDocumentFile($original_file);
+	}
+
+	/**
+	 * Generate the document file through the business layer.
+	 *
+	 * Mirrors the generation section of the core builddoc endpoint: the
+	 * object is fetched from the file name, its directory must match, and
+	 * the object generateDocument method writes the file. The core API
+	 * class is never instantiated (module invariant).
+	 *
+	 * @param array{file: string, class: string, element: string, rights: array<int,string>} $generable Resolved class map entry
+	 * @param string $relativefile  Relative file path used for the access check
+	 * @param string $original_file Resolved absolute path of the document
+	 * @return void
+	 * @throws RestException 400, 404 or 500
+	 */
+	private function generateDocumentFile(array $generable, string $relativefile, string $original_file): void
+	{
+		global $langs;
+
+		require_once DOL_DOCUMENT_ROOT.$generable['file'];
+		$className = $generable['class'];
+		$object = new $className($this->db);
+
+		// The object ref is the file name without extension, like core builddoc.
+		$result = $object->fetch(0, preg_replace('/\.[^\.]+$/', '', basename($original_file)));
+		if ($result < 0) {
+			throw new RestException(500, 'Error when fetching the object of this document');
+		}
+		if ($result == 0) {
+			throw new RestException(404, 'Object of this document not found');
+		}
+		// The access was checked on the directory of original_file, so it must
+		// be the directory of the object found with the file name.
+		if (dol_basename(dirname($relativefile)) !== dol_sanitizeFileName((string) $object->ref)) {
+			throw new RestException(400, 'original_file must be into the directory of the object it is generated for');
+		}
+
+		$hidedetails = !getDolGlobalString('MAIN_GENERATE_DOCUMENTS_HIDE_DETAILS') ? 0 : 1;
+		$hidedesc = !getDolGlobalString('MAIN_GENERATE_DOCUMENTS_HIDE_DESC') ? 0 : 1;
+		$hideref = !getDolGlobalString('MAIN_GENERATE_DOCUMENTS_HIDE_REF') ? 0 : 1;
+
+		// An empty model lets the object fall back to its configured default.
+		$result = $object->generateDocument($object->model_pdf, $langs, $hidedetails, $hidedesc, $hideref);
+		if ($result <= 0) {
+			throw new RestException(500, 'Error generating document', array_merge(array($object->error), is_array($object->errors) ? $object->errors : array()));
+		}
+	}
+
+	/**
+	 * Stream a resolved document file as raw bytes and end the request.
+	 *
+	 * Shared by the download and build endpoints so the response headers
+	 * cannot drift apart. Restler would JSON encode any returned value, so
+	 * the bytes leave through direct headers and the exit stops the
+	 * serializer from replacing the Content-Type header.
+	 *
+	 * @param string $original_file Resolved absolute path of the document
+	 * @return void
+	 * @throws RestException 404 When the file is missing
+	 */
+	private function streamDocumentFile(string $original_file): void
+	{
+		if (!dol_is_file($original_file)) {
+			throw new RestException(404, 'File not found');
+		}
+		$filename = basename($original_file);
 		header('Content-Type: '.dol_mimetype($filename));
 		header('Content-Disposition: '.RestplusDocumentDownload::buildContentDisposition($filename));
 		header('Content-Length: '.((int) dol_filesize($original_file)));
-		readfileLowMemory($original_file_osencoded);
+		readfileLowMemory(dol_osencode($original_file));
 		exit;
+	}
+
+	/**
+	 * List invoices with paging, filtering, sorting and on demand embeds.
+	 *
+	 * The paging block carries absolute navigation URLs, so a consumer walks
+	 * the list without building query strings. Rights mirror the core list:
+	 * an external user only sees their own thirdparty, and an internal user
+	 * without the client voir right only sees their own sales perimeter.
+	 * A zero match list answers 200 with an empty data array, because a list
+	 * endpoint reports a collection, not a missing resource.
+	 *
+	 * @return array{data: array<int,array<string,mixed>>, meta: array{paging: array<string,mixed>}}
+	 *
+	 * @url GET v1/credit-notes
+	 *
+	 * @throws RestException 400 Bad value for parameter status, sortfield, sortorder or include
+	 * @throws RestException 403 Rights missing
+	 * @throws RestException 503 Database error when retrieving the list
+	 *
+	 * @OA\Get(
+	 *     path="/restplus/v1/credit-notes",
+	 *     summary="List credit notes with paging, filtering, sorting and on demand embeds",
+	 *     description="A zero match list answers 200 with an empty data array. External users (socid > 0) are refused: credit notes are a company level resource.",
+	 *     @OA\Parameter(name="page", in="query", description="Page index, default 0", @OA\Schema(type="integer", minimum=0)),
+	 *     @OA\Parameter(name="pageSize", in="query", description="Page size, default 100, max 1000", @OA\Schema(type="integer", minimum=1, maximum=1000)),
+	 *     @OA\Parameter(name="status", in="query", @OA\Schema(type="string", enum={"draft","validated","paid","cancelled"})),
+	 *     @OA\Parameter(name="thirdparty_id", in="query", @OA\Schema(type="integer")),
+	 *     @OA\Parameter(name="source_invoice_id", in="query", @OA\Schema(type="integer")),
+	 *     @OA\Parameter(name="sortfield", in="query", @OA\Schema(type="string", enum={"rowid","ref","date","total_ht","total_ttc"})),
+	 *     @OA\Parameter(name="sortorder", in="query", @OA\Schema(type="string", enum={"ASC","DESC"})),
+	 *     @OA\Parameter(name="include", in="query", description="Comma separated embeds: lines, thirdparty", @OA\Schema(type="string")),
+	 *     @OA\Response(response=200, description="Paged invoice list",
+	 *         @OA\JsonContent(type="object",
+	 *             @OA\Property(property="data", type="array", @OA\Items(ref="#/components/schemas/Invoice")),
+	 *             @OA\Property(property="meta", type="object", @OA\Property(property="paging", ref="#/components/schemas/Paging"))
+	 *         )
+	 *     ),
+	 *     @OA\Response(response=400, description="Bad value for parameter status, sortfield, sortorder or include", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=403, description="Rights missing", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=503, description="Database error when retrieving the list", @OA\JsonContent(ref="#/components/schemas/Error"))
+	 * )
+	 */
+	public function getCreditNoteList()
+	{
+		if (!DolibarrApiAccess::$user->hasRight('facture', 'lire')) {
+			throw new RestException(403, 'Insufficient rights');
+		}
+		RestplusCreditNote::assertInternalUser((int) DolibarrApiAccess::$user->socid);
+
+		require_once DOL_DOCUMENT_ROOT.'/compta/facture/class/facture.class.php';
+		require_once DOL_DOCUMENT_ROOT.'/societe/class/societe.class.php';
+		require_once DOL_DOCUMENT_ROOT.'/core/lib/company.lib.php';
+
+		$page = RestplusListQuery::normalizePage(GETPOSTINT('page'));
+		$pageSize = RestplusListQuery::normalizePageSize(GETPOSTINT('pageSize'));
+		$status = $this->getSingleValueParam('status');
+		$thirdpartyId = GETPOSTINT('thirdparty_id');
+		$sourceId = GETPOSTINT('source_invoice_id');
+		$sortfield = RestplusListQuery::normalizeSortfield($this->getSingleValueParam('sortfield'), self::INVOICE_SORTFIELDS, 'rowid');
+		$sortorder = RestplusListQuery::normalizeSortorder($this->getSingleValueParam('sortorder'));
+		$include = RestplusListQuery::parseInclude($this->getSingleValueParam('include'), array('lines', 'thirdparty'));
+
+		$sql = 'SELECT t.rowid';
+		$sql .= ' FROM '.$this->db->prefix().'facture AS t';
+		$sql .= ' INNER JOIN '.$this->db->prefix().'societe AS s ON (s.rowid = t.fk_soc)';
+		$sql .= ' WHERE t.entity IN ('.getEntity('invoice').')';
+		$sql .= ' AND t.type = '.Facture::TYPE_CREDIT_NOTE;
+		if ($thirdpartyId > 0) {
+			$sql .= ' AND t.fk_soc = '.((int) $thirdpartyId);
+		}
+		if ($sourceId > 0) {
+			$sql .= ' AND t.fk_facture_source = '.((int) $sourceId);
+		}
+		if (!DolibarrApiAccess::$user->hasRight('societe', 'client', 'voir')) {
+			$sql .= ' AND '.getSalesRepresentativeSqlFilter('t.fk_soc', (int) DolibarrApiAccess::$user->id);
+		}
+		$sql .= RestplusListQuery::invoiceStatusSql($status);
+
+		$sqlTotals = str_replace('SELECT t.rowid', 'SELECT COUNT(t.rowid) as total', $sql);
+
+		$sql .= $this->db->order($sortfield, $sortorder);
+		$sql .= $this->db->plimit($pageSize, $pageSize * $page);
+
+		$resql = $this->db->query($sql);
+		if (!$resql) {
+			dol_syslog(__METHOD__.' SQL error when retrieving credit note list: '.$this->db->lasterror(), LOG_ERR);
+			throw new RestException(503, 'Error when retrieving credit note list');
+		}
+
+		$invoices = array();
+		while ($obj = $this->db->fetch_object($resql)) {
+			$invoice = new Facture($this->db);
+			if ($invoice->fetch($obj->rowid) > 0) {
+				$this->applyInvoiceLinesInclude($invoice, $include);
+				$invoices[] = $invoice;
+			}
+		}
+		$this->db->free($resql);
+
+		// One query for every thirdparty of the page, instead of one per invoice.
+		$thirdpartyBySocid = array();
+		if (in_array('thirdparty', $include, true)) {
+			$socids = array();
+			foreach ($invoices as $invoice) {
+				$socids[(int) $invoice->socid] = (int) $invoice->socid;
+			}
+			$thirdpartyBySocid = $this->fetchThirdpartiesBySocid(array_values($socids));
+		}
+
+		$resqlTotals = $this->db->query($sqlTotals);
+		if (!$resqlTotals) {
+			dol_syslog(__METHOD__.' SQL error when counting credit note list: '.$this->db->lasterror(), LOG_ERR);
+			throw new RestException(503, 'Error when retrieving credit note list');
+		}
+		$totalObj = $this->db->fetch_object($resqlTotals);
+		$total = $totalObj ? (int) $totalObj->total : 0;
+		$this->db->free($resqlTotals);
+
+		return array(
+			'data' => $this->serializer->serializeInvoiceList($invoices, $thirdpartyBySocid),
+			'meta' => array(
+				'paging' => RestplusListQuery::buildPaging(
+					$page,
+					$pageSize,
+					$total,
+					$this->listBaseUrl('v1/credit-notes'),
+					$this->currentListParams(array('status', 'thirdparty_id', 'source_invoice_id', 'sortfield', 'sortorder', 'include', 'pageSize'))
+				),
+			),
+		);
+	}
+
+	/**
+	 * Get one credit note.
+	 *
+	 * @param int $id Credit note rowid
+	 * @return array<string,mixed> Serialized credit note
+	 *
+	 * @url GET v1/credit-notes/{id}
+	 *
+	 * @OA\Get(
+	 *     path="/restplus/v1/credit-notes/{id}",
+	 *     summary="Get one credit note",
+	 *     @OA\Parameter(name="id", in="path", required=true, @OA\Schema(type="integer")),
+	 *     @OA\Parameter(name="include", in="query", description="Comma separated embeds: lines, thirdparty", @OA\Schema(type="string")),
+	 *     @OA\Response(response=200, description="Serialized credit note", @OA\JsonContent(ref="#/components/schemas/Invoice")),
+	 *     @OA\Response(response=403, description="Rights missing", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=404, description="Not found", @OA\JsonContent(ref="#/components/schemas/Error"))
+	 * )
+	 */
+	public function getCreditNote($id)
+	{
+		if (!DolibarrApiAccess::$user->hasRight('facture', 'lire')) {
+			throw new RestException(403, 'Insufficient rights');
+		}
+		RestplusCreditNote::assertInternalUser((int) DolibarrApiAccess::$user->socid);
+		require_once DOL_DOCUMENT_ROOT.'/compta/facture/class/facture.class.php';
+		require_once DOL_DOCUMENT_ROOT.'/societe/class/societe.class.php';
+		$invoice = new Facture($this->db);
+		if ($invoice->fetch(((int) $id)) <= 0 || (int) $invoice->type !== Facture::TYPE_CREDIT_NOTE) {
+			throw new RestException(404, 'Credit note with id='.((int) $id).' not found');
+		}
+		if (!DolibarrApi::_checkAccessToResource('facture', $invoice->id)) {
+			throw new RestException(403, 'Access not allowed on credit note for login '.DolibarrApiAccess::$user->login);
+		}
+		$include = RestplusListQuery::parseInclude($this->getSingleValueParam('include'), array('lines', 'thirdparty'));
+		$this->applyInvoiceLinesInclude($invoice, $include);
+		$thirdparty = null;
+		if (in_array('thirdparty', $include, true) && $invoice->socid > 0) {
+			$thirdparty = new Societe($this->db);
+			if ($thirdparty->fetch($invoice->socid) <= 0) {
+				$thirdparty = null;
+			}
+		}
+		return $this->serializer->serializeInvoice($invoice, $thirdparty);
+	}
+
+	/**
+	 * Validate a draft credit note.
+	 *
+	 * @param int $id Credit note rowid
+	 * @return array<string,mixed> Serialized credit note
+	 *
+	 * @url POST v1/credit-notes/{id}/validate
+	 *
+	 * @OA\Post(
+	 *     path="/restplus/v1/credit-notes/{id}/validate",
+	 *     summary="Validate a draft credit note",
+	 *     @OA\Parameter(name="id", in="path", required=true, @OA\Schema(type="integer")),
+	 *     @OA\Parameter(name="Idempotency-Key", in="header", @OA\Schema(type="string")),
+	 *     @OA\Response(response=200, description="Serialized credit note", @OA\JsonContent(ref="#/components/schemas/Invoice")),
+	 *     @OA\Response(response=403, description="Rights missing", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=404, description="Not found", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=409, description="State conflict", @OA\JsonContent(ref="#/components/schemas/Error"))
+	 * )
+	 */
+	public function postCreditNoteValidate($id)
+	{
+		$this->checkRateLimit();
+		if (!DolibarrApiAccess::$user->hasRight('facture', 'creer')) {
+			throw new RestException(403, 'Insufficient rights');
+		}
+		RestplusCreditNote::assertInternalUser((int) DolibarrApiAccess::$user->socid);
+		return $this->idempotentPost('v1/credit-notes/'.((int) $id).'/validate', array(), function () use ($id) {
+			require_once DOL_DOCUMENT_ROOT.'/compta/facture/class/facture.class.php';
+			$invoice = new Facture($this->db);
+			if ($invoice->fetch(((int) $id)) <= 0 || (int) $invoice->type !== Facture::TYPE_CREDIT_NOTE) {
+				throw new RestException(404, 'Credit note with id='.((int) $id).' not found');
+			}
+			if (!DolibarrApi::_checkAccessToResource('facture', $invoice->id)) {
+				throw new RestException(403, 'Access not allowed on credit note for login '.DolibarrApiAccess::$user->login);
+			}
+			$result = $invoice->validate(DolibarrApiAccess::$user);
+			if ($result < 0) {
+				throw new RestException(400, 'Error validating credit note. '.$invoice->errorsToString());
+			}
+			$invoice->fetch($invoice->id);
+			$invoice->getLinesArray();
+			return $this->serializer->serializeInvoice($invoice);
+		});
+	}
+
+	/**
+	 * Delete a draft credit note.
+	 *
+	 * @param int $id Credit note rowid
+	 * @return array<string,mixed>
+	 *
+	 * @url DELETE v1/credit-notes/{id}
+	 *
+	 * @OA\Delete(
+	 *     path="/restplus/v1/credit-notes/{id}",
+	 *     summary="Delete a draft credit note",
+	 *     @OA\Parameter(name="id", in="path", required=true, @OA\Schema(type="integer")),
+	 *     @OA\Response(response=200, description="Deleted", @OA\JsonContent(type="object")),
+	 *     @OA\Response(response=403, description="Rights missing", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=404, description="Not found", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=409, description="State conflict", @OA\JsonContent(ref="#/components/schemas/Error"))
+	 * )
+	 */
+	public function deleteCreditNote($id)
+	{
+		$this->checkRateLimit();
+		if (!DolibarrApiAccess::$user->hasRight('facture', 'supprimer')) {
+			throw new RestException(403, 'Insufficient rights');
+		}
+		RestplusCreditNote::assertInternalUser((int) DolibarrApiAccess::$user->socid);
+		require_once DOL_DOCUMENT_ROOT.'/compta/facture/class/facture.class.php';
+		$invoice = new Facture($this->db);
+		if ($invoice->fetch(((int) $id)) <= 0 || (int) $invoice->type !== Facture::TYPE_CREDIT_NOTE) {
+			throw new RestException(404, 'Credit note with id='.((int) $id).' not found');
+		}
+		if (!DolibarrApi::_checkAccessToResource('facture', $invoice->id)) {
+			throw new RestException(403, 'Access not allowed on credit note for login '.DolibarrApiAccess::$user->login);
+		}
+		if ((int) $invoice->statut !== 0) {
+			throw new RestException(409, 'Only draft credit notes can be deleted');
+		}
+		$result = $invoice->delete(DolibarrApiAccess::$user);
+		// Core answers 0 when the delete is refused (not erasable) and a
+		// negative value on error: neither means the credit note is gone.
+		RestplusCreditNote::assertDeleteSucceeded((int) $result, (string) $invoice->error);
+		return array('id' => (int) $id, 'deleted' => true);
 	}
 
 	/**
@@ -1124,7 +1586,7 @@ class Restplus extends DolibarrApi
 	 *     path="/restplus/v1/invoices/{id}",
 	 *     summary="Get one invoice with on demand embeds",
 	 *     @OA\Parameter(name="id", in="path", required=true, description="Invoice rowid", @OA\Schema(type="integer")),
-	 *     @OA\Parameter(name="include", in="query", description="Comma separated embeds: lines, thirdparty", @OA\Schema(type="string")),
+	 *     @OA\Parameter(name="include", in="query", description="Comma separated embeds: lines, thirdparty, payments, creditnotes", @OA\Schema(type="string")),
 	 *     @OA\Response(response=200, description="Serialized invoice", @OA\JsonContent(ref="#/components/schemas/Invoice")),
 	 *     @OA\Response(response=400, description="Bad value for parameter include", @OA\JsonContent(ref="#/components/schemas/Error")),
 	 *     @OA\Response(response=403, description="Rights missing or access denied on the invoice", @OA\JsonContent(ref="#/components/schemas/Error")),
@@ -1148,7 +1610,7 @@ class Restplus extends DolibarrApi
 			throw new RestException(403, 'Access not allowed on invoice for login '.DolibarrApiAccess::$user->login);
 		}
 
-		$include = RestplusListQuery::parseInclude($this->getSingleValueParam('include'), array('lines', 'thirdparty'));
+		$include = RestplusListQuery::parseInclude($this->getSingleValueParam('include'), array('lines', 'thirdparty', 'payments', 'creditnotes'));
 		$this->applyInvoiceLinesInclude($invoice, $include);
 
 		$thirdparty = null;
@@ -1157,6 +1619,15 @@ class Restplus extends DolibarrApi
 			if ($thirdparty->fetch($invoice->socid) <= 0) {
 				$thirdparty = null;
 			}
+		}
+
+		if (in_array('payments', $include, true)) {
+			require_once DOL_DOCUMENT_ROOT.'/compta/paiement/class/paiement.class.php';
+			$invoice->payments = $this->fetchInvoicePayments((int) $invoice->id);
+		}
+
+		if (in_array('creditnotes', $include, true)) {
+			$invoice->creditnotes = $this->fetchCreditNotesForInvoice((int) $invoice->id);
 		}
 
 		return $this->serializer->serializeInvoice($invoice, $thirdparty);
@@ -1184,6 +1655,9 @@ class Restplus extends DolibarrApi
 	 *     @OA\Parameter(name="page", in="query", description="Page index, default 0", @OA\Schema(type="integer", minimum=0)),
 	 *     @OA\Parameter(name="pageSize", in="query", description="Page size, default 100, max 1000", @OA\Schema(type="integer", minimum=1, maximum=1000)),
 	 *     @OA\Parameter(name="status", in="query", @OA\Schema(type="string", enum={"active","inactive"})),
+	 *     @OA\Parameter(name="ref_ext", in="query", description="Exact match on external reference after trim", @OA\Schema(type="string")),
+	 *     @OA\Parameter(name="email", in="query", description="Exact match on email after trim. Case-insensitive under the default MySQL collations, case-sensitive on PostgreSQL.", @OA\Schema(type="string")),
+	 *     @OA\Parameter(name="vat", in="query", description="Exact match on VAT number after trim", @OA\Schema(type="string")),
 	 *     @OA\Parameter(name="sortfield", in="query", @OA\Schema(type="string", enum={"rowid","nom","name_alias","email","datec"})),
 	 *     @OA\Parameter(name="sortorder", in="query", @OA\Schema(type="string", enum={"ASC","DESC"})),
 	 *     @OA\Response(response=200, description="Paged thirdparty list",
@@ -1209,6 +1683,9 @@ class Restplus extends DolibarrApi
 		$page = RestplusListQuery::normalizePage(GETPOSTINT('page'));
 		$pageSize = RestplusListQuery::normalizePageSize(GETPOSTINT('pageSize'));
 		$status = $this->getSingleValueParam('status');
+		$refExt = $this->getSingleValueParam('ref_ext');
+		$email = $this->getSingleValueParam('email');
+		$vat = $this->getSingleValueParam('vat');
 		$sortfield = RestplusListQuery::normalizeSortfield($this->getSingleValueParam('sortfield'), self::THIRDPARTY_SORTFIELDS, 'rowid');
 		$sortorder = RestplusListQuery::normalizeSortorder($this->getSingleValueParam('sortorder'));
 		RestplusListQuery::parseInclude($this->getSingleValueParam('include'), array());
@@ -1222,6 +1699,9 @@ class Restplus extends DolibarrApi
 			$sql .= ' AND '.getSalesRepresentativeSqlFilter('t.rowid', (int) DolibarrApiAccess::$user->id);
 		}
 		$sql .= RestplusListQuery::thirdpartyStatusSql($status);
+		$sql .= RestplusListQuery::thirdpartyFilterSql('ref_ext', $refExt, $this->db->escape(...));
+		$sql .= RestplusListQuery::thirdpartyFilterSql('email', $email, $this->db->escape(...));
+		$sql .= RestplusListQuery::thirdpartyFilterSql('vat', $vat, $this->db->escape(...));
 
 		$sqlTotals = str_replace('SELECT t.rowid', 'SELECT COUNT(t.rowid) as total', $sql);
 
@@ -1260,7 +1740,7 @@ class Restplus extends DolibarrApi
 					$pageSize,
 					$total,
 					$this->listBaseUrl('v1/thirdparties'),
-					$this->currentListParams(array('status', 'sortfield', 'sortorder', 'pageSize'))
+					$this->currentListParams(array('status', 'ref_ext', 'email', 'vat', 'sortfield', 'sortorder', 'pageSize'))
 				),
 			),
 		);
@@ -1349,7 +1829,7 @@ class Restplus extends DolibarrApi
 	 * @OA\Post(
 	 *     path="/restplus/v1/invoices",
 	 *     summary="Create an invoice with its lines in one call",
-	 *     description="Atomic header plus lines inside one database transaction. Core triggers like BILL_CREATE fire normally. A failing line rolls back the whole invoice. Honors the Idempotency-Key header: a replayed request returns the stored response with X-Restplus-Idempotent-Replay set to true.",
+	 *     description="Atomic header plus lines inside one database transaction. Core triggers like BILL_CREATE fire normally. A failing line rolls back the whole invoice. Honors the Idempotency-Key header: a replayed request returns the stored response with X-Restplus-Idempotent-Replay set to true. Credit notes (type=2) and fk_facture_source are refused with a 400: use POST /v1/credit-notes, which validates the source invoice.",
 	 *     @OA\Parameter(name="Idempotency-Key", in="header", description="Makes the create safe to retry. Same key + same payload replays the stored response, same key + different payload answers 422, concurrent same key answers 409.", @OA\Schema(type="string")),
 	 *     @OA\RequestBody(required=true, @OA\JsonContent(ref="#/components/schemas/InvoiceInput")),
 	 *     @OA\Response(response=201, description="Full serialized invoice, lines included", @OA\JsonContent(ref="#/components/schemas/Invoice")),
@@ -1371,6 +1851,10 @@ class Restplus extends DolibarrApi
 		}
 
 		$data = is_array($request_data) ? $request_data : array();
+
+		// Credit notes go through the dedicated endpoints, which validate the
+		// source invoice; this route must not stay a back door around them.
+		RestplusCreditNote::assertStandardInvoicePayload($data);
 
 		// GETPOST reads request parameters only, so the header arrives through
 		// $_SERVER like the core API reads DOLAPIKEY in api_access.
@@ -1416,6 +1900,100 @@ class Restplus extends DolibarrApi
 		}
 
 		return $response;
+	}
+
+	/**
+	 * Create a credit note with its lines in one call, linked to its source invoice.
+	 *
+	 * Same atomic header plus lines transaction as POST /v1/invoices, with
+	 * the source invoice validated first: it must exist, belong to the same
+	 * entity and to the payload thirdparty, not be a credit note itself,
+	 * and be visible to the caller. Core inserts fk_facture_source raw and
+	 * consumes deposit credits at validation with no entity filter, so an
+	 * unvalidated source would be a cross-entity write primitive. External
+	 * users are refused: a credit note consumes company level credits.
+	 *
+	 * @param array $request_data Core header field names plus an optional lines array, fk_facture_source required
+	 * @return array<string,mixed> Full serialized credit note resource, money in integer minor units
+	 *
+	 * @url POST v1/credit-notes
+	 * @status 201
+	 *
+	 * @throws RestException 400 Validation failed, unknown field, rejected line or unusable source invoice
+	 * @throws RestException 401 Authentication required
+	 * @throws RestException 403 Rights missing, external user or source access denied
+	 * @throws RestException 404 Thirdparty not found
+	 * @throws RestException 409 Idempotency key already being processed
+	 * @throws RestException 422 Idempotency key reused with a different payload
+	 * @throws RestException 500 Creation failed
+	 *
+	 * @OA\Post(
+	 *     path="/restplus/v1/credit-notes",
+	 *     summary="Create a credit note with its lines in one call",
+	 *     description="Atomic header plus lines inside one database transaction, linked to its source invoice through fk_facture_source. The source invoice is validated (same entity, same thirdparty, not a credit note, visible to the caller). Honors the Idempotency-Key header like POST /v1/invoices. External users are refused.",
+	 *     @OA\Parameter(name="Idempotency-Key", in="header", description="Makes the create safe to retry. Same key + same payload replays the stored response, same key + different payload answers 422, concurrent same key answers 409.", @OA\Schema(type="string")),
+	 *     @OA\RequestBody(required=true, @OA\JsonContent(ref="#/components/schemas/InvoiceInput")),
+	 *     @OA\Response(response=201, description="Full serialized credit note, lines included", @OA\JsonContent(ref="#/components/schemas/Invoice")),
+	 *     @OA\Response(response=400, description="Validation failed, unknown field, rejected line or unusable source invoice", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=401, description="Authentication required", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=403, description="Rights missing, external user or source access denied", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=404, description="Thirdparty not found", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=409, description="Idempotency key already being processed", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=422, description="Idempotency key reused with a different payload", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=500, description="Creation failed", @OA\JsonContent(ref="#/components/schemas/Error"))
+	 * )
+	 */
+	public function postCreditNote($request_data = null)
+	{
+		$this->checkRateLimit();
+
+		if (!DolibarrApiAccess::$user->hasRight('facture', 'creer')) {
+			throw new RestException(403, 'Insufficient rights');
+		}
+		RestplusCreditNote::assertInternalUser((int) DolibarrApiAccess::$user->socid);
+
+		$data = is_array($request_data) ? $request_data : array();
+		if (empty($data['fk_facture_source'])) {
+			throw new RestException(400, 'fk_facture_source is required for a credit note');
+		}
+
+		require_once DOL_DOCUMENT_ROOT.'/compta/facture/class/facture.class.php';
+		$data['type'] = Facture::TYPE_CREDIT_NOTE;
+
+		return $this->idempotentPost(self::IDEMPOTENCY_ENDPOINT_CREDIT_NOTE, $data, function () use ($data) {
+			$this->assertCreditNoteSource($data);
+			return $this->createInvoice($data);
+		}, 201);
+	}
+
+	/**
+	 * Validate the source invoice of a credit note payload.
+	 *
+	 * The fetch and the caller access check stay in the API class because
+	 * they need the database and the session user; the decision rules are
+	 * pure and live in RestplusCreditNote so the unit suite covers them.
+	 *
+	 * @param array<string,mixed> $data Credit note payload with fk_facture_source set
+	 * @return void
+	 * @throws RestException 400 or 403 When the source invoice is unusable
+	 */
+	private function assertCreditNoteSource(array $data): void
+	{
+		global $conf;
+
+		require_once DOL_DOCUMENT_ROOT.'/compta/facture/class/facture.class.php';
+
+		$sourceId = (int) $data['fk_facture_source'];
+		$source = new Facture($this->db);
+		$fetched = $source->fetch($sourceId);
+		$accessAllowed = $fetched > 0 && DolibarrApi::_checkAccessToResource('facture', $source->id);
+
+		RestplusCreditNote::assertSourceUsable(
+			$fetched > 0 ? $source : null,
+			isset($data['socid']) ? (int) $data['socid'] : 0,
+			(int) $conf->entity,
+			$accessAllowed
+		);
 	}
 
 	/**
@@ -1575,6 +2153,66 @@ class Restplus extends DolibarrApi
 	 * @param array<int,string> $include Requested relationship names
 	 * @return void
 	 */
+	private function fetchInvoicePayments(int $invoiceId): array
+	{
+		require_once DOL_DOCUMENT_ROOT.'/compta/paiement/class/paiement.class.php';
+		$sql = 'SELECT p.rowid';
+		$sql .= ' FROM '.$this->db->prefix().'paiement AS p';
+		$sql .= ' INNER JOIN '.$this->db->prefix().'paiement_facture AS pf ON pf.fk_paiement = p.rowid';
+		$sql .= ' WHERE pf.fk_facture = '.((int) $invoiceId);
+		$sql .= ' AND p.entity IN ('.getEntity('invoice').')';
+		$resql = $this->db->query($sql);
+		if (!$resql) {
+			// The SQL error stays in the log: the client gets a generic message.
+			dol_syslog(__METHOD__.' SQL error when retrieving invoice payments: '.$this->db->lasterror(), LOG_ERR);
+			throw new RestException(503, 'Error when retrieving invoice payments');
+		}
+		$payments = array();
+		while ($obj = $this->db->fetch_object($resql)) {
+			$payment = new Paiement($this->db);
+			if ($payment->fetch((int) $obj->rowid) > 0) {
+				$payments[] = $payment;
+			}
+		}
+		$this->db->free($resql);
+		return $payments;
+	}
+
+	/**
+	 * Fetch the credit notes linked to an invoice, for the creditnotes embed.
+	 *
+	 * Entity scoped like every invoice query of the module. The linked
+	 * credit notes are returned as Facture objects so the serializer
+	 * applies the same whitelist as every other invoice shape.
+	 *
+	 * @param int $invoiceId Source invoice rowid
+	 * @return array<int,Facture> Linked credit notes, empty when none
+	 * @throws RestException 503 Database error
+	 */
+	private function fetchCreditNotesForInvoice(int $invoiceId): array
+	{
+		require_once DOL_DOCUMENT_ROOT.'/compta/facture/class/facture.class.php';
+		$sql = 'SELECT t.rowid';
+		$sql .= ' FROM '.$this->db->prefix().'facture AS t';
+		$sql .= ' WHERE t.fk_facture_source = '.((int) $invoiceId);
+		$sql .= ' AND t.type = '.Facture::TYPE_CREDIT_NOTE;
+		$sql .= ' AND t.entity IN ('.getEntity('invoice').')';
+		$resql = $this->db->query($sql);
+		if (!$resql) {
+			dol_syslog(__METHOD__.' SQL error when retrieving credit notes: '.$this->db->lasterror(), LOG_ERR);
+			throw new RestException(503, 'Error when retrieving credit notes');
+		}
+		$creditnotes = array();
+		while ($obj = $this->db->fetch_object($resql)) {
+			$creditnote = new Facture($this->db);
+			if ($creditnote->fetch((int) $obj->rowid) > 0) {
+				$creditnotes[] = $creditnote;
+			}
+		}
+		$this->db->free($resql);
+		return $creditnotes;
+	}
+
 	private function applyInvoiceLinesInclude(Facture $invoice, array $include): void
 	{
 		if (in_array('lines', $include, true)) {

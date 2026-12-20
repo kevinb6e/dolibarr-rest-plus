@@ -60,6 +60,359 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+  /restplus/v1/documents/build:
+    post:
+      summary: 'Generate a document and stream its bytes'
+      description: 'Generate the document when absent (or when regenerate is passed) and stream the raw bytes, so the whole generate-then-download chain lives under the restplus root. Generation requires the write right on the module, like the core builddoc endpoint; the download endpoint requires the read right only. Supported moduleparts: facture, supplier_invoice, order, proposal, contract, shipment, expensereport, intervention and their core aliases.'
+      operationId: 8f0f532cd683987dccedcc2677ceca48
+      parameters:
+        -
+          name: modulepart
+          in: query
+          description: 'Module part, e.g. facture'
+          required: true
+          schema:
+            type: string
+        -
+          name: original_file
+          in: query
+          description: 'Relative file path, e.g. FA2412-0001/FA2412-0001.pdf. Required unless object_id is passed.'
+          schema:
+            type: string
+        -
+          name: object_id
+          in: query
+          description: 'Object rowid. Alternative to original_file for moduleparts whose documents live in the ref-named directory.'
+          schema:
+            type: integer
+        -
+          name: subdir
+          in: query
+          description: 'Optional subdirectory joined ahead of original_file'
+          schema:
+            type: string
+        -
+          name: regenerate
+          in: query
+          description: 'Pass 1 or true to force regeneration of an existing document'
+          schema:
+            type: string
+      responses:
+        '200':
+          description: 'Raw file bytes with Content-Type, Content-Disposition and Content-Length headers'
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        '400':
+          description: 'Bad value for parameter modulepart, original_file or object_id'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: 'Access denied, including path traversal attempts'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: 'Object or generated file not found'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: 'Rate limit exceeded'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: 'Error generating document'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /restplus/v1/credit-notes:
+    get:
+      summary: 'List credit notes with paging, filtering, sorting and on demand embeds'
+      description: 'A zero match list answers 200 with an empty data array. External users (socid > 0) are refused: credit notes are a company level resource.'
+      operationId: 5932a081d73cb8b1997873df5abde9cf
+      parameters:
+        -
+          name: page
+          in: query
+          description: 'Page index, default 0'
+          schema:
+            type: integer
+            minimum: 0
+        -
+          name: pageSize
+          in: query
+          description: 'Page size, default 100, max 1000'
+          schema:
+            type: integer
+            maximum: 1000
+            minimum: 1
+        -
+          name: status
+          in: query
+          schema:
+            type: string
+            enum:
+              - draft
+              - validated
+              - paid
+              - cancelled
+        -
+          name: thirdparty_id
+          in: query
+          schema:
+            type: integer
+        -
+          name: source_invoice_id
+          in: query
+          schema:
+            type: integer
+        -
+          name: sortfield
+          in: query
+          schema:
+            type: string
+            enum:
+              - rowid
+              - ref
+              - date
+              - total_ht
+              - total_ttc
+        -
+          name: sortorder
+          in: query
+          schema:
+            type: string
+            enum:
+              - ASC
+              - DESC
+        -
+          name: include
+          in: query
+          description: 'Comma separated embeds: lines, thirdparty'
+          schema:
+            type: string
+      responses:
+        '200':
+          description: 'Paged invoice list'
+          content:
+            application/json:
+              schema:
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/Invoice' } }
+                  meta: { properties: { paging: { $ref: '#/components/schemas/Paging' } }, type: object }
+                type: object
+        '400':
+          description: 'Bad value for parameter status, sortfield, sortorder or include'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: 'Rights missing'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: 'Database error when retrieving the list'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    post:
+      summary: 'Create a credit note with its lines in one call'
+      description: 'Atomic header plus lines inside one database transaction, linked to its source invoice through fk_facture_source. The source invoice is validated (same entity, same thirdparty, not a credit note, visible to the caller). Honors the Idempotency-Key header like POST /v1/invoices. External users are refused.'
+      operationId: 18804d31625c55c8b937ef874f2e333f
+      parameters:
+        -
+          name: Idempotency-Key
+          in: header
+          description: 'Makes the create safe to retry. Same key + same payload replays the stored response, same key + different payload answers 422, concurrent same key answers 409.'
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InvoiceInput'
+      responses:
+        '201':
+          description: 'Full serialized credit note, lines included'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Invoice'
+        '400':
+          description: 'Validation failed, unknown field, rejected line or unusable source invoice'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: 'Authentication required'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: 'Rights missing, external user or source access denied'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: 'Thirdparty not found'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: 'Idempotency key already being processed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: 'Idempotency key reused with a different payload'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: 'Creation failed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  '/restplus/v1/credit-notes/{id}':
+    get:
+      summary: 'Get one credit note'
+      description: 'Get one credit note.'
+      operationId: ff08dcca4171b4e43f07b1928488b732
+      parameters:
+        -
+          name: id
+          in: path
+          description: 'Credit note rowid'
+          required: true
+          schema:
+            type: integer
+        -
+          name: include
+          in: query
+          description: 'Comma separated embeds: lines, thirdparty'
+          schema:
+            type: string
+      responses:
+        '200':
+          description: 'Serialized credit note'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Invoice'
+        '403':
+          description: 'Rights missing'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: 'Not found'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    delete:
+      summary: 'Delete a draft credit note'
+      description: 'Delete a draft credit note.'
+      operationId: 5fcef2fd457257795b4104f7c1056342
+      parameters:
+        -
+          name: id
+          in: path
+          description: 'Credit note rowid'
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Deleted
+          content:
+            application/json:
+              schema:
+                type: object
+        '403':
+          description: 'Rights missing'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: 'Not found'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: 'State conflict'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  '/restplus/v1/credit-notes/{id}/validate':
+    post:
+      summary: 'Validate a draft credit note'
+      description: 'Validate a draft credit note.'
+      operationId: f3cb4b86d722648699a38f8f11720609
+      parameters:
+        -
+          name: id
+          in: path
+          description: 'Credit note rowid'
+          required: true
+          schema:
+            type: integer
+        -
+          name: Idempotency-Key
+          in: header
+          schema:
+            type: string
+      responses:
+        '200':
+          description: 'Serialized credit note'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Invoice'
+        '403':
+          description: 'Rights missing'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: 'Not found'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: 'State conflict'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /restplus/v1/invoices:
     get:
       summary: 'List invoices with paging, filtering, sorting and on demand embeds'
@@ -151,7 +504,7 @@ paths:
                 $ref: '#/components/schemas/Error'
     post:
       summary: 'Create an invoice with its lines in one call'
-      description: 'Atomic header plus lines inside one database transaction. Core triggers like BILL_CREATE fire normally. A failing line rolls back the whole invoice. Honors the Idempotency-Key header: a replayed request returns the stored response with X-Restplus-Idempotent-Replay set to true.'
+      description: 'Atomic header plus lines inside one database transaction. Core triggers like BILL_CREATE fire normally. A failing line rolls back the whole invoice. Honors the Idempotency-Key header: a replayed request returns the stored response with X-Restplus-Idempotent-Replay set to true. Credit notes (type=2) and fk_facture_source are refused with a 400: use POST /v1/credit-notes, which validates the source invoice.'
       operationId: 183c5775326532096a8a07c5122ed6d6
       parameters:
         -
@@ -231,7 +584,7 @@ paths:
         -
           name: include
           in: query
-          description: 'Comma separated embeds: lines, thirdparty'
+          description: 'Comma separated embeds: lines, thirdparty, payments, creditnotes'
           schema:
             type: string
       responses:
@@ -288,6 +641,24 @@ paths:
             enum:
               - active
               - inactive
+        -
+          name: ref_ext
+          in: query
+          description: 'Exact match on external reference after trim'
+          schema:
+            type: string
+        -
+          name: email
+          in: query
+          description: 'Exact match on email after trim. Case-insensitive under the default MySQL collations, case-sensitive on PostgreSQL.'
+          schema:
+            type: string
+        -
+          name: vat
+          in: query
+          description: 'Exact match on VAT number after trim'
+          schema:
+            type: string
         -
           name: sortfield
           in: query
@@ -4346,7 +4717,7 @@ components:
           type: string
       type: object
     Invoice:
-      description: 'Serialized invoice. Money fields are integer minor units, dates ISO 8601 UTC. lines and thirdparty appear only when requested or when the endpoint returns them nested.'
+      description: 'Serialized invoice. Money fields are integer minor units, dates ISO 8601 UTC. lines, thirdparty, payments and creditnotes appear only when requested or when the endpoint returns them nested.'
       properties:
         id:
           type: integer
@@ -4432,6 +4803,16 @@ components:
             $ref: '#/components/schemas/InvoiceLine'
         thirdparty:
           $ref: '#/components/schemas/Thirdparty'
+        payments:
+          description: 'Embedded on the invoice single read with include=payments'
+          type: array
+          items:
+            $ref: '#/components/schemas/Payment'
+        creditnotes:
+          description: 'Credit notes linked to this invoice, embedded on the single read with include=creditnotes'
+          type: array
+          items:
+            $ref: '#/components/schemas/Invoice'
       type: object
     Thirdparty:
       description: 'Serialized thirdparty. contacts appears only on the single read with include=contacts.'

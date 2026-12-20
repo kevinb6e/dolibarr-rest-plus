@@ -261,4 +261,60 @@ final class ListQueryTest extends TestCase
 			$this->assertStringContainsString('status', $e->getMessage());
 		}
 	}
+
+	public function testThirdpartyFilterSqlBuildsExactMatchFragments(): void
+	{
+		$escape = static fn (string $value): string => addslashes($value);
+		$this->assertSame(" AND t.ref_ext = 'EXT-42'", RestplusListQuery::thirdpartyFilterSql('ref_ext', 'EXT-42', $escape));
+		$this->assertSame(" AND t.email = 'a@b.c'", RestplusListQuery::thirdpartyFilterSql('email', 'a@b.c', $escape));
+		$this->assertSame(" AND t.tva_intra = 'FR42'", RestplusListQuery::thirdpartyFilterSql('vat', 'FR42', $escape));
+	}
+
+	public function testThirdpartyFilterSqlTrimsAndSkipsEmptyValues(): void
+	{
+		$escape = static fn (string $value): string => addslashes($value);
+		$this->assertSame(" AND t.ref_ext = 'EXT-42'", RestplusListQuery::thirdpartyFilterSql('ref_ext', '  EXT-42  ', $escape));
+		$this->assertSame('', RestplusListQuery::thirdpartyFilterSql('ref_ext', '', $escape));
+		$this->assertSame('', RestplusListQuery::thirdpartyFilterSql('email', '   ', $escape));
+	}
+
+	public function testThirdpartyFilterSqlEscapesTheValue(): void
+	{
+		$escape = static fn (string $value): string => addslashes($value);
+		$fragment = RestplusListQuery::thirdpartyFilterSql('ref_ext', "O'Brien", $escape);
+		$this->assertStringContainsString("O\\'Brien", $fragment);
+		$this->assertStringNotContainsString("O'Brien'", $fragment);
+	}
+
+	public function testThirdpartyFilterSqlEmailUsesPlainEquality(): void
+	{
+		// Plain equality keeps the email index usable on the default
+		// case-insensitive MySQL collations; a LOWER() wrap would not.
+		$escape = static fn (string $value): string => $value;
+		$fragment = RestplusListQuery::thirdpartyFilterSql('email', 'A@B.C', $escape);
+		$this->assertSame(" AND t.email = 'A@B.C'", $fragment);
+		$this->assertStringNotContainsString('LOWER', $fragment);
+	}
+
+	public function testThirdpartyFilterSqlRejectsUnknownField(): void
+	{
+		$escape = static fn (string $value): string => $value;
+		try {
+			RestplusListQuery::thirdpartyFilterSql('nom', 'x', $escape);
+			$this->fail('Expected RestException');
+		} catch (RestException $e) {
+			$this->assertSame(400, $e->getCode());
+		}
+	}
+
+	public function testThirdpartyFiltersCombineWithAnd(): void
+	{
+		// The list endpoint concatenates the fragments: each starts with AND.
+		$escape = static fn (string $value): string => $value;
+		$sql = ' WHERE 1 = 1';
+		$sql .= RestplusListQuery::thirdpartyStatusSql('active');
+		$sql .= RestplusListQuery::thirdpartyFilterSql('ref_ext', 'EXT-42', $escape);
+		$sql .= RestplusListQuery::thirdpartyFilterSql('vat', 'FR42', $escape);
+		$this->assertSame(" WHERE 1 = 1 AND t.status = 1 AND t.ref_ext = 'EXT-42' AND t.tva_intra = 'FR42'", $sql);
+	}
 }

@@ -7,7 +7,16 @@ TAG: `NEW`, `FIX`, `CHANGE`, `PERF`, `SEC`, `DEPRECATE`, `REMOVE`.
 
 ## Unreleased
 
+- [NEW] API: thirdparty list filters ref_ext, email and vat (exact after trim, AND-combined with status; email case-insensitive on the default MySQL collations, case-sensitive on PostgreSQL). #39
+- [NEW] API: dedicated credit notes endpoints (create with nested lines and validated source invoice, list, read, validate, delete draft). External users refused; POST /invoices rejects type=2 and fk_facture_source; invoice single-read gains include=creditnotes. #40
+- [NEW] Webhooks: creditnote.* event types (9), derived from the BILL_* triggers by relabeling type=2 invoices, so credit note writes never publish mislabeled invoice.* events. #40
+- [NEW] API: POST /documents/build generates on demand through the core business objects (never the core API class) and streams raw bytes; original_file and object_id input variants, write right like core builddoc (ADR 0011). #41
+- [NEW] API: invoice single-read supports include=payments embed (facture->lire, same right as GET /payments, ADR 0010). #42
+- [SEC] API: credit note creation validates fk_facture_source (existence, same entity, same thirdparty, not a credit note, caller access); core inserts the reference raw and consumes deposit credits at validation with no entity filter. #40
+- [FIX] API: restore the OpenAPI documentation of GET /invoices, POST /invoices and GET /thirdparties/{id} that the #39-#42 draft had rewritten (pinned by OpenApiSpecTest). #39 #40 #42
+- [FIX] API: invoice payments embed no longer leaks the SQL error in the 503 message; the payments embed block exists only in the invoice serializer. #42
 - [CHANGE] Payment multicurrency_amount remains integer minor units (2 decimals); precision loss for >2 decimal currencies tracked in #43, migration deferred. #43
+
 - [REMOVE] SQL: drop `sql/dolibarr_allversions.sql`, the duplicated schema mirror. The per-table `llx_*.sql` + `.key.sql` files are the single source of truth (loaded at activation); core `upgrade.php` re-ran the mirror's non-idempotent CREATE TABLEs once per core migration file, and `SchemaSqlTest` drift checks enforced keeping two copies aligned. Future schema changes on existing installs go through version-gated ALTERs in the descriptor `init()`.
 
 - [FIX] Accounting: journal-entry multicurrency_amount serializes as a decimal string with up to 8 fractional digits, day filters keep the input calendar day, doc_date and balance period dates emit Y-m-d, and the piece filter uses prefix matching instead of a full-scan leading wildcard. #38

@@ -95,11 +95,13 @@ class RestplusDocumentDownload
 	/**
 	 * Refuse traversal sequences, pipes and angle brackets with a 403.
 	 *
-	 * Core applies this check on the resolved path, after the secure access
-	 * lookup. Running it on the resolved path stops encoded traversal that
-	 * input filtering may have decoded back into dot dot sequences.
+	 * The download endpoint runs this on the resolved path, after the secure
+	 * access lookup, like core does. The build endpoint runs it on the raw
+	 * relative path before the access check, because core strips the dot
+	 * segments during that lookup: checking the resolved path only would
+	 * make the traversal branch dead code.
 	 *
-	 * @param string $path Resolved filesystem path of the requested document
+	 * @param string $path Filesystem path or raw relative path of the requested document
 	 * @return void
 	 * @throws RestException 403 When the path carries a forbidden sequence
 	 */
@@ -139,13 +141,55 @@ class RestplusDocumentDownload
 	 * @param User   $user         Current user, untyped so the unit tests need no Dolibarr stub
 	 * @param string $modulepart   Normalized modulepart
 	 * @param string $relativefile Relative file path used for the access check
-	 * @return bool True when the download is allowed
+	 * @param string $mode         Access mode: read for downloads, write for generation
+	 * @return bool True when the access is allowed
 	 */
-	public static function checkObjectAccess($user, string $modulepart, string $relativefile): bool
+	public static function checkObjectAccess($user, string $modulepart, string $relativefile, string $mode = 'read'): bool
 	{
 		if (!function_exists('checkUserAccessToDocumentObject')) {
 			return true;
 		}
-		return (bool) checkUserAccessToDocumentObject($user, $modulepart, $relativefile, 'read');
+		return (bool) checkUserAccessToDocumentObject($user, $modulepart, $relativefile, $mode);
+	}
+
+	/**
+	 * Resolve the business class that generates documents for a modulepart.
+	 *
+	 * Generation goes through the business layer (the object generateDocument
+	 * method), never through the core API class, per the module invariant.
+	 * The map mirrors the moduleparts the core builddoc endpoint supports,
+	 * minus the ones whose documents are not ref-directory based (mrp,
+	 * holiday, product, stock): those answer 403 like core answers for an
+	 * unknown modulepart. Aliases are resolved here so the API class never
+	 * carries a second copy of the list.
+	 *
+	 * @param string $modulepart Raw or normalized modulepart
+	 * @return array{file: string, class: string, element: string, rights: array<int,string>}|null
+	 *         Class file relative to DOL_DOCUMENT_ROOT, class name, element
+	 *         name for access checks and the hasRight arguments, null when
+	 *         generation is not available for this modulepart
+	 */
+	public static function generableDocumentClass(string $modulepart): ?array
+	{
+		$map = [
+			'facture' => ['file' => '/compta/facture/class/facture.class.php', 'class' => 'Facture', 'element' => 'facture', 'rights' => ['facture', 'creer']],
+			'invoice' => ['file' => '/compta/facture/class/facture.class.php', 'class' => 'Facture', 'element' => 'facture', 'rights' => ['facture', 'creer']],
+			'facture_fournisseur' => ['file' => '/fourn/class/fournisseur.facture.class.php', 'class' => 'FactureFournisseur', 'element' => 'invoice_supplier', 'rights' => ['fournisseur', 'facture', 'creer']],
+			'invoice_supplier' => ['file' => '/fourn/class/fournisseur.facture.class.php', 'class' => 'FactureFournisseur', 'element' => 'invoice_supplier', 'rights' => ['fournisseur', 'facture', 'creer']],
+			'supplier_invoice' => ['file' => '/fourn/class/fournisseur.facture.class.php', 'class' => 'FactureFournisseur', 'element' => 'invoice_supplier', 'rights' => ['fournisseur', 'facture', 'creer']],
+			'commande' => ['file' => '/commande/class/commande.class.php', 'class' => 'Commande', 'element' => 'commande', 'rights' => ['commande', 'creer']],
+			'order' => ['file' => '/commande/class/commande.class.php', 'class' => 'Commande', 'element' => 'commande', 'rights' => ['commande', 'creer']],
+			'propal' => ['file' => '/comm/propal/class/propal.class.php', 'class' => 'Propal', 'element' => 'propal', 'rights' => ['propal', 'creer']],
+			'proposal' => ['file' => '/comm/propal/class/propal.class.php', 'class' => 'Propal', 'element' => 'propal', 'rights' => ['propal', 'creer']],
+			'contrat' => ['file' => '/contrat/class/contrat.class.php', 'class' => 'Contrat', 'element' => 'contrat', 'rights' => ['contrat', 'creer']],
+			'contract' => ['file' => '/contrat/class/contrat.class.php', 'class' => 'Contrat', 'element' => 'contrat', 'rights' => ['contrat', 'creer']],
+			'expedition' => ['file' => '/expedition/class/expedition.class.php', 'class' => 'Expedition', 'element' => 'expedition', 'rights' => ['expedition', 'creer']],
+			'shipment' => ['file' => '/expedition/class/expedition.class.php', 'class' => 'Expedition', 'element' => 'expedition', 'rights' => ['expedition', 'creer']],
+			'expensereport' => ['file' => '/expensereport/class/expensereport.class.php', 'class' => 'ExpenseReport', 'element' => 'expensereport', 'rights' => ['expensereport', 'creer']],
+			'fichinter' => ['file' => '/fichinter/class/fichinter.class.php', 'class' => 'Fichinter', 'element' => 'fichinter', 'rights' => ['fichinter', 'creer']],
+			'ficheinter' => ['file' => '/fichinter/class/fichinter.class.php', 'class' => 'Fichinter', 'element' => 'fichinter', 'rights' => ['fichinter', 'creer']],
+			'intervention' => ['file' => '/fichinter/class/fichinter.class.php', 'class' => 'Fichinter', 'element' => 'fichinter', 'rights' => ['fichinter', 'creer']],
+		];
+		return $map[$modulepart] ?? null;
 	}
 }

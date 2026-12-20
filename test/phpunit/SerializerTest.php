@@ -486,4 +486,78 @@ final class SerializerTest extends TestCase
 		// note_private stays write-only: accepted on input, never exposed on output.
 		$this->assertArrayNotHasKey('note_private', $out);
 	}
+
+	public function testInvoiceEmbedsPaymentsWhenSet(): void
+	{
+		$invoice = $this->mock(['id' => 1, 'ref' => 'FA1', 'total_ttc' => 1000]);
+		$invoice->payments = [
+			$this->mock(['id' => 5, 'ref' => 'PAY5', 'amount' => 400, 'num_payment' => 'P0042']),
+			$this->mock(['id' => 6, 'ref' => 'PAY6', 'amount' => 600]),
+		];
+
+		$out = $this->serializer->serializeInvoice($invoice);
+
+		$this->assertArrayHasKey('payments', $out);
+		$this->assertCount(2, $out['payments']);
+		$this->assertSame(5, $out['payments'][0]['id']);
+		// Money fields serialize as integer minor units: 400.00 becomes 40000.
+		$this->assertSame(40000, $out['payments'][0]['amount']);
+		$this->assertSame('P0042', $out['payments'][0]['num_payment']);
+	}
+
+	public function testInvoiceEmbedsEmptyPaymentsArray(): void
+	{
+		$invoice = $this->mock(['id' => 1, 'ref' => 'FA1']);
+		$invoice->payments = [];
+
+		$out = $this->serializer->serializeInvoice($invoice);
+
+		$this->assertSame([], $out['payments']);
+	}
+
+	public function testInvoiceWithoutPaymentsPropertyEmbedsNothing(): void
+	{
+		$out = $this->serializer->serializeInvoice($this->mock(['id' => 1, 'ref' => 'FA1']));
+
+		$this->assertArrayNotHasKey('payments', $out);
+		$this->assertArrayNotHasKey('creditnotes', $out);
+	}
+
+	public function testInvoiceEmbedsCreditnotesWhenSet(): void
+	{
+		$invoice = $this->mock(['id' => 1, 'ref' => 'FA1']);
+		$invoice->creditnotes = [
+			$this->mock(['id' => 9, 'ref' => 'AV9', 'type' => 2, 'fk_facture_source' => 1, 'total_ttc' => -500]),
+		];
+
+		$out = $this->serializer->serializeInvoice($invoice);
+
+		$this->assertArrayHasKey('creditnotes', $out);
+		$this->assertCount(1, $out['creditnotes']);
+		$this->assertSame(9, $out['creditnotes'][0]['id']);
+		$this->assertSame(1, $out['creditnotes'][0]['fk_facture_source']);
+		// The embedded credit notes do not recurse into their own embeds.
+		$this->assertArrayNotHasKey('creditnotes', $out['creditnotes'][0]);
+	}
+
+	public function testOtherResourcesNeverGainAPaymentsKey(): void
+	{
+		// Regression guard for the copy-paste bug that added the payments
+		// embed block to five serializers: only serializeInvoice embeds.
+		$payment = $this->mock(['id' => 5, 'amount' => 400]);
+		$payment->payments = [$this->mock(['id' => 6])];
+		$this->assertArrayNotHasKey('payments', $this->serializer->serializePayment($payment));
+
+		$order = $this->mock(['id' => 2, 'ref' => 'CMD2']);
+		$order->payments = [$payment];
+		$this->assertArrayNotHasKey('payments', $this->serializer->serializeOrder($order));
+
+		$proposal = $this->mock(['id' => 3, 'ref' => 'PR3']);
+		$proposal->payments = [$payment];
+		$this->assertArrayNotHasKey('payments', $this->serializer->serializeProposal($proposal));
+
+		$expense = $this->mock(['id' => 4, 'ref' => 'EXP4']);
+		$expense->payments = [$payment];
+		$this->assertArrayNotHasKey('payments', $this->serializer->serializeExpense($expense));
+	}
 }

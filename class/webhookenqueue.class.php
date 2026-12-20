@@ -18,6 +18,7 @@
 declare(strict_types=1);
 
 require_once __DIR__.'/serializer.class.php';
+require_once __DIR__.'/creditnote.class.php';
 
 /**
  * Webhook event enqueue helper for the Restplus module.
@@ -37,6 +38,15 @@ class RestplusWebhookEnqueue
 	public const EVENT_INVOICE_CANCELLED = 'invoice.cancelled';
 	public const EVENT_INVOICE_PAID = 'invoice.paid';
 	public const EVENT_INVOICE_UNPAID = 'invoice.unpaid';
+	public const EVENT_CREDITNOTE_CREATED = 'creditnote.created';
+	public const EVENT_CREDITNOTE_UPDATED = 'creditnote.updated';
+	public const EVENT_CREDITNOTE_DELETED = 'creditnote.deleted';
+	public const EVENT_CREDITNOTE_VALIDATED = 'creditnote.validated';
+	public const EVENT_CREDITNOTE_UNVALIDATED = 'creditnote.unvalidated';
+	public const EVENT_CREDITNOTE_CANCELLED = 'creditnote.cancelled';
+	public const EVENT_CREDITNOTE_PAID = 'creditnote.paid';
+	public const EVENT_CREDITNOTE_UNPAID = 'creditnote.unpaid';
+	public const EVENT_CREDITNOTE_SENT = 'creditnote.sent';
 	public const EVENT_THIRDPARTY_CREATED = 'thirdparty.created';
 	public const EVENT_THIRDPARTY_UPDATED = 'thirdparty.updated';
 	public const EVENT_THIRDPARTY_DELETED = 'thirdparty.deleted';
@@ -164,6 +174,25 @@ class RestplusWebhookEnqueue
 	];
 
 	/**
+	 * @var array<int,string> Credit note event types, derived from the BILL_* triggers at runtime
+	 *
+	 * Core fires the BILL_* triggers for credit notes (type=2 invoices) too,
+	 * so these types never appear as TRIGGER_EVENT_MAP values. They are
+	 * listed here so targets can subscribe to them in the admin page.
+	 */
+	public const CREDITNOTE_EVENT_TYPES = [
+		self::EVENT_CREDITNOTE_CREATED,
+		self::EVENT_CREDITNOTE_UPDATED,
+		self::EVENT_CREDITNOTE_DELETED,
+		self::EVENT_CREDITNOTE_VALIDATED,
+		self::EVENT_CREDITNOTE_UNVALIDATED,
+		self::EVENT_CREDITNOTE_CANCELLED,
+		self::EVENT_CREDITNOTE_PAID,
+		self::EVENT_CREDITNOTE_UNPAID,
+		self::EVENT_CREDITNOTE_SENT,
+	];
+
+	/**
 	 * @var DoliDB|null Database handler, null in the unit suite
 	 */
 	protected $db;
@@ -188,12 +217,28 @@ class RestplusWebhookEnqueue
 	/**
 	 * Map a Dolibarr trigger code to its event type.
 	 *
-	 * @param string $action Trigger code like BILL_CREATE
+	 * Core fires the BILL_* triggers for credit notes as well (a credit note
+	 * is a type=2 invoice), so without the object context a credit note
+	 * write would publish a mislabeled invoice.* event. When the observed
+	 * object carries type=2, the invoice.* type is relabeled creditnote.*
+	 * so consumers can distinguish the two resources.
+	 *
+	 * @param string      $action Trigger code like BILL_CREATE
+	 * @param object|null $object Observed business object, null when unknown
 	 * @return string|null Event type, null when the code is not subscribed
 	 */
-	public function eventTypeForTrigger(string $action): ?string
+	public function eventTypeForTrigger(string $action, ?object $object = null): ?string
 	{
-		return self::TRIGGER_EVENT_MAP[$action] ?? null;
+		$eventType = self::TRIGGER_EVENT_MAP[$action] ?? null;
+		if ($eventType === null || $object === null) {
+			return $eventType;
+		}
+		// Recurring invoices map to recurringinvoice.*, never invoice.*, so
+		// the prefix check cannot relabel a BILLREC_* trigger by accident.
+		if (str_starts_with($eventType, 'invoice.') && isset($object->type) && (int) $object->type === RestplusCreditNote::TYPE_CREDIT_NOTE) {
+			return 'creditnote.'.substr($eventType, strlen('invoice.'));
+		}
+		return $eventType;
 	}
 
 	/**

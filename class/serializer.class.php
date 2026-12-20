@@ -539,6 +539,15 @@ class RestplusSerializer
 		if ($thirdparty !== null) {
 			$result['thirdparty'] = $this->serializeThirdparty($thirdparty);
 		}
+		// Embeds travel as dynamic properties set by the API class only when
+		// requested. They stay here, in serializeInvoice, because the other
+		// resources have no payments or credit notes to embed.
+		if (isset($invoice->payments) && is_array($invoice->payments)) {
+			$result['payments'] = $this->serializePaymentList($invoice->payments);
+		}
+		if (isset($invoice->creditnotes) && is_array($invoice->creditnotes)) {
+			$result['creditnotes'] = $this->serializeInvoiceList($invoice->creditnotes);
+		}
 		return $result;
 	}
 

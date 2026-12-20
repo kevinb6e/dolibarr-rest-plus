@@ -65,9 +65,9 @@ Dolibarr's REST API has gaps that make integration painful. Nine verified agains
 | 6 | No idempotency keys — retries create duplicates | **Fixed in-module** (`Idempotency-Key`) |
 | 7 | Document download returns base64 JSON envelope | **Fixed in-module** (raw bytes) |
 | 8 | Date format inconsistency — epoch vs datetime strings | [Upstream](docs/upstream-issues.md) |
-| 9 | Credit notes are type-2 invoices — no dedicated endpoint | v1.1 candidate |
+| 9 | Credit notes are type-2 invoices — no dedicated endpoint | **Fixed in-module** (dedicated `/credit-notes` endpoints) |
 
-The module fixes gaps 1, 2, 3, 6, 7 **additively** on its own endpoint root: no core patches,
+The module fixes gaps 1, 2, 3, 6, 7, 9 **additively** on its own endpoint root: no core patches,
 no shadowed routes. Core-wide gaps (4, 5, 8) are filed as upstream issues.
 
 ## Requirements
@@ -103,7 +103,7 @@ and the admin setup page). The page serves Swagger UI with the spec URL rewritte
 to the current Dolibarr instance, and prompts for your `DOLAPIKEY` to enable
 "Try it out" directly from the browser.
 
-**Resources:** invoices (with actions) · proposals · payments · products · thirdparties (with stats) · expenses (employee reports, with receipts) · business-expenses (simple tracking, with receipts) · tax-rates · recurring-invoices · orders · accounting (read-only journal entries, chart of accounts, balances, trial balance) · documents/download
+**Resources:** invoices (with actions) · credit-notes (with actions) · proposals · payments · products · thirdparties (with stats, search filters) · expenses (employee reports, with receipts) · business-expenses (simple tracking, with receipts) · tax-rates · recurring-invoices · orders · accounting (read-only journal entries, chart of accounts, balances, trial balance) · documents (download and build)
 
 **Conventions shared by all endpoints:**
 
@@ -112,7 +112,8 @@ to the current Dolibarr instance, and prompts for your `DOLAPIKEY` to enable
 - **Dates:** ISO 8601 UTC for datetimes, `Y-m-d` for pure DATE columns. Input accepts epoch, `Y-m-d H:i:s`, or ISO 8601; day-granularity filters keep the calendar day written in the input offset.
 - **Errors:** core `RestException` format via Restler.
 - **Lists:** `{data: [...], meta: {paging: {firstUrl, nextUrl, ...}}}` with absolute nav URLs.
-- **Embeds:** `?include=lines,thirdparty` on single-read endpoints.
+- **Embeds:** `?include=lines,thirdparty,payments,creditnotes` on the invoice single read (`contacts` on the thirdparty single read). `payments` embeds the payment list for any caller holding `facture->lire`, the same right `GET /payments` requires (ADR 0010). `creditnotes` embeds the credit notes linked to the invoice, so consumers navigate source ↔ credit note; the credit note read exposes the reverse link through `fk_facture_source`.
+- **Search-before-create filters:** `GET /thirdparties` accepts exact-match `ref_ext`, `email` and `vat` filters, AND-combined with each other and with `status`. Values are trimmed; a zero match answers `200 {data: []}`. Email matching is case-insensitive under the default MySQL collations (plain equality, so the email index stays usable) and case-sensitive on PostgreSQL.
 
 **Key examples:**
 
@@ -130,14 +131,28 @@ curl -X POST https://example.com/api/index.php/restplus/v1/orders \
   -H "DOLAPIKEY: mykey" -H "Content-Type: application/json" \
   -H "Idempotency-Key: order-4242" \
   -d '{"socid": 7, "lines": [{"desc": "Consulting", "subprice": 1999, "qty": 2, "tva_tx": 20}]}'
+
+# Create a credit note linked to its source invoice (source is validated:
+# same entity, same thirdparty, not a credit note, visible to the caller)
+curl -X POST https://example.com/api/index.php/restplus/v1/credit-notes \
+  -H "DOLAPIKEY: mykey" -H "Content-Type: application/json" \
+  -d '{"socid": 7, "fk_facture_source": 42, "lines": [{"desc": "Refund", "subprice": -1999, "qty": 1, "tva_tx": 20}]}'
+
+# Generate a PDF on demand and stream it (write right required, like core builddoc)
+curl -o invoice.pdf -X POST "https://example.com/api/index.php/restplus/v1/documents/build?modulepart=facture&original_file=FA2412-0001/FA2412-0001.pdf" \
+  -H "DOLAPIKEY: mykey"
 ```
+
+**Documents:** `POST /documents/build` generates the document when absent (or when `regenerate=1` is passed) and streams the raw bytes, so the generate-then-download chain lives under the restplus root. Generation requires the **write** right on the module, mirroring the core `builddoc` endpoint; `GET /documents/download` requires the read right only (ADR 0011). Generation goes through the core business objects, never the core API class. The `object_id` input variant derives the document path from the object ref and covers the moduleparts whose documents live in the ref-named directory (invoices, orders, proposals, contracts, shipments, expense reports, interventions); for the other moduleparts pass `original_file`. Supported moduleparts: `facture`, `supplier_invoice`, `order`, `proposal`, `contract`, `shipment`, `expensereport`, `intervention` and their core aliases.
 
 ## Webhooks
 
-Dolibarr triggers → signed, retried webhook deliveries. 55 event types + `ping`.
+Dolibarr triggers → signed, retried webhook deliveries. 64 event types + `ping`.
 
-**Event types:** `invoice.*` (9) · `proposal.*` (7) · `payment.*` (4) · `product.*` (3) ·
+**Event types:** `invoice.*` (9) · `creditnote.*` (9) · `proposal.*` (7) · `payment.*` (4) · `product.*` (3) ·
 `expense.*` (6) · `businessexpense.*` (3) · `thirdparty.*` (5) · `contact.*` (4) · `recurringinvoice.*` (3) · `order.*` (9) · `bankline.*` (2 emitted) · `ping`
+
+**Credit notes:** core fires the `BILL_*` triggers for credit notes too (a credit note is a type=2 invoice). Restplus relabels the event from the observed object, so a credit note write publishes `creditnote.*`, never a mislabeled `invoice.*` event. Consumers subscribing to `invoice.*` only receive standard invoices.
 
 **Bank lines:** `bankline.updated` and `bankline.deleted` are emitted. Core fires no trigger on bank line insert and fires `BANKACCOUNTLINE_MODIFY` for both edits and reconciliation, so no `bankline.created` or `bankline.reconciled` events exist (see `docs/upstream-issues.md`).
 
@@ -227,7 +242,7 @@ Zero-match **list** → 200 `[]`. Zero-match **single read** → 404.
 - [`openapi.yaml`](openapi.yaml) / [`openapi.json`](openapi.json) — OpenAPI 3.1 spec
 - [`AGENTS.md`](AGENTS.md) — development conventions (ponytail + caveman principles)
 - [`docs/SPEC.md`](docs/SPEC.md) — approved specification
-- [`docs/adr/`](docs/adr/) — architecture decision records (8)
+- [`docs/adr/`](docs/adr/) — architecture decision records (11)
 - [`docs/upstream-issues.md`](docs/upstream-issues.md) — upstream Dolibarr issues filed
 - [`CHANGELOG.md`](CHANGELOG.md) — release notes
 - [`CONTRIBUTING.md`](CONTRIBUTING.md) — how to contribute
