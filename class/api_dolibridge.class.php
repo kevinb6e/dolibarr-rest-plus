@@ -23,6 +23,7 @@ require_once DOL_DOCUMENT_ROOT.'/core/lib/files.lib.php';
 
 require_once __DIR__.'/serializer.class.php';
 require_once __DIR__.'/invoiceinput.class.php';
+require_once __DIR__.'/recurringinvoiceinput.class.php';
 require_once __DIR__.'/documentdownload.class.php';
 require_once __DIR__.'/idempotency.class.php';
 require_once __DIR__.'/listquery.class.php';
@@ -60,6 +61,17 @@ class Dolibridge extends DolibarrApi
 		'name_alias' => 't.name_alias',
 		'email' => 't.email',
 		'datec' => 't.datec',
+	];
+
+	/** @var string Route identifier scoping idempotency keys for recurring invoice creation */
+	private const IDEMPOTENCY_ENDPOINT_RECURRING_INVOICE = 'v1/recurring-invoices';
+
+	/** @var array<string,string> Recurring invoice list sort whitelist, public name to SQL column */
+	private const RECURRING_INVOICE_SORTFIELDS = [
+		'rowid' => 't.rowid',
+		'title' => 't.titre',
+		'date_when' => 't.date_when',
+		'total_ttc' => 't.total_ttc',
 	];
 
 	/**
@@ -780,5 +792,730 @@ class Dolibridge extends DolibarrApi
 			}
 		}
 		return $params;
+	}
+
+	/**
+	 * List recurring invoices with paging, filtering and sorting.
+	 *
+	 * The status names mirror the core template list: a draft has no
+	 * frequency, a suspended template keeps one. Lines stay out of the list
+	 * unless include=lines is requested, so a long list does not pay one
+	 * line query per row. Rights mirror the core list, including the
+	 * external user restriction and the sales representative perimeter.
+	 *
+	 * @return array{data: array<int,array<string,mixed>>, meta: array{paging: array<string,mixed>}}
+	 *
+	 * @url GET v1/recurring-invoices
+	 *
+	 * @throws RestException 400 Bad value for parameter status, sortfield, sortorder or include
+	 * @throws RestException 403 Rights missing
+	 * @throws RestException 503 Database error when retrieving the list
+	 */
+	public function getRecurringInvoiceList()
+	{
+		if (!DolibarrApiAccess::$user->hasRight('facture', 'lire')) {
+			throw new RestException(403, 'Insufficient rights');
+		}
+
+		require_once DOL_DOCUMENT_ROOT.'/compta/facture/class/facture-rec.class.php';
+		require_once DOL_DOCUMENT_ROOT.'/core/lib/company.lib.php';
+
+		$page = DolibridgeListQuery::normalizePage(GETPOSTINT('page'));
+		$pageSize = DolibridgeListQuery::normalizePageSize(GETPOSTINT('pageSize'));
+		$status = GETPOST('status', 'nohtml');
+		$thirdpartyId = GETPOSTINT('thirdparty_id');
+		$sortfield = DolibridgeListQuery::normalizeSortfield(GETPOST('sortfield', 'nohtml'), self::RECURRING_INVOICE_SORTFIELDS, 'rowid');
+		$sortorder = DolibridgeListQuery::normalizeSortorder(GETPOST('sortorder', 'nohtml'));
+		$include = DolibridgeListQuery::parseInclude(GETPOST('include', 'nohtml'), array('lines'));
+
+		$sql = 'SELECT t.rowid';
+		$sql .= ' FROM '.$this->db->prefix().'facture_rec AS t';
+		$sql .= ' WHERE t.entity IN ('.getEntity('invoice').')';
+		if (DolibarrApiAccess::$user->socid > 0) {
+			// External users only see their own thirdparty, like the core list does.
+			$sql .= ' AND t.fk_soc = '.((int) DolibarrApiAccess::$user->socid);
+		} elseif ($thirdpartyId > 0) {
+			$sql .= ' AND t.fk_soc = '.((int) $thirdpartyId);
+		}
+		if (!DolibarrApiAccess::$user->socid && !DolibarrApiAccess::$user->hasRight('societe', 'client', 'voir')) {
+			$sql .= ' AND '.getSalesRepresentativeSqlFilter('t.fk_soc', (int) DolibarrApiAccess::$user->id);
+		}
+		$sql .= DolibridgeListQuery::recurringInvoiceStatusSql($status);
+
+		$sqlTotals = str_replace('SELECT t.rowid', 'SELECT COUNT(t.rowid) as total', $sql);
+
+		$sql .= $this->db->order($sortfield, $sortorder);
+		$sql .= $this->db->plimit($pageSize, $pageSize * $page);
+
+		$resql = $this->db->query($sql);
+		if (!$resql) {
+			dol_syslog(__METHOD__.' SQL error when retrieving recurring invoice list: '.$this->db->lasterror(), LOG_ERR);
+			throw new RestException(503, 'Error when retrieving recurring invoice list');
+		}
+
+		$withLines = in_array('lines', $include, true);
+		$recurringInvoices = array();
+		while ($obj = $this->db->fetch_object($resql)) {
+			$rec = new FactureRec($this->db);
+			if ($rec->fetch($obj->rowid, '', '', 0, $withLines ? 0 : 1) > 0) {
+				$recurringInvoices[] = $rec;
+			}
+		}
+		$this->db->free($resql);
+
+		$total = 0;
+		$resqlTotals = $this->db->query($sqlTotals);
+		if ($resqlTotals) {
+			$totalObj = $this->db->fetch_object($resqlTotals);
+			$total = $totalObj ? (int) $totalObj->total : 0;
+			$this->db->free($resqlTotals);
+		}
+
+		return array(
+			'data' => $this->serializer->serializeRecurringInvoiceList($recurringInvoices),
+			'meta' => array(
+				'paging' => DolibridgeListQuery::buildPaging(
+					$page,
+					$pageSize,
+					$total,
+					$this->listBaseUrl('v1/recurring-invoices'),
+					$this->currentListParams(array('status', 'thirdparty_id', 'sortfield', 'sortorder', 'include', 'pageSize'))
+				),
+			),
+		);
+	}
+
+	/**
+	 * Get one recurring invoice with its lines.
+	 *
+	 * Lines travel with the resource by default here, because a template is
+	 * mostly its lines and the ticket contract for this endpoint includes them.
+	 *
+	 * @param int $id Recurring invoice rowid
+	 * @return array<string,mixed> Serialized recurring invoice resource
+	 *
+	 * @url GET v1/recurring-invoices/{id}
+	 *
+	 * @throws RestException 403 Rights missing or access denied on the recurring invoice
+	 * @throws RestException 404 Recurring invoice not found
+	 */
+	public function getRecurringInvoice($id)
+	{
+		if (!DolibarrApiAccess::$user->hasRight('facture', 'lire')) {
+			throw new RestException(403, 'Insufficient rights');
+		}
+
+		require_once DOL_DOCUMENT_ROOT.'/compta/facture/class/facture-rec.class.php';
+
+		$rec = new FactureRec($this->db);
+		// FactureRec::fetch answers a negative value when the row does not exist, not zero.
+		if ($rec->fetch(((int) $id)) <= 0) {
+			throw new RestException(404, 'Recurring invoice with id='.((int) $id).' not found');
+		}
+		if (!DolibarrApi::_checkAccessToResource('societe', $rec->socid)) {
+			throw new RestException(403, 'Access not allowed on recurring invoice for login '.DolibarrApiAccess::$user->login);
+		}
+
+		return $this->serializer->serializeRecurringInvoice($rec);
+	}
+
+	/**
+	 * Create a recurring invoice with its lines in one call.
+	 *
+	 * Core only creates a template from an existing invoice, so no core
+	 * create-from-scratch contract exists. This endpoint validates strictly,
+	 * collects every error, and creates header plus lines inside one database
+	 * transaction. BILLREC_CREATE fires inside the transaction, so webhook
+	 * events commit or roll back with the template.
+	 *
+	 * An Idempotency-Key header makes the create safe to retry, with the same
+	 * replay, 422 and 409 semantics as the invoice create endpoint.
+	 *
+	 * @param array<string,mixed>|null $request_data Boundary field names plus an optional lines array
+	 * @return array<string,mixed> Full serialized recurring invoice resource, money in integer minor units
+	 *
+	 * @url POST v1/recurring-invoices
+	 * @status 201
+	 *
+	 * @throws RestException 400 Validation failed, unknown field, or rejected line
+	 * @throws RestException 401 Authentication required
+	 * @throws RestException 403 Rights missing or thirdparty access denied
+	 * @throws RestException 404 Thirdparty not found
+	 * @throws RestException 409 Idempotency key already being processed
+	 * @throws RestException 422 Idempotency key reused with a different payload
+	 * @throws RestException 500 Creation failed
+	 */
+	public function postRecurringInvoice($request_data = null)
+	{
+		if (!DolibarrApiAccess::$user->hasRight('facture', 'creer')) {
+			throw new RestException(403, 'Insufficient rights');
+		}
+
+		$data = is_array($request_data) ? $request_data : array();
+
+		// GETPOST reads request parameters only, so the header arrives through
+		// $_SERVER like the core API reads DOLAPIKEY in api_access.
+		$idempotencyKey = isset($_SERVER['HTTP_IDEMPOTENCY_KEY']) ? trim((string) $_SERVER['HTTP_IDEMPOTENCY_KEY']) : '';
+
+		$idempotency = null;
+		$requestHash = '';
+		$userId = (int) DolibarrApiAccess::$user->id;
+		if ($idempotencyKey !== '') {
+			$idempotency = new DolibridgeIdempotency($this->db);
+			$requestHash = DolibridgeIdempotency::hashRequest($data);
+			$decision = $idempotency->check($idempotencyKey, self::IDEMPOTENCY_ENDPOINT_RECURRING_INVOICE, $userId, $requestHash);
+			if ($decision['status'] === DolibridgeIdempotency::STATUS_MISMATCH) {
+				throw new RestException(422, 'Idempotency key was already used with a different payload');
+			}
+			if ($decision['status'] === DolibridgeIdempotency::STATUS_CONCURRENT) {
+				throw new RestException(409, 'Idempotency key is already being processed');
+			}
+			if ($decision['status'] === DolibridgeIdempotency::STATUS_REPLAY) {
+				// The stored body is the exact resource the first request returned.
+				header('X-Dolibridge-Idempotent-Replay: true');
+				return json_decode((string) $decision['response_body'], true);
+			}
+		}
+
+		try {
+			$response = $this->createRecurringInvoice($data);
+		} catch (\Throwable $e) {
+			// A failed request releases the claim so a retry can run again.
+			if ($idempotency !== null) {
+				$idempotency->release($idempotencyKey, self::IDEMPOTENCY_ENDPOINT_RECURRING_INVOICE, $userId);
+			}
+			throw $e;
+		}
+
+		if ($idempotency !== null) {
+			// The store is best effort because the recurring invoice already exists.
+			// A store failure must not turn a created template into an error response.
+			$idempotency->store($idempotencyKey, self::IDEMPOTENCY_ENDPOINT_RECURRING_INVOICE, $userId, $requestHash, 201, (string) json_encode($response));
+		}
+
+		return $response;
+	}
+
+	/**
+	 * Update a recurring invoice header and optionally replace its lines.
+	 *
+	 * Only the provided fields change, so a partial payload is a valid update.
+	 * A provided lines array replaces the existing lines wholesale inside the
+	 * same transaction. BILLREC_MODIFY fires once, after every change, so one
+	 * update produces one webhook event.
+	 *
+	 * @param int $id Recurring invoice rowid
+	 * @param array<string,mixed>|null $request_data Boundary field names plus an optional lines array
+	 * @return array<string,mixed> Full serialized recurring invoice resource
+	 *
+	 * @url PUT v1/recurring-invoices/{id}
+	 *
+	 * @throws RestException 400 Validation failed, unknown field, or rejected line
+	 * @throws RestException 403 Rights missing or access denied
+	 * @throws RestException 404 Recurring invoice or thirdparty not found
+	 * @throws RestException 500 Update failed
+	 */
+	public function putRecurringInvoice($id, $request_data = null)
+	{
+		global $conf;
+
+		if (!DolibarrApiAccess::$user->hasRight('facture', 'creer')) {
+			throw new RestException(403, 'Insufficient rights');
+		}
+
+		require_once DOL_DOCUMENT_ROOT.'/compta/facture/class/facture-rec.class.php';
+		require_once DOL_DOCUMENT_ROOT.'/societe/class/societe.class.php';
+
+		$data = is_array($request_data) ? $request_data : array();
+
+		$input = new DolibridgeRecurringInvoiceInput();
+		$errors = $input->collectUpdateErrors($data);
+		if (!empty($errors)) {
+			// One response lists every error so the consumer fixes the payload in a single iteration.
+			throw new RestException(400, 'Validation failed', array('errors' => $errors));
+		}
+
+		$rec = new FactureRec($this->db);
+		if ($rec->fetch(((int) $id)) <= 0) {
+			throw new RestException(404, 'Recurring invoice with id='.((int) $id).' not found');
+		}
+		if (!DolibarrApi::_checkAccessToResource('societe', $rec->socid)) {
+			throw new RestException(403, 'Access not allowed on recurring invoice for login '.DolibarrApiAccess::$user->login);
+		}
+
+		// A thirdparty change faces the same checks as a create.
+		if (isset($data['socid']) && ((int) $data['socid']) !== ((int) $rec->socid)) {
+			$thirdparty = new Societe($this->db);
+			if ($thirdparty->fetch((int) $data['socid']) <= 0) {
+				throw new RestException(404, 'Thirdparty with id='.((int) $data['socid']).' not found');
+			}
+			if (!DolibarrApi::_checkAccessToResource('societe', $thirdparty->id)) {
+				throw new RestException(403, 'Access not allowed on thirdparty for login '.DolibarrApiAccess::$user->login);
+			}
+		}
+
+		if (isset($data['entity']) && ((int) $data['entity']) !== ((int) $conf->entity)) {
+			throw new RestException(403, 'Updating with entity='.((int) $data['entity']).' MUST match the entity of your API user');
+		}
+
+		$header = $input->normalizeHeader($data);
+		if (isset($header['caller'])) {
+			// Trigger code filters on this mention to avoid sync loops, same as core create.
+			$rec->context['caller'] = sanitizeVal((string) $header['caller'], 'aZ09');
+		}
+
+		$this->db->begin();
+
+		if ($this->updateRecurringInvoiceHeader($rec, $header) < 0) {
+			$this->db->rollback();
+			throw new RestException(500, 'Error updating recurring invoice', array_merge(array($rec->error), $rec->errors));
+		}
+
+		if (array_key_exists('lines', $data) && is_array($data['lines'])) {
+			if ($this->replaceRecurringInvoiceLines($rec, $data['lines'], $input) < 0) {
+				$this->db->rollback();
+				throw new RestException(400, 'Unable to replace lines. '.$rec->errorsToString());
+			}
+		}
+
+		// Reload inside the transaction so the trigger and the response carry
+		// the state the database actually holds, lines and totals included.
+		$rec->fetch($rec->id);
+
+		$result = $rec->call_trigger('BILLREC_MODIFY', DolibarrApiAccess::$user);
+		if ($result < 0) {
+			$this->db->rollback();
+			throw new RestException(500, 'Error updating recurring invoice', array_merge(array($rec->error), $rec->errors));
+		}
+
+		$this->db->commit();
+
+		return $this->serializer->serializeRecurringInvoice($rec);
+	}
+
+	/**
+	 * Delete a recurring invoice.
+	 *
+	 * Core delete removes the lines, the header, the linked objects and the
+	 * extrafields, and fires BILLREC_DELETE inside its own transaction, so
+	 * the call is reused as is.
+	 *
+	 * @param int $id Recurring invoice rowid
+	 * @return array<string,mixed> Identity of the deleted resource
+	 *
+	 * @url DELETE v1/recurring-invoices/{id}
+	 *
+	 * @throws RestException 403 Rights missing or access denied
+	 * @throws RestException 404 Recurring invoice not found
+	 * @throws RestException 500 Deletion failed
+	 */
+	public function deleteRecurringInvoice($id)
+	{
+		if (!DolibarrApiAccess::$user->hasRight('facture', 'supprimer')) {
+			throw new RestException(403, 'Insufficient rights');
+		}
+
+		require_once DOL_DOCUMENT_ROOT.'/compta/facture/class/facture-rec.class.php';
+
+		$rec = new FactureRec($this->db);
+		if ($rec->fetch(((int) $id)) <= 0) {
+			throw new RestException(404, 'Recurring invoice with id='.((int) $id).' not found');
+		}
+		if (!DolibarrApi::_checkAccessToResource('societe', $rec->socid)) {
+			throw new RestException(403, 'Access not allowed on recurring invoice for login '.DolibarrApiAccess::$user->login);
+		}
+
+		$result = $rec->delete(DolibarrApiAccess::$user);
+		if ($result < 0) {
+			throw new RestException(500, 'Error deleting recurring invoice', array_merge(array($rec->error), $rec->errors));
+		}
+
+		return array('id' => (int) $id, 'ref' => $rec->ref, 'deleted' => true);
+	}
+
+	/**
+	 * Build and persist the recurring invoice behind postRecurringInvoice.
+	 *
+	 * Core FactureRec::create requires a source invoice and copies everything
+	 * from it. Faking a source would burn a customer invoice number, and
+	 * numbering gaps are a compliance problem in several countries. The header
+	 * row is therefore inserted here with an explicit column list, while the
+	 * stable public addline and call_trigger methods do the rest.
+	 *
+	 * @param array<string,mixed> $data Boundary payload, already checked as an array
+	 * @return array<string,mixed> Full serialized recurring invoice resource
+	 * @throws RestException When validation or creation fails
+	 */
+	private function createRecurringInvoice(array $data): array
+	{
+		global $conf;
+
+		require_once DOL_DOCUMENT_ROOT.'/compta/facture/class/facture-rec.class.php';
+		require_once DOL_DOCUMENT_ROOT.'/societe/class/societe.class.php';
+
+		$input = new DolibridgeRecurringInvoiceInput();
+
+		$errors = $input->collectErrors($data);
+		if (!empty($errors)) {
+			// One response lists every error so the consumer fixes the payload in a single iteration.
+			throw new RestException(400, 'Validation failed', array('errors' => $errors));
+		}
+
+		$socid = (int) $data['socid'];
+		$thirdparty = new Societe($this->db);
+		if ($thirdparty->fetch($socid) <= 0) {
+			throw new RestException(404, 'Thirdparty with id='.$socid.' not found');
+		}
+		if (!DolibarrApi::_checkAccessToResource('societe', $thirdparty->id)) {
+			throw new RestException(403, 'Access not allowed on thirdparty for login '.DolibarrApiAccess::$user->login);
+		}
+
+		if (isset($data['entity']) && ((int) $data['entity']) !== ((int) $conf->entity)) {
+			throw new RestException(403, 'Creating with entity='.((int) $data['entity']).' MUST match the entity of your API user');
+		}
+
+		$header = $input->normalizeHeader($data);
+
+		$rec = new FactureRec($this->db);
+		$rec->socid = $socid;
+		$rec->title = isset($header['title']) ? (string) $header['title'] : '';
+		$rec->titre = $rec->title; // Deprecated twin property, trigger consumers still read it.
+		if (isset($header['caller'])) {
+			$rec->context['caller'] = sanitizeVal((string) $header['caller'], 'aZ09');
+		}
+
+		// DoliDB counts nested begin() calls, so the core methods join this
+		// transaction instead of committing early. Any failure below reaches
+		// our own rollback.
+		$this->db->begin();
+
+		if ($this->insertRecurringInvoiceHeader($rec, $header) < 0) {
+			$this->db->rollback();
+			throw new RestException(500, 'Error creating recurring invoice', array_merge(array($rec->error), $rec->errors));
+		}
+
+		// addline reads the thirdparty for the local tax computation.
+		$rec->fetch_thirdparty();
+		// addline reads these for the line multicurrency amounts. A template in
+		// the default currency carries rate 1 and an empty code, like core
+		// copies from a standard source invoice.
+		$rec->multicurrency_tx = 1;
+		$rec->multicurrency_code = '';
+
+		$lines = isset($data['lines']) && is_array($data['lines']) ? $data['lines'] : array();
+		foreach ($lines as $index => $lineData) {
+			$result = $this->addRecurringInvoiceLine($rec, $input->normalizeLine($lineData));
+			if ($result < 0) {
+				$this->db->rollback();
+				throw new RestException(400, 'Unable to insert line '.$index.'. '.$rec->errorsToString());
+			}
+		}
+
+		$this->updateRecurringInvoiceAmount($rec);
+
+		// Reload inside the transaction so the trigger and the response carry
+		// the state the database actually holds, lines and totals included.
+		$rec->fetch($rec->id);
+
+		$result = $rec->call_trigger('BILLREC_CREATE', DolibarrApiAccess::$user);
+		if ($result < 0) {
+			$this->db->rollback();
+			throw new RestException(500, 'Error creating recurring invoice', array_merge(array($rec->error), $rec->errors));
+		}
+
+		$this->db->commit();
+
+		return $this->serializer->serializeRecurringInvoice($rec);
+	}
+
+	/**
+	 * Insert the header row of a recurring invoice.
+	 *
+	 * The column list mirrors the core create insert, restricted to the fields
+	 * the boundary accepts. Optional columns stay out when no value was
+	 * provided, so the database defaults apply instead of an explicit null
+	 * hitting a NOT NULL column. The cleaning defaults mirror the core create,
+	 * so a template created here behaves like one created through the card.
+	 *
+	 * @param FactureRec $rec Recurring invoice being built, id set on success
+	 * @param array<string,mixed> $header Normalized header values
+	 * @return int The new rowid, or a negative value on failure
+	 */
+	private function insertRecurringInvoiceHeader(FactureRec $rec, array $header): int
+	{
+		global $conf;
+
+		$columns = array('titre', 'fk_soc', 'entity', 'datec', 'fk_user_author', 'amount');
+		$values = array(
+			"'".$this->db->escape($rec->title)."'",
+			(string) ((int) $rec->socid),
+			(string) ((int) $conf->entity),
+			"'".$this->db->idate(dol_now())."'",
+			(string) ((int) DolibarrApiAccess::$user->id),
+			'0',
+		);
+
+		// A template without frequency has no next generation date, like core create cleans it.
+		$frequency = empty($header['frequency']) ? 0 : abs((int) $header['frequency']);
+		$columns[] = 'frequency';
+		$values[] = (string) $frequency;
+		$columns[] = 'unit_frequency';
+		$values[] = "'".$this->db->escape(isset($header['unit_frequency']) ? (string) $header['unit_frequency'] : '')."'";
+		$columns[] = 'date_when';
+		$values[] = ($frequency > 0 && !empty($header['date_when'])) ? "'".$this->db->idate((int) $header['date_when'])."'" : 'NULL';
+		$columns[] = 'nb_gen_done';
+		$values[] = '0';
+		$columns[] = 'nb_gen_max';
+		$values[] = (string) (empty($header['nb_gen_max']) ? 0 : (int) $header['nb_gen_max']);
+		$columns[] = 'auto_validate';
+		$values[] = (string) (empty($header['auto_validate']) ? 0 : (int) $header['auto_validate']);
+		$columns[] = 'generate_pdf';
+		$values[] = (string) (empty($header['generate_pdf']) ? 0 : (int) $header['generate_pdf']);
+		$columns[] = 'suspended';
+		$values[] = (string) (empty($header['suspended']) ? 0 : (int) $header['suspended']);
+		$columns[] = 'usenewprice';
+		$values[] = (string) (empty($header['usenewprice']) ? 0 : (int) $header['usenewprice']);
+		$columns[] = 'rule_for_lines_dates';
+		$values[] = "'".$this->db->escape(empty($header['rule_for_lines_dates']) ? 'prepaid' : (string) $header['rule_for_lines_dates'])."'";
+
+		$optionalInts = array(
+			'subtype' => 'subtype',
+			'fk_projet' => 'fk_projet',
+			'fk_account' => 'fk_account',
+			'fk_cond_reglement' => 'fk_cond_reglement',
+			'fk_mode_reglement' => 'fk_mode_reglement',
+			'fk_societe_rib' => 'fk_societe_rib',
+		);
+		foreach ($optionalInts as $field => $column) {
+			if (isset($header[$field]) && $header[$field] !== '') {
+				$columns[] = $column;
+				$values[] = (string) ((int) $header[$field]);
+			}
+		}
+
+		$optionalStrings = array(
+			'note_private' => 'note_private',
+			'note_public' => 'note_public',
+			'model_pdf' => 'modelpdf',
+		);
+		foreach ($optionalStrings as $field => $column) {
+			if (isset($header[$field]) && $header[$field] !== '') {
+				$columns[] = $column;
+				$values[] = "'".$this->db->escape((string) $header[$field])."'";
+			}
+		}
+
+		if (!empty($header['date_lim_reglement'])) {
+			$columns[] = 'date_lim_reglement';
+			$values[] = "'".dol_print_date((int) $header['date_lim_reglement'], 'day')."'";
+		}
+
+		$sql = 'INSERT INTO '.$this->db->prefix().'facture_rec ('.implode(', ', $columns).')';
+		$sql .= ' VALUES ('.implode(', ', $values).')';
+
+		$resql = $this->db->query($sql);
+		if (!$resql) {
+			$rec->error = $this->db->lasterror();
+			return -1;
+		}
+
+		$rec->id = $this->db->last_insert_id($this->db->prefix().'facture_rec');
+
+		return $rec->id;
+	}
+
+	/**
+	 * Update the header row of a recurring invoice from the provided fields.
+	 *
+	 * Only the fields present in the normalized header are written, so a
+	 * partial payload leaves every other column untouched.
+	 *
+	 * @param FactureRec $rec Recurring invoice being updated
+	 * @param array<string,mixed> $header Normalized header values
+	 * @return int 1 on success, a negative value on failure
+	 */
+	private function updateRecurringInvoiceHeader(FactureRec $rec, array $header): int
+	{
+		$sets = array();
+
+		$intFields = array(
+			'socid' => 'fk_soc',
+			'frequency' => 'frequency',
+			'nb_gen_max' => 'nb_gen_max',
+			'auto_validate' => 'auto_validate',
+			'generate_pdf' => 'generate_pdf',
+			'suspended' => 'suspended',
+			'usenewprice' => 'usenewprice',
+			'subtype' => 'subtype',
+			'fk_projet' => 'fk_projet',
+			'fk_account' => 'fk_account',
+			'fk_cond_reglement' => 'fk_cond_reglement',
+			'fk_mode_reglement' => 'fk_mode_reglement',
+			'fk_societe_rib' => 'fk_societe_rib',
+		);
+		foreach ($intFields as $field => $column) {
+			if (array_key_exists($field, $header)) {
+				$sets[] = $column.' = '.((int) $header[$field]);
+			}
+		}
+
+		$stringFields = array(
+			'title' => 'titre',
+			'unit_frequency' => 'unit_frequency',
+			'note_private' => 'note_private',
+			'note_public' => 'note_public',
+			'model_pdf' => 'modelpdf',
+			'rule_for_lines_dates' => 'rule_for_lines_dates',
+		);
+		foreach ($stringFields as $field => $column) {
+			if (array_key_exists($field, $header)) {
+				$sets[] = $column." = '".$this->db->escape((string) $header[$field])."'";
+			}
+		}
+
+		if (array_key_exists('date_when', $header)) {
+			$sets[] = 'date_when = '.(!empty($header['date_when']) ? "'".$this->db->idate((int) $header['date_when'])."'" : 'NULL');
+		}
+		if (array_key_exists('date_lim_reglement', $header)) {
+			$sets[] = 'date_lim_reglement = '.(!empty($header['date_lim_reglement']) ? "'".dol_print_date((int) $header['date_lim_reglement'], 'day')."'" : 'NULL');
+		}
+
+		// A template without frequency has no next generation date, like core create cleans it.
+		if (array_key_exists('frequency', $header) && empty($header['frequency']) && !array_key_exists('date_when', $header)) {
+			$sets[] = 'date_when = NULL';
+		}
+
+		if (empty($sets)) {
+			return 1; // Nothing to write on the header.
+		}
+
+		$sql = 'UPDATE '.$this->db->prefix().'facture_rec SET '.implode(', ', $sets);
+		$sql .= ' WHERE rowid = '.((int) $rec->id);
+
+		$resql = $this->db->query($sql);
+		if (!$resql) {
+			$rec->error = $this->db->lasterror();
+			return -1;
+		}
+
+		return 1;
+	}
+
+	/**
+	 * Replace every line of a recurring invoice with the provided ones.
+	 *
+	 * Core FactureRec offers no line deletion method, so the delete mirrors
+	 * the line cleanup of core FactureRec::delete, extrafields first. The
+	 * totals are recomputed even when the provided array is empty, because
+	 * addline is what usually triggers that recomputation.
+	 *
+	 * @param FactureRec $rec Recurring invoice being updated
+	 * @param array<int,mixed> $lines Raw line payloads, already validated
+	 * @param DolibridgeRecurringInvoiceInput $input Boundary normalizer
+	 * @return int 1 on success, a negative value on failure
+	 */
+	private function replaceRecurringInvoiceLines(FactureRec $rec, array $lines, DolibridgeRecurringInvoiceInput $input): int
+	{
+		$sql = 'DELETE FROM '.$this->db->prefix().'facturedet_rec_extrafields';
+		$sql .= ' WHERE fk_object IN (SELECT rowid FROM '.$this->db->prefix().'facturedet_rec WHERE fk_facture = '.((int) $rec->id).')';
+		if (!$this->db->query($sql)) {
+			$rec->error = $this->db->lasterror();
+			return -1;
+		}
+
+		$sql = 'DELETE FROM '.$this->db->prefix().'facturedet_rec WHERE fk_facture = '.((int) $rec->id);
+		if (!$this->db->query($sql)) {
+			$rec->error = $this->db->lasterror();
+			return -1;
+		}
+
+		// addline reads the code for the line multicurrency amounts. A fetched
+		// template can carry a null code, which the escape would refuse.
+		$rec->multicurrency_code = (string) $rec->multicurrency_code;
+
+		foreach ($lines as $lineData) {
+			if (!is_array($lineData)) {
+				return -1; // Validated earlier, guard anyway.
+			}
+			$result = $this->addRecurringInvoiceLine($rec, $input->normalizeLine($lineData));
+			if ($result < 0) {
+				return $result;
+			}
+		}
+
+		$rec->update_price(1);
+		$this->updateRecurringInvoiceAmount($rec);
+
+		return 1;
+	}
+
+	/**
+	 * Store the computed total in the amount column.
+	 *
+	 * Core create fills this column from the source invoice total. Nothing in
+	 * core reads it back, but parity keeps other modules un surprised.
+	 *
+	 * @param FactureRec $rec Recurring invoice whose totals are current
+	 * @return void
+	 */
+	private function updateRecurringInvoiceAmount(FactureRec $rec): void
+	{
+		$sql = 'UPDATE '.$this->db->prefix().'facture_rec SET amount = '.((float) $rec->total_ttc);
+		$sql .= ' WHERE rowid = '.((int) $rec->id);
+
+		$this->db->query($sql);
+	}
+
+	/**
+	 * Add one validated line to a recurring invoice.
+	 *
+	 * The argument order mirrors the core FactureRec::addline signature.
+	 * date_start_fill and date_end_fill are flags on a template line, not
+	 * dates, so they pass through as integers.
+	 *
+	 * @param FactureRec $rec Recurring invoice being built
+	 * @param array<string,mixed> $line Normalized line values
+	 * @return int Line id, or a negative value on failure
+	 */
+	private function addRecurringInvoiceLine(FactureRec $rec, array $line): int
+	{
+		// Free text is sanitized before it reaches the database, like core card-rec does.
+		$desc = sanitizeVal(isset($line['desc']) ? (string) $line['desc'] : '', 'restricthtml');
+		$label = sanitizeVal(isset($line['label']) ? (string) $line['label'] : '');
+		$productType = isset($line['product_type']) ? (int) $line['product_type'] : 0;
+		$fkParentLine = isset($line['fk_parent_line']) ? (int) $line['fk_parent_line'] : 0;
+		if (($productType != 9 && empty($fkParentLine)) || $productType == 9) {
+			$fkParentLine = 0; // Same reset as core for child and title lines.
+		}
+		$subprice = isset($line['subprice']) ? $line['subprice'] : 0;
+
+		$result = $rec->addline(
+			$desc,
+			$subprice,
+			isset($line['qty']) ? $line['qty'] : 0,
+			isset($line['tva_tx']) ? $line['tva_tx'] : 0,
+			isset($line['localtax1_tx']) ? $line['localtax1_tx'] : 0,
+			isset($line['localtax2_tx']) ? $line['localtax2_tx'] : 0,
+			isset($line['fk_product']) ? $line['fk_product'] : 0,
+			isset($line['remise_percent']) ? $line['remise_percent'] : 0,
+			isset($line['price_base_type']) ? $line['price_base_type'] : 'HT',
+			isset($line['info_bits']) ? $line['info_bits'] : 0,
+			0, // fk_remise_except has no column on a template line.
+			$subprice, // Core passes subprice as pu_ttc here too.
+			$productType,
+			isset($line['rang']) ? $line['rang'] : -1,
+			isset($line['special_code']) ? $line['special_code'] : 0,
+			$label,
+			isset($line['fk_unit']) ? $line['fk_unit'] : null,
+			0, // pu_ht_devise, this boundary accepts no multicurrency input.
+			isset($line['date_start_fill']) ? (int) $line['date_start_fill'] : 0,
+			isset($line['date_end_fill']) ? (int) $line['date_end_fill'] : 0,
+			empty($line['fk_fournprice']) ? null : $line['fk_fournprice'],
+			isset($line['pa_ht']) ? $line['pa_ht'] : 0,
+			$fkParentLine,
+			isset($line['array_options']) ? $line['array_options'] : array()
+		);
+
+		return $result;
 	}
 }

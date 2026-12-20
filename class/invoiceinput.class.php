@@ -29,6 +29,8 @@ require_once __DIR__.'/datenormalizer.class.php';
  * minor units and leaves as major units, the single conversion boundary.
  * The whitelists are module owned, like the serializer one, so a core
  * rename never changes the contract by itself.
+ * The type checking helpers are protected so sibling input classes reuse
+ * them instead of duplicating the boundary rules.
  */
 class DolibridgeInvoiceInput
 {
@@ -248,7 +250,7 @@ class DolibridgeInvoiceInput
 	 * @param string $type One of the TYPE_* constants
 	 * @return array<int,string> Error messages, empty when the value is valid
 	 */
-	private function checkType(string $label, mixed $value, string $type): array
+	protected function checkType(string $label, mixed $value, string $type): array
 	{
 		if ($value === null) {
 			return [];
@@ -296,7 +298,7 @@ class DolibridgeInvoiceInput
 	 * @param string $type One of the TYPE_* constants
 	 * @return mixed Converted value
 	 */
-	private function convert(mixed $value, string $type): mixed
+	protected function convert(mixed $value, string $type): mixed
 	{
 		switch ($type) {
 			case self::TYPE_INT:
@@ -324,7 +326,7 @@ class DolibridgeInvoiceInput
 	 * @param mixed $value Raw value
 	 * @return bool True when the value is an integer or an integer string
 	 */
-	private function isIntegerValue(mixed $value): bool
+	protected function isIntegerValue(mixed $value): bool
 	{
 		if (is_int($value)) {
 			return true;

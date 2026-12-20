@@ -101,6 +101,70 @@ class DolibridgeSerializer
 	];
 
 	/**
+	 * @var array<string,string> Map of source property to conversion type
+	 */
+	private const RECURRING_INVOICE_WHITELIST = [
+		'id' => 'int',
+		'ref' => 'string',
+		'title' => 'string',
+		'socid' => 'int',
+		'suspended' => 'int',
+		'subtype' => 'int',
+		'frequency' => 'int',
+		'unit_frequency' => 'string',
+		'date_when' => 'date',
+		'date_last_gen' => 'date',
+		'nb_gen_done' => 'int',
+		'nb_gen_max' => 'int',
+		'auto_validate' => 'int',
+		'generate_pdf' => 'int',
+		'usenewprice' => 'int',
+		'total_ht' => 'money',
+		'total_tva' => 'money',
+		'total_ttc' => 'money',
+		'total_localtax1' => 'money',
+		'total_localtax2' => 'money',
+		'fk_project' => 'int',
+		'cond_reglement_id' => 'int',
+		'mode_reglement_id' => 'int',
+		'date_lim_reglement' => 'date',
+		'model_pdf' => 'string',
+		'rule_for_lines_dates' => 'string',
+		'multicurrency_code' => 'string',
+		'multicurrency_tx' => 'float',
+	];
+
+	/**
+	 * @var array<string,string> Map of source property to conversion type
+	 */
+	private const RECURRING_INVOICE_LINE_WHITELIST = [
+		'id' => 'int',
+		'fk_product' => 'int',
+		'label' => 'string',
+		'desc' => 'string',
+		'product_type' => 'int',
+		'qty' => 'float',
+		'subprice' => 'money',
+		'remise_percent' => 'float',
+		'tva_tx' => 'float',
+		'localtax1_tx' => 'float',
+		'localtax2_tx' => 'float',
+		'total_ht' => 'money',
+		'total_tva' => 'money',
+		'total_ttc' => 'money',
+		'rang' => 'int',
+		'info_bits' => 'int',
+		'special_code' => 'int',
+		'fk_parent_line' => 'int',
+		'fk_unit' => 'int',
+		'date_start_fill' => 'int',
+		'date_end_fill' => 'int',
+		'pa_ht' => 'money',
+		'fk_fournprice' => 'int',
+		'vat_src_code' => 'string',
+	];
+
+	/**
 	 * Serialize an invoice business object.
 	 *
 	 * The thirdparty embed is an explicit argument, never a property sniff.
@@ -204,6 +268,58 @@ class DolibridgeSerializer
 	public function serializeContact(object $contact): array
 	{
 		return $this->serializeWithWhitelist($contact, self::CONTACT_WHITELIST);
+	}
+
+	/**
+	 * Serialize a recurring invoice business object.
+	 *
+	 * The property names are the ones FactureRec::fetch exposes, so the
+	 * whitelist reads title where the table column is named titre.
+	 *
+	 * @param object $recurringInvoice FactureRec instance, or a stdClass mock with the same properties in tests
+	 * @return array<string,mixed> Cleaned resource, money in integer cents, dates in ISO 8601 UTC
+	 */
+	public function serializeRecurringInvoice(object $recurringInvoice): array
+	{
+		$result = $this->serializeWithWhitelist($recurringInvoice, self::RECURRING_INVOICE_WHITELIST);
+		// Lines travel nested so a get-one response needs no read-back GET.
+		if (isset($recurringInvoice->lines) && is_array($recurringInvoice->lines)) {
+			$result['lines'] = [];
+			foreach ($recurringInvoice->lines as $line) {
+				$result['lines'][] = $this->serializeRecurringInvoiceLine($line);
+			}
+		}
+		return $result;
+	}
+
+	/**
+	 * Serialize a list of recurring invoice business objects.
+	 *
+	 * @param array<int,object> $recurringInvoices FactureRec instances or stdClass mocks
+	 * @return array<int,array<string,mixed>> Cleaned resources, one per recurring invoice
+	 */
+	public function serializeRecurringInvoiceList(array $recurringInvoices): array
+	{
+		$result = [];
+		foreach ($recurringInvoices as $recurringInvoice) {
+			$result[] = $this->serializeRecurringInvoice($recurringInvoice);
+		}
+		return $result;
+	}
+
+	/**
+	 * Serialize a recurring invoice line business object.
+	 *
+	 * FactureLigneRec carries date_start_fill and date_end_fill flags instead
+	 * of the invoice line date_start and date_end, so the line whitelist is
+	 * its own and not a reuse of the invoice one.
+	 *
+	 * @param object $line FactureLigneRec instance, or a stdClass mock with the same properties in tests
+	 * @return array<string,mixed> Cleaned line, money in integer cents, dates in ISO 8601 UTC
+	 */
+	public function serializeRecurringInvoiceLine(object $line): array
+	{
+		return $this->serializeWithWhitelist($line, self::RECURRING_INVOICE_LINE_WHITELIST);
 	}
 
 	/**

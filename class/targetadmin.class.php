@@ -115,7 +115,7 @@ class DolibridgeTargetAdmin
 	/**
 	 * List the subscribable event types.
 	 *
-	 * @return array<string> The 17 trigger-derived event types
+	 * @return array<string> The trigger-derived event types
 	 */
 	public function eventTypes(): array
 	{
@@ -129,7 +129,7 @@ class DolibridgeTargetAdmin
 	 */
 	public function eventTypesGroupedByResource(): array
 	{
-		$groups = array('invoice' => array(), 'thirdparty' => array(), 'contact' => array());
+		$groups = array('invoice' => array(), 'thirdparty' => array(), 'contact' => array(), 'recurringinvoice' => array());
 		foreach ($this->eventTypes() as $eventType) {
 			$resource = strstr($eventType, '.', true);
 			if (isset($groups[$resource])) {

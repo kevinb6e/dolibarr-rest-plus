@@ -102,6 +102,66 @@ Lists thirdparties with the same paging pattern. Requires `societe->lire`.
 Returns one serialized thirdparty. `include=contacts` embeds its contacts.
 404 when the thirdparty does not exist, 403 when access is denied.
 
+### GET /dolibridge/v1/recurring-invoices
+
+Lists recurring invoices (templates) with the same paging pattern. Requires
+`facture->lire`. External users only see their own thirdparty.
+
+- Query params: `page`, `pageSize`, `status` (`draft|active|suspended`,
+  mirroring the core template list: a draft has no frequency),
+  `thirdparty_id`, `sortfield` (`rowid|title|date_when|total_ttc`),
+  `sortorder`, `include` (comma separated: `lines`).
+- Lines stay out of the list unless `include=lines` is requested.
+- Response: `{data: [...], meta: {paging: {...}}}` like the invoice list.
+
+### GET /dolibridge/v1/recurring-invoices/{id}
+
+Returns one serialized recurring invoice with its lines. 404 when the
+template does not exist, 403 when access is denied.
+
+### POST /dolibridge/v1/recurring-invoices
+
+Creates a recurring invoice with its lines in one call, atomically, and
+returns the full serialized resource (201). Requires `facture->creer` plus
+thirdparty access. Honors `Idempotency-Key` like the invoice create.
+
+- Body fields: `socid` and `title` are mandatory. Optional: `frequency`,
+  `unit_frequency` (`d|m|y`, mandatory when `frequency` is set), `date_when`,
+  `nb_gen_max`, `auto_validate`, `generate_pdf`, `suspended`, `usenewprice`,
+  `subtype`, `note_private`, `note_public`, `model_pdf`, `fk_projet`,
+  `fk_account`, `fk_cond_reglement`, `fk_mode_reglement`, `fk_societe_rib`,
+  `date_lim_reglement`, `rule_for_lines_dates`, `entity`, `caller`, and a
+  `lines` array (`desc`, `label`, `subprice`, `qty`, `tva_tx`, `fk_product`,
+  `date_start_fill`, `date_end_fill`, ...).
+- Core only creates a template from an existing invoice. This endpoint
+  creates one from scratch: the header row is inserted with an explicit
+  column list, then the core `FactureRec::addline` method adds each line,
+  so no customer invoice number is burned. A failing line rolls back all.
+- Core triggers fire normally (`BILLREC_CREATE`) inside the transaction.
+- Money fields are integer minor units, dates are liberal in and ISO 8601
+  UTC out, like the invoice create.
+
+### PUT /dolibridge/v1/recurring-invoices/{id}
+
+Updates a recurring invoice. Requires `facture->creer` plus access.
+Only the provided fields change. A provided `lines` array replaces the
+existing lines wholesale inside the same transaction. `BILLREC_MODIFY`
+fires once after every change, so one update produces one webhook event.
+
+### DELETE /dolibridge/v1/recurring-invoices/{id}
+
+Deletes a recurring invoice with its lines. Requires `facture->supprimer`
+plus access. Core `FactureRec::delete` is reused, so `BILLREC_DELETE`
+fires normally.
+
+### Webhook events for recurring invoices
+
+`BILLREC_CREATE`, `BILLREC_MODIFY` and `BILLREC_DELETE` map to
+`recurringinvoice.created`, `recurringinvoice.updated` and
+`recurringinvoice.deleted`. The payload `data.object` uses the same
+whitelist serializer as the REST responses. Deleted events shrink to
+identity fields (`id`, `ref`, `type`).
+
 ## Docs
 
 - [`AGENTS.md`](AGENTS.md) — development conventions and invariants

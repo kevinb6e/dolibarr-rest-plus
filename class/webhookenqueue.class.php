@@ -46,6 +46,9 @@ class DolibridgeWebhookEnqueue
 	public const EVENT_CONTACT_UPDATED = 'contact.updated';
 	public const EVENT_CONTACT_DELETED = 'contact.deleted';
 	public const EVENT_CONTACT_STATUS_CHANGED = 'contact.status-changed';
+	public const EVENT_RECURRINGINVOICE_CREATED = 'recurringinvoice.created';
+	public const EVENT_RECURRINGINVOICE_UPDATED = 'recurringinvoice.updated';
+	public const EVENT_RECURRINGINVOICE_DELETED = 'recurringinvoice.deleted';
 
 	/**
 	 * @var string Test event sent by the admin ping button, not trigger-derived
@@ -77,6 +80,9 @@ class DolibridgeWebhookEnqueue
 		'CONTACT_MODIFY' => self::EVENT_CONTACT_UPDATED,
 		'CONTACT_DELETE' => self::EVENT_CONTACT_DELETED,
 		'CONTACT_ENABLEDISABLE' => self::EVENT_CONTACT_STATUS_CHANGED,
+		'BILLREC_CREATE' => self::EVENT_RECURRINGINVOICE_CREATED,
+		'BILLREC_MODIFY' => self::EVENT_RECURRINGINVOICE_UPDATED,
+		'BILLREC_DELETE' => self::EVENT_RECURRINGINVOICE_DELETED,
 	];
 
 	/**
@@ -181,6 +187,7 @@ class DolibridgeWebhookEnqueue
 			'facture' => $this->serializer->serializeInvoice($object),
 			'societe' => $this->serializer->serializeThirdparty($object),
 			'contact' => $this->serializer->serializeContact($object),
+			'facturerec' => $this->serializer->serializeRecurringInvoice($object),
 			default => throw new InvalidArgumentException('No serializer for element '.$element),
 		};
 	}

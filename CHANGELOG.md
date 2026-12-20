@@ -21,3 +21,5 @@ TAG: `NEW`, `FIX`, `CHANGE`, `PERF`, `SEC`, `DEPRECATE`, `REMOVE`.
 - [NEW] Admin: settings section on the setup page storing cron frequency, retry backoff, timeout, idempotency TTL and signature tolerance as Dolibarr constants with code defaults. #11
 - [NEW] Admin: send test ping button on the targets page, signed ping event delivered at once through the delivery worker with the result shown inline. #11
 - [FIX] Webhooks: default retry backoff aligned on the spec schedule +5m/+30m/+2h/+8h/+24h, max attempts now derived from the configured schedule. #11
+- [NEW] API: recurring invoice endpoints GET/POST/PUT/DELETE /dolibridge/v1/recurring-invoices with lines, strict collected validation, atomic create from scratch without burning an invoice number, and Idempotency-Key on POST. #14
+- [NEW] Webhooks: BILLREC_CREATE/MODIFY/DELETE map to recurringinvoice.created/updated/deleted, serialized through the shared whitelist serializer. #14

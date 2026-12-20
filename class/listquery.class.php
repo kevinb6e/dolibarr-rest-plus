@@ -186,6 +186,34 @@ class DolibridgeListQuery
 	}
 
 	/**
+	 * Map a recurring invoice status name to its SQL filter fragment.
+	 *
+	 * The names mirror the core template list, where a draft has no frequency
+	 * and a suspended template keeps one. Filtering on the suspended flag
+	 * alone would miss the templates that never got a frequency.
+	 *
+	 * @param string $status Raw status parameter
+	 * @return string SQL fragment starting with AND, empty when no filter
+	 * @throws RestException 400 When the status name is unknown
+	 */
+	public static function recurringInvoiceStatusSql(string $status): string
+	{
+		$map = [
+			'draft' => ' AND t.frequency IS NULL',
+			'active' => ' AND t.suspended = 0 AND t.frequency IS NOT NULL',
+			'suspended' => ' AND t.suspended = 1 AND t.frequency IS NOT NULL',
+		];
+		$name = strtolower(trim($status));
+		if ($name === '') {
+			return '';
+		}
+		if (!isset($map[$name])) {
+			throw new RestException(400, 'Bad value for parameter status. Expected one of: '.implode(', ', array_keys($map)));
+		}
+		return $map[$name];
+	}
+
+	/**
 	 * Build the meta.paging block with absolute navigation URLs.
 	 *
 	 * firstUrl and lastUrl stay set even on a single page, because consumers

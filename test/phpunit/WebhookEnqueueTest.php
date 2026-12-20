@@ -49,7 +49,7 @@ final class WebhookEnqueueTest extends TestCase
 		return $object;
 	}
 
-	public function testAllSeventeenTriggerCodesMapToDotNotationEventTypes(): void
+	public function testAllTriggerCodesMapToDotNotationEventTypes(): void
 	{
 		$expected = [
 			'BILL_CREATE' => 'invoice.created',
@@ -69,9 +69,12 @@ final class WebhookEnqueueTest extends TestCase
 			'CONTACT_MODIFY' => 'contact.updated',
 			'CONTACT_DELETE' => 'contact.deleted',
 			'CONTACT_ENABLEDISABLE' => 'contact.status-changed',
+			'BILLREC_CREATE' => 'recurringinvoice.created',
+			'BILLREC_MODIFY' => 'recurringinvoice.updated',
+			'BILLREC_DELETE' => 'recurringinvoice.deleted',
 		];
 
-		$this->assertCount(17, DolibridgeWebhookEnqueue::TRIGGER_EVENT_MAP);
+		$this->assertCount(20, DolibridgeWebhookEnqueue::TRIGGER_EVENT_MAP);
 		foreach ($expected as $code => $eventType) {
 			$this->assertSame($eventType, $this->enqueue->eventTypeForTrigger($code), 'Mapping for '.$code);
 		}
