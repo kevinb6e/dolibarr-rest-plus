@@ -64,7 +64,7 @@ class modRestplus extends DolibarrModules
 
 		// Module description, used if translation string 'ModuleRestplusDesc' not found
 		$this->description = "Signed webhooks, atomic create-with-lines, idempotency keys, rate limiting, and raw document download for the Dolibarr REST API";
-		$this->descriptionlong = "Signed webhooks, atomic create-with-lines, idempotency keys, rate limiting, and raw document download for the Dolibarr REST API. Full documentation: https://github.com/kevinb6e/dolibarr-rest-plus";
+		$this->descriptionlong = "Restplus v1.0.0 — Dolibarr REST API extension module. Features: signed webhooks (HMAC-SHA256, Stripe-style events, retry with backoff), atomic create-with-lines for invoices and orders (single POST with nested lines), idempotency keys (24h TTL, prevents duplicate creation on retries), rate limiting (100 req/min on write endpoints), raw document download (returns bytes instead of base64 JSON), recurring invoices CRUD, orders CRUD, OpenAPI 3.1 spec with interactive Swagger UI at /custom/restplus/api-doc.php. Module ID: 145330. License: GPL-3.0. Documentation: https://github.com/kevinb6e/dolibarr-rest-plus";
 
 		// Author
 		$this->editor_name = 'Kevin Bataille';
@@ -225,5 +225,35 @@ class modRestplus extends DolibarrModules
 		// Directories are left in place; they carry no behavioral trace.
 
 		return $this->_remove(array(), $options);
+	}
+
+	/**
+	 * Return long description as plain text, without HTML wrapper.
+	 *
+	 * The parent DolibarrModules::getDescLong() wraps content in
+	 * <div class="moduledesclong"> and parses README*.md as markdown.
+	 * admin/modulehelp.php then wraps the result in ANOTHER
+	 * <div class="moduledesclong">, producing nested divs with parsed
+	 * HTML that some renderers display as escaped text with literal \n.
+	 *
+	 * This override returns the descriptionlong property as plain text.
+	 * modulehelp.php provides the single <div> wrapper. README files
+	 * remain in the repo for GitHub but are ignored by Dolibarr.
+	 *
+	 * @return string Plain text long description
+	 */
+	public function getDescLong()
+	{
+		global $langs;
+
+		if (is_array($this->langfiles)) {
+			foreach ($this->langfiles as $val) {
+				if ($val) {
+					$langs->load($val);
+				}
+			}
+		}
+
+		return $langs->transnoentitiesnoconv($this->descriptionlong);
 	}
 }
