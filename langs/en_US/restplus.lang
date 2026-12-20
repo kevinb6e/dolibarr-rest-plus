@@ -1,91 +1,74 @@
-<?php
-/* Copyright (C) 2026		Kevin Bataille		<kevin.bataille@cyanet.fr>
- *
- * This program is free software; you can redistribute it and/or modify
- * it under the terms of the GNU General Public License as published by
- * the Free Software Foundation; either version 3 of the License, or
- * (at your option) any later version.
- *
- * This program is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- * GNU General Public License for more details.
- *
- * You should have received a copy of the GNU General Public License
- * along with this program. If not, see <https://www.gnu.org/licenses/>.
- */
+# Dolibarr language file - Source file is en_US - restplus
+# Module: restplus (dolibarr-rest-plus)
 
-declare(strict_types=1);
-
-$langs = array(
-	'ModuleRestplusName' => 'Restplus',
-	'ModuleRestplusDesc' => 'Signed webhooks, fixed invoice create with nested lines, idempotency keys, and raw document download for the Dolibarr REST API.',
-	'RestplusSetup' => 'Restplus setup',
-	'RestplusSetupDescription' => 'Configure webhook targets, delivery settings, and view the delivery log.',
-	'RestplusTargets' => 'Webhook targets',
-	'RestplusTarget' => 'Target',
-	'RestplusTargetLabel' => 'Label',
-	'RestplusTargetUrl' => 'URL',
-	'RestplusTargetSecret' => 'Secret',
-	'RestplusTargetActive' => 'Active',
-	'RestplusTargetEvents' => 'Subscribed events',
-	'RestplusTargetNew' => 'New target',
-	'RestplusTargetEdit' => 'Edit target',
-	'RestplusTargetDelete' => 'Delete target',
-	'RestplusTargetDeleteConfirm' => 'Delete this target and its event subscriptions? The delivery log is kept.',
-	'RestplusNoTarget' => 'No webhook target defined yet.',
-	'RestplusSecretRegenerate' => 'Regenerate secret',
-	'RestplusSecretRegenerated' => 'Secret regenerated. New secret: %s. Copy it now, it stays masked afterwards.',
-	'RestplusSecretAutoHint' => 'Leave empty to auto-generate a secret.',
-	'RestplusSecretEditHint' => 'The secret is masked. Use regenerate to rotate it.',
-	'RestplusEventSubscriptions' => 'Event subscriptions',
-	'RestplusSubscriptionsSaved' => 'Event subscriptions saved.',
-	'RestplusBackToTargets' => 'Back to targets',
-	'RestplusDeliveries' => 'Delivery log',
-	'RestplusDeliveryEvent' => 'Event',
-	'RestplusDeliveryStatus' => 'Status',
-	'RestplusDeliveryAttempts' => 'Attempts',
-	'RestplusDeliveryNextAttempt' => 'Next attempt',
-	'RestplusDeliveryLastHttpCode' => 'Last HTTP code',
-	'RestplusDeliveryLastError' => 'Last error',
-	'RestplusDeliveryReplay' => 'Replay',
-	'RestplusDeliveryReplayed' => 'Delivery re-queued for the delivery cron.',
-	'RestplusDeliveryNotReplayable' => 'Only a failed delivery can be replayed.',
-	'RestplusNoDelivery' => 'No delivery found.',
-	'RestplusFilterTarget' => 'Target',
-	'RestplusFilterStatus' => 'Status',
-	'RestplusFilterEventType' => 'Event type',
-	'RestplusStatusPending' => 'Pending',
-	'RestplusStatusSent' => 'Sent',
-	'RestplusStatusFailed' => 'Failed',
-	'RestplusTargetCreated' => 'Target created.',
-	'RestplusTargetUpdated' => 'Target updated.',
-	'RestplusTargetDeleted' => 'Target deleted.',
-	'RestplusErrorBadUrl' => 'The URL must be a valid http or https URL.',
-	'RestplusErrorBadSecretLength' => 'The secret must be between 32 and 128 characters.',
-	'RestplusErrorLabelTooLong' => 'The label must not exceed 255 characters.',
-	'ErrorLabelTooLong' => 'The label must not exceed 255 characters.',
-	'RestplusModuleVersion' => 'Module version',
-	'RestplusSetupTargetsLink' => 'Manage webhook targets (URL, secret, event subscriptions)',
-	'RestplusSetupDeliveriesLink' => 'View the delivery log and replay failed deliveries',
-	'RestplusWebhookDelivery' => 'Restplus webhook delivery',
-	'RestplusSettings' => 'Delivery settings',
-	'RestplusSettingsSaved' => 'Settings saved.',
-	'RestplusSettingCronFrequency' => 'Delivery cron frequency (minutes)',
-	'RestplusSettingCronFrequencyHelp' => 'Default 5. Leave empty to reset to the default.',
-	'RestplusSettingRetrySchedule' => 'Retry backoff schedule (seconds, comma separated)',
-	'RestplusSettingRetryScheduleHelp' => 'Default 300,1800,7200,28800,86400. Delay before each retry attempt.',
-	'RestplusSettingTimeout' => 'Attempt timeout (seconds)',
-	'RestplusSettingTimeoutHelp' => 'Default 10.',
-	'RestplusSettingIdempotencyTtl' => 'Idempotency key TTL (seconds)',
-	'RestplusSettingIdempotencyTtlHelp' => 'Default 86400 (24h).',
-	'RestplusSettingSignatureTolerance' => 'Signature tolerance window (seconds)',
-	'RestplusSettingSignatureToleranceHelp' => 'Default 300. Receivers reject signed requests older than this window.',
-	'RestplusSettingRateLimit' => 'Rate limit on write endpoints (requests per minute, per API key)',
-	'RestplusSettingRateLimitHelp' => 'Default 100. Applies to POST, PUT and DELETE only. Exceeded requests answer 429 with a Retry-After header.',
-	'RestplusErrorBadRetrySchedule' => 'The retry schedule must be a comma separated list of positive seconds.',
-	'RestplusSendTestPing' => 'Send test ping',
-	'RestplusPingSent' => 'Ping delivered successfully (HTTP %s).',
-	'RestplusPingFailed' => 'Ping delivery failed: %s',
-	'RestplusPingTargetNotFound' => 'Target not found.',
-);
+ModuleRestplusName=Restplus
+ModuleRestplusDesc=Signed webhooks, atomic create-with-lines, idempotency keys, rate limiting, and raw document download for the Dolibarr REST API
+RestplusSetup=Restplus setup
+RestplusSetupDescription=Configure webhook targets, delivery settings, and view the delivery log
+RestplusTargets=Webhook targets
+RestplusTarget=Target
+RestplusTargetLabel=Label
+RestplusTargetUrl=URL
+RestplusTargetSecret=Secret
+RestplusTargetActive=Active
+RestplusTargetEvents=Subscribed events
+RestplusTargetNew=New target
+RestplusTargetEdit=Edit target
+RestplusTargetDelete=Delete target
+RestplusTargetDeleteConfirm=Delete this target and its event subscriptions? The delivery log is kept
+RestplusNoTarget=No webhook target defined yet
+RestplusSecretRegenerate=Regenerate secret
+RestplusSecretRegenerated=Secret regenerated. New secret: %s. Copy it now, it stays masked afterwards
+RestplusSecretAutoHint=Leave empty to auto-generate a secret
+RestplusSecretEditHint=The secret is masked. Use regenerate to rotate it
+RestplusEventSubscriptions=Event subscriptions
+RestplusSubscriptionsSaved=Event subscriptions saved
+RestplusBackToTargets=Back to targets
+RestplusDeliveries=Delivery log
+RestplusDeliveryEvent=Event
+RestplusDeliveryStatus=Status
+RestplusDeliveryAttempts=Attempts
+RestplusDeliveryNextAttempt=Next attempt
+RestplusDeliveryLastHttpCode=Last HTTP code
+RestplusDeliveryLastError=Last error
+RestplusDeliveryReplay=Replay
+RestplusDeliveryReplayed=Delivery re-queued for the delivery cron
+RestplusDeliveryNotReplayable=Only a failed delivery can be replayed
+RestplusNoDelivery=No delivery found
+RestplusFilterTarget=Target
+RestplusFilterStatus=Status
+RestplusFilterEventType=Event type
+RestplusStatusPending=Pending
+RestplusStatusSent=Sent
+RestplusStatusFailed=Failed
+RestplusTargetCreated=Target created
+RestplusTargetUpdated=Target updated
+RestplusTargetDeleted=Target deleted
+RestplusErrorBadUrl=The URL must be a valid http or https URL
+RestplusErrorBadSecretLength=The secret must be between 32 and 128 characters
+RestplusErrorLabelTooLong=The label must not exceed 255 characters
+ErrorLabelTooLong=The label must not exceed 255 characters
+RestplusModuleVersion=Module version
+RestplusSetupTargetsLink=Manage webhook targets (URL, secret, event subscriptions)
+RestplusSetupDeliveriesLink=View the delivery log and replay failed deliveries
+RestplusWebhookDelivery=Restplus webhook delivery
+RestplusSettings=Delivery settings
+RestplusSettingsSaved=Settings saved
+RestplusSettingCronFrequency=Delivery cron frequency (minutes)
+RestplusSettingCronFrequencyHelp=Default 5. Leave empty to reset to the default
+RestplusSettingRetrySchedule=Retry backoff schedule (seconds, comma separated)
+RestplusSettingRetryScheduleHelp=Default 300,1800,7200,28800,86400. Delay before each retry attempt
+RestplusSettingTimeout=Attempt timeout (seconds)
+RestplusSettingTimeoutHelp=Default 10
+RestplusSettingIdempotencyTtl=Idempotency key TTL (seconds)
+RestplusSettingIdempotencyTtlHelp=Default 86400 (24h)
+RestplusSettingSignatureTolerance=Signature tolerance window (seconds)
+RestplusSettingSignatureToleranceHelp=Default 300. Receivers reject signed requests older than this window
+RestplusSettingRateLimit=Rate limit on write endpoints (requests per minute, per API key)
+RestplusSettingRateLimitHelp=Default 100. Applies to POST, PUT and DELETE only. Exceeded requests answer 429 with a Retry-After header
+RestplusErrorBadRetrySchedule=The retry schedule must be a comma separated list of positive seconds
+RestplusSendTestPing=Send test ping
+RestplusPingSent=Ping delivered successfully (HTTP %s)
+RestplusPingFailed=Ping delivery failed: %s
+RestplusPingTargetNotFound=Target not found
+RestplusPurgeCron=Restplus purge old data
