@@ -20,8 +20,8 @@
  * \ingroup dolibridge
  * \brief   Setup page for the Dolibridge module.
  *
- * Full admin UI (targets CRUD, delivery log, settings) lands in tickets #09 and #11.
- * This is a stub so the module's config page resolves without error.
+ * Entry point of the admin UI: links to the target management and the
+ * delivery log, plus module information.
  */
 
 declare(strict_types=1);
@@ -43,6 +43,7 @@ if (!$res) {
 
 require_once DOL_DOCUMENT_ROOT.'/core/lib/admin.lib.php';
 require_once DOL_DOCUMENT_ROOT.'/core/class/html.form.class.php';
+require_once __DIR__.'/../core/modules/modDolibridge.class.php';
 
 $langs->loadLangs(array("admin", "dolibridge@dolibridge"));
 
@@ -57,7 +58,7 @@ $action = GETPOST('action', 'aZ09');
  * Actions
  */
 
-// None yet — full CRUD lands in ticket #09.
+// None on this page. Target and delivery actions live on their own pages.
 
 /*
  * View
@@ -74,7 +75,29 @@ print load_fiche_titre($langs->trans($page_name), $linkback, 'title_setup');
 
 print '<span class="opacitymedium">'.$langs->trans("DolibridgeSetupDescription").'</span><br><br>';
 
-print '<div class="info">'.$langs->trans("DolibridgeSetupStub").'</div>';
+print '<table class="noborder centpercent">';
+print '<tr class="liste_titre"><td>'.$langs->trans('DolibridgeSetup').'</td><td>'.$langs->trans('Description').'</td></tr>';
+
+print '<tr class="oddeven">';
+print '<td><a href="targets.php">'.$langs->trans('DolibridgeTargets').'</a></td>';
+print '<td class="opacitymedium">'.$langs->trans('DolibridgeSetupTargetsLink').'</td>';
+print '</tr>'."\n";
+
+print '<tr class="oddeven">';
+print '<td><a href="deliveries.php">'.$langs->trans('DolibridgeDeliveries').'</a></td>';
+print '<td class="opacitymedium">'.$langs->trans('DolibridgeSetupDeliveriesLink').'</td>';
+print '</tr>'."\n";
+
+print '</table>';
+
+// Version is read from the descriptor so the page never drifts from the code.
+$module = new modDolibridge($db);
+print '<br>';
+print '<table class="noborder centpercent">';
+print '<tr class="liste_titre"><td colspan="2">'.$langs->trans('ModuleDolibridgeName').'</td></tr>';
+print '<tr class="oddeven"><td>'.$langs->trans('DolibridgeModuleVersion').'</td><td>'.dol_escape_htmltag($module->getVersion()).'</td></tr>';
+print '<tr class="oddeven"><td>'.$langs->trans('Description').'</td><td class="opacitymedium">'.dol_escape_htmltag($module->getDescLong()).'</td></tr>';
+print '</table>';
 
 llxFooter();
 $db->close();

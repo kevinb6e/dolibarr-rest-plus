@@ -1,0 +1,178 @@
+<?php
+/* Copyright (C) 2026		Kevin Bataille		<kevin.bataille@cyanet.fr>
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program. If not, see <https://www.gnu.org/licenses/>.
+ */
+
+declare(strict_types=1);
+
+use PHPUnit\Framework\TestCase;
+
+// Required directly instead of through bootstrap.php so this suite stays
+// independent of bootstrap changes made by concurrent tickets.
+require_once __DIR__.'/../../class/webhookenqueue.class.php';
+require_once __DIR__.'/../../class/targetadmin.class.php';
+
+/**
+ * Unit tests for the pure helpers of DolibridgeTargetAdmin.
+ *
+ * No database. No Dolibarr. The database methods of the helper are exercised
+ * only through the admin pages on a real install.
+ */
+final class TargetAdminTest extends TestCase
+{
+	private DolibridgeTargetAdmin $admin;
+
+	protected function setUp(): void
+	{
+		$this->admin = new DolibridgeTargetAdmin(null);
+	}
+
+	public function testGenerateSecretReturns64HexChars(): void
+	{
+		$secret = $this->admin->generateSecret();
+
+		// 32 random bytes as hex. Receivers use this value as the HMAC key.
+		$this->assertSame(64, strlen($secret));
+		$this->assertMatchesRegularExpression('/^[0-9a-f]{64}$/', $secret);
+	}
+
+	public function testGenerateSecretProducesUniqueValues(): void
+	{
+		$this->assertNotSame($this->admin->generateSecret(), $this->admin->generateSecret());
+	}
+
+	public function testMaskSecretKeepsOnlyEndsVisible(): void
+	{
+		$secret = 'abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789';
+
+		$masked = $this->admin->maskSecret($secret);
+
+		// A list view must never expose a full secret, but ends help identify the key.
+		$this->assertSame('abcd'.str_repeat('*', 56).'6789', $masked);
+		$this->assertStringNotContainsString($secret, $masked);
+	}
+
+	public function testMaskSecretMasksShortSecretsEntirely(): void
+	{
+		// A short secret has no safe visible part, so nothing leaks.
+		$this->assertSame('****', $this->admin->maskSecret('abcd'));
+		$this->assertSame('', $this->admin->maskSecret(''));
+	}
+
+	public function testIsValidTargetUrlAcceptsHttpAndHttps(): void
+	{
+		$this->assertTrue($this->admin->isValidTargetUrl('https://example.com/webhook'));
+		$this->assertTrue($this->admin->isValidTargetUrl('http://example.com:8080/hook?x=1'));
+		$this->assertTrue($this->admin->isValidTargetUrl('https://sub.example.co.uk/path'));
+	}
+
+	public function testIsValidTargetUrlRejectsNonHttpSchemesAndMalformedUrls(): void
+	{
+		// Target URLs feed getURLContent, so only http(s) is reachable. Anything
+		// else would either fail at delivery time or widen the SSRF surface.
+		$this->assertFalse($this->admin->isValidTargetUrl('ftp://example.com/hook'));
+		$this->assertFalse($this->admin->isValidTargetUrl('file:///etc/passwd'));
+		$this->assertFalse($this->admin->isValidTargetUrl('javascript:alert(1)'));
+		$this->assertFalse($this->admin->isValidTargetUrl('example.com/hook'));
+		$this->assertFalse($this->admin->isValidTargetUrl('https://'));
+		$this->assertFalse($this->admin->isValidTargetUrl(''));
+	}
+
+	public function testValidateLabelAcceptsNonEmptyShortLabels(): void
+	{
+		$this->assertNull($this->admin->validateLabel('Production receiver'));
+		$this->assertNull($this->admin->validateLabel(str_repeat('a', 255)));
+	}
+
+	public function testValidateLabelRejectsEmptyAndTooLongLabels(): void
+	{
+		// The column is VARCHAR(255) NOT NULL. A silent truncation would corrupt data.
+		$this->assertSame('ErrorFieldRequired', $this->admin->validateLabel(''));
+		$this->assertSame('ErrorFieldRequired', $this->admin->validateLabel('   '));
+		$this->assertSame('ErrorLabelTooLong', $this->admin->validateLabel(str_repeat('a', 256)));
+	}
+
+	public function testEventTypesListsTheSeventeenSubscribableTypes(): void
+	{
+		$types = $this->admin->eventTypes();
+
+		$this->assertCount(17, $types);
+		$this->assertContains('invoice.created', $types);
+		$this->assertContains('contact.status-changed', $types);
+		// ping is a manual test button, not a subscribable trigger-derived type.
+		$this->assertNotContains('ping', $types);
+		$this->assertSame($types, array_unique($types));
+	}
+
+	public function testEventTypesGroupedByResourceCoversAllTypesOnce(): void
+	{
+		$groups = $this->admin->eventTypesGroupedByResource();
+
+		$this->assertSame(['invoice', 'thirdparty', 'contact'], array_keys($groups));
+		$this->assertCount(8, $groups['invoice']);
+		$this->assertCount(5, $groups['thirdparty']);
+		$this->assertCount(4, $groups['contact']);
+
+		$flat = array_merge(...array_values($groups));
+		sort($flat);
+		$expected = $this->admin->eventTypes();
+		sort($expected);
+		$this->assertSame($expected, $flat);
+	}
+
+	public function testFilterValidEventTypesKeepsOnlyKnownTypes(): void
+	{
+		// Posted checkboxes are client input. Unknown values must never reach the table.
+		$filtered = $this->admin->filterValidEventTypes([
+			'invoice.created',
+			'bogus.event',
+			'invoice.created',
+			'ping',
+			'contact.deleted',
+		]);
+
+		$this->assertSame(['invoice.created', 'contact.deleted'], $filtered);
+	}
+
+	public function testFilterValidEventTypesAcceptsEmptyInput(): void
+	{
+		$this->assertSame([], $this->admin->filterValidEventTypes([]));
+	}
+
+	public function testIsReplayableStatusAcceptsFailedOnly(): void
+	{
+		// Replaying a sent delivery would duplicate a succeeded webhook.
+		$this->assertTrue($this->admin->isReplayableStatus('failed'));
+		$this->assertFalse($this->admin->isReplayableStatus('pending'));
+		$this->assertFalse($this->admin->isReplayableStatus('sent'));
+		$this->assertFalse($this->admin->isReplayableStatus(''));
+	}
+
+	public function testSanitizeStatusFilterRejectsUnknownValues(): void
+	{
+		$this->assertSame('failed', $this->admin->sanitizeStatusFilter('failed'));
+		$this->assertSame('pending', $this->admin->sanitizeStatusFilter('pending'));
+		$this->assertSame('sent', $this->admin->sanitizeStatusFilter('sent'));
+		$this->assertNull($this->admin->sanitizeStatusFilter('bogus'));
+		$this->assertNull($this->admin->sanitizeStatusFilter(''));
+	}
+
+	public function testSanitizeEventTypeFilterRejectsUnknownValues(): void
+	{
+		$this->assertSame('invoice.created', $this->admin->sanitizeEventTypeFilter('invoice.created'));
+		$this->assertNull($this->admin->sanitizeEventTypeFilter('bogus'));
+		$this->assertNull($this->admin->sanitizeEventTypeFilter(''));
+	}
+}
