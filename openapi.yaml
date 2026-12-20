@@ -4307,6 +4307,72 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+    post:
+      summary: 'Create a manual journal entry (balanced piece)'
+      description: 'Atomic balanced piece in one transaction. Amounts are integer minor units; the piece must balance (total debit = total credit) and each line is one-sided. doc_date must fall on an open fiscal period, accounts and journal must be active in the entity. Fires the core BOOKKEEPING_CREATE trigger per line. External users are refused.'
+      operationId: c07d48cebacf7ec0485526d86964d7dc
+      parameters:
+        -
+          name: Idempotency-Key
+          in: header
+          description: 'Makes the create safe to retry. Same key + same payload replays the stored response, same key + different payload answers 422, concurrent same key answers 409.'
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/JournalEntryInput'
+      responses:
+        '201':
+          description: 'Created piece with its serialized lines'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JournalEntryPiece'
+        '400':
+          description: 'Validation failed, unbalanced piece, closed or missing fiscal period, unknown account or journal, reused piece_num'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: 'Authentication required'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: 'Rights missing or external user'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: 'Idempotency key already being processed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: 'Idempotency key reused with a different payload'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: 'Creation failed (rolled back)'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: 'Database error'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   '/restplus/v1/accounting/journal-entries/{id}':
     get:
       summary: 'Get one accounting journal entry'
@@ -5472,7 +5538,7 @@ components:
             $ref: '#/components/schemas/ProposalLine'
       type: object
     Payment:
-      description: 'Serialized payment. Money fields are integer minor units.'
+      description: 'Serialized payment. Money fields are integer minor units, except multicurrency_amount which is a major-unit decimal string (ADR 0012).'
       properties:
         id:
           type: integer
@@ -5485,8 +5551,8 @@ components:
           description: 'Minor units'
           type: integer
         multicurrency_amount:
-          description: 'Minor units (2 decimals; precision loss for >2 decimal currencies, see issue #43)'
-          type: integer
+          description: 'Major-unit decimal string with up to 8 fractional digits (column double(24,8), keeps KWD/CLF/BTC precision). BREAKING in 2.0.0: was integer minor units, see CHANGELOG and ADR 0012'
+          type: string
         num_payment:
           type: string
         type_code:
@@ -5879,6 +5945,84 @@ components:
           format: date-time
         import_key:
           type: string
+      type: object
+    JournalEntryLineInput:
+      description: 'One line of a manual journal entry. Amounts are integer minor units; exactly one of debit or credit must be non-zero.'
+      required:
+        - account_number
+      properties:
+        account_number:
+          description: 'Must exist in the chart of accounts, active, same entity'
+          type: string
+        label:
+          type: string
+        debit:
+          description: 'Minor units, non-negative'
+          type: integer
+        credit:
+          description: 'Minor units, non-negative'
+          type: integer
+        subledger_account:
+          type: string
+        subledger_label:
+          type: string
+      type: object
+    JournalEntryInput:
+      description: 'Manual journal entry (piece) creation. The piece must balance: total debit = total credit, in minor units. doc_date must fall on an open fiscal period (core rule).'
+      required:
+        - doc_date
+        - doc_ref
+        - code_journal
+        - lines
+      properties:
+        doc_date:
+          description: 'Epoch, Y-m-d H:i:s or ISO 8601; the calendar day written wins'
+          type: string
+        doc_ref:
+          description: 'Piece reference, required like the core UI Piece field, 300 chars max'
+          type: string
+        doc_type:
+          description: 'Defaults to manual'
+          type: string
+        code_journal:
+          description: 'Must be an active journal of the entity'
+          type: string
+        journal_label:
+          description: 'Defaults to the journal label'
+          type: string
+        piece_num:
+          description: 'Defaults to MAX(piece_num)+1 of the entity; refused when already used'
+          type: integer
+        ref:
+          description: '30 chars max, defaults to the piece number as a string'
+          type: string
+        lines:
+          type: array
+          items:
+            $ref: '#/components/schemas/JournalEntryLineInput'
+      type: object
+    JournalEntryPiece:
+      description: 'Created manual journal entry piece: header plus the serialized lines.'
+      properties:
+        piece_num:
+          type: integer
+        ref:
+          type: string
+        doc_date:
+          type: string
+          format: date
+        doc_ref:
+          type: string
+        doc_type:
+          type: string
+        code_journal:
+          type: string
+        journal_label:
+          type: string
+        lines:
+          type: array
+          items:
+            $ref: '#/components/schemas/JournalEntry'
       type: object
     AccountingAccount:
       description: 'Serialized chart of accounts row. Dates are ISO 8601 UTC.'

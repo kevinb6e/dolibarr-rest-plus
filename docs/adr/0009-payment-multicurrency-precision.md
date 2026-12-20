@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted (deferred)
+Superseded by ADR 0012 (breaking change approved and shipped in 2.0.0)
 
 ## Context
 

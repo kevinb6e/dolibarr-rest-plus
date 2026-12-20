@@ -487,6 +487,28 @@ final class SerializerTest extends TestCase
 		$this->assertArrayNotHasKey('note_private', $out);
 	}
 
+	public function testPaymentMulticurrencyAmountIsADecimalString(): void
+	{
+		// Breaking change shipped in 2.0.0 (ADR 0012): the double(24,8) column
+		// keeps its precision as a major-unit decimal string instead of being
+		// rounded to 2-decimal integer minor units.
+		$payment = $this->mock(['id' => 5, 'amount' => 400, 'multicurrency_amount' => 12.345678]);
+
+		$out = $this->serializer->serializePayment($payment);
+
+		$this->assertSame(40000, $out['amount']);
+		$this->assertSame('12.345678', $out['multicurrency_amount']);
+	}
+
+	public function testPaymentMulticurrencyAmountNullStaysNull(): void
+	{
+		$payment = $this->mock(['id' => 5, 'amount' => 400, 'multicurrency_amount' => null]);
+
+		$out = $this->serializer->serializePayment($payment);
+
+		$this->assertNull($out['multicurrency_amount']);
+	}
+
 	public function testInvoiceEmbedsPaymentsWhenSet(): void
 	{
 		$invoice = $this->mock(['id' => 1, 'ref' => 'FA1', 'total_ttc' => 1000]);

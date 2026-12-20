@@ -461,12 +461,12 @@ require_once __DIR__.'/accounting.class.php';
  * )
  * @OA\Schema(
  *     schema="Payment",
- *     description="Serialized payment. Money fields are integer minor units.",
+ *     description="Serialized payment. Money fields are integer minor units, except multicurrency_amount which is a major-unit decimal string (ADR 0012).",
  *     @OA\Property(property="id", type="integer"),
  *     @OA\Property(property="ref", type="string"),
  *     @OA\Property(property="datepaye", type="string", format="date-time"),
  *     @OA\Property(property="amount", type="integer", description="Minor units"),
- *     @OA\Property(property="multicurrency_amount", type="integer", description="Minor units (2 decimals; precision loss for >2 decimal currencies, see issue #43)"),
+ *     @OA\Property(property="multicurrency_amount", type="string", description="Major-unit decimal string with up to 8 fractional digits (column double(24,8), keeps KWD/CLF/BTC precision). BREAKING in 2.0.0: was integer minor units, see CHANGELOG and ADR 0012"),
  *     @OA\Property(property="num_payment", type="string"),
  *     @OA\Property(property="type_code", type="string"),
  *     @OA\Property(property="invoice", ref="#/components/schemas/Invoice"),
@@ -667,6 +667,42 @@ require_once __DIR__.'/accounting.class.php';
  *     @OA\Property(property="import_key", type="string")
  * )
  * @OA\Schema(
+ *     schema="JournalEntryLineInput",
+ *     description="One line of a manual journal entry. Amounts are integer minor units; exactly one of debit or credit must be non-zero.",
+ *     required={"account_number"},
+ *     @OA\Property(property="account_number", type="string", description="Must exist in the chart of accounts, active, same entity"),
+ *     @OA\Property(property="label", type="string"),
+ *     @OA\Property(property="debit", type="integer", description="Minor units, non-negative"),
+ *     @OA\Property(property="credit", type="integer", description="Minor units, non-negative"),
+ *     @OA\Property(property="subledger_account", type="string"),
+ *     @OA\Property(property="subledger_label", type="string")
+ * )
+ * @OA\Schema(
+ *     schema="JournalEntryInput",
+ *     description="Manual journal entry (piece) creation. The piece must balance: total debit = total credit, in minor units. doc_date must fall on an open fiscal period (core rule).",
+ *     required={"doc_date","doc_ref","code_journal","lines"},
+ *     @OA\Property(property="doc_date", type="string", description="Epoch, Y-m-d H:i:s or ISO 8601; the calendar day written wins"),
+ *     @OA\Property(property="doc_ref", type="string", description="Piece reference, required like the core UI Piece field, 300 chars max"),
+ *     @OA\Property(property="doc_type", type="string", description="Defaults to manual"),
+ *     @OA\Property(property="code_journal", type="string", description="Must be an active journal of the entity"),
+ *     @OA\Property(property="journal_label", type="string", description="Defaults to the journal label"),
+ *     @OA\Property(property="piece_num", type="integer", description="Defaults to MAX(piece_num)+1 of the entity; refused when already used"),
+ *     @OA\Property(property="ref", type="string", description="30 chars max, defaults to the piece number as a string"),
+ *     @OA\Property(property="lines", type="array", @OA\Items(ref="#/components/schemas/JournalEntryLineInput"))
+ * )
+ * @OA\Schema(
+ *     schema="JournalEntryPiece",
+ *     description="Created manual journal entry piece: header plus the serialized lines.",
+ *     @OA\Property(property="piece_num", type="integer"),
+ *     @OA\Property(property="ref", type="string"),
+ *     @OA\Property(property="doc_date", type="string", format="date"),
+ *     @OA\Property(property="doc_ref", type="string"),
+ *     @OA\Property(property="doc_type", type="string"),
+ *     @OA\Property(property="code_journal", type="string"),
+ *     @OA\Property(property="journal_label", type="string"),
+ *     @OA\Property(property="lines", type="array", @OA\Items(ref="#/components/schemas/JournalEntry"))
+ * )
+ * @OA\Schema(
  *     schema="AccountingAccount",
  *     description="Serialized chart of accounts row. Dates are ISO 8601 UTC.",
  *     @OA\Property(property="id", type="integer"),
@@ -845,6 +881,9 @@ class Restplus extends DolibarrApi
 		'debit' => 't.debit',
 		'credit' => 't.credit',
 	];
+
+	/** @var string Route identifier scoping idempotency keys for journal entry creation */
+	private const IDEMPOTENCY_ENDPOINT_JOURNAL_ENTRY = 'v1/accounting/journal-entries';
 
 	/** @var array<string,string> Chart of accounts sort whitelist */
 	private const ACCOUNTING_ACCOUNT_SORTFIELDS = [
@@ -8173,6 +8212,93 @@ class Restplus extends DolibarrApi
 		$this->requireAccountingReadRight();
 		$accounting = new RestplusAccounting($this->db);
 		return $this->serializer->serializeJournalEntry($accounting->fetchJournalEntry((int) $id, (int) $conf->entity));
+	}
+
+	/**
+	 * Create a manual journal entry (balanced piece) in one call.
+	 *
+	 * The whole piece commits in one transaction: a failure on any line
+	 * rolls every line back, so the API can never leave an unbalanced
+	 * journal behind. The pure invariants (balanced piece, one-sided
+	 * lines) are checked before the transaction opens; the database-backed
+	 * rules (open fiscal period, known active accounts and journal, fresh
+	 * piece number) mirror the core bookkeeping card. The core
+	 * BOOKKEEPING_CREATE trigger fires per line, so other modules react
+	 * like on a UI-created entry. Honors the Idempotency-Key header like
+	 * the other write endpoints. External users are refused.
+	 *
+	 * @param array $request_data Piece header plus a lines array, amounts in integer minor units
+	 * @return array<string,mixed> Created piece: header plus the serialized lines
+	 *
+	 * @url POST v1/accounting/journal-entries
+	 * @status 201
+	 *
+	 * @throws RestException 400 Validation failed, unbalanced piece, closed or missing fiscal period, unknown account or journal, reused piece_num
+	 * @throws RestException 401 Authentication required
+	 * @throws RestException 403 Rights missing or external user
+	 * @throws RestException 409 Idempotency key already being processed
+	 * @throws RestException 422 Idempotency key reused with a different payload
+	 * @throws RestException 500 Creation failed (rolled back)
+	 * @throws RestException 503 Database error
+	 *
+	 * @OA\Post(
+	 *     path="/restplus/v1/accounting/journal-entries",
+	 *     summary="Create a manual journal entry (balanced piece)",
+	 *     description="Atomic balanced piece in one transaction. Amounts are integer minor units; the piece must balance (total debit = total credit) and each line is one-sided. doc_date must fall on an open fiscal period, accounts and journal must be active in the entity. Fires the core BOOKKEEPING_CREATE trigger per line. External users are refused.",
+	 *     @OA\Parameter(name="Idempotency-Key", in="header", description="Makes the create safe to retry. Same key + same payload replays the stored response, same key + different payload answers 422, concurrent same key answers 409.", @OA\Schema(type="string")),
+	 *     @OA\RequestBody(required=true, @OA\JsonContent(ref="#/components/schemas/JournalEntryInput")),
+	 *     @OA\Response(response=201, description="Created piece with its serialized lines", @OA\JsonContent(ref="#/components/schemas/JournalEntryPiece")),
+	 *     @OA\Response(response=400, description="Validation failed, unbalanced piece, closed or missing fiscal period, unknown account or journal, reused piece_num", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=401, description="Authentication required", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=403, description="Rights missing or external user", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=409, description="Idempotency key already being processed", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=422, description="Idempotency key reused with a different payload", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=500, description="Creation failed (rolled back)", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=503, description="Database error", @OA\JsonContent(ref="#/components/schemas/Error"))
+	 * )
+	 */
+	public function postAccountingJournalEntry($request_data = null)
+	{
+		$this->checkRateLimit();
+		RestplusAccounting::requireWriteRight(DolibarrApiAccess::$user);
+
+		$data = is_array($request_data) ? $request_data : array();
+
+		return $this->idempotentPost(self::IDEMPOTENCY_ENDPOINT_JOURNAL_ENTRY, $data, function () use ($data) {
+			return $this->createJournalEntryPiece($data);
+		}, 201);
+	}
+
+	/**
+	 * Validate and persist the piece behind postAccountingJournalEntry.
+	 *
+	 * @param array<string,mixed> $data Boundary payload, already checked as an array
+	 * @return array<string,mixed> Created piece with serialized lines
+	 * @throws RestException When validation or creation fails
+	 */
+	private function createJournalEntryPiece(array $data): array
+	{
+		global $conf;
+
+		$payload = RestplusJournalEntry::parse($data);
+		$accounting = new RestplusAccounting($this->db);
+		$result = $accounting->createJournalEntry(
+			$payload,
+			(int) $conf->entity,
+			DolibarrApiAccess::$user,
+			getDolGlobalString('ACCOUNTANCY_FISCAL_PERIOD_MODE')
+		);
+
+		return array(
+			'piece_num' => $result['piece_num'],
+			'ref' => $result['ref'],
+			'doc_date' => $payload['doc_date'],
+			'doc_ref' => $payload['doc_ref'],
+			'doc_type' => $payload['doc_type'],
+			'code_journal' => $payload['code_journal'],
+			'journal_label' => $result['journal_label'],
+			'lines' => $this->serializer->serializeJournalEntryList($result['rows']),
+		);
 	}
 
 	/**

@@ -342,7 +342,10 @@ class RestplusSerializer
 		'date' => 'date',
 		'datepaye' => 'date',
 		'amount' => 'money',
-		'multicurrency_amount' => 'money',
+		// double(24,8) column: a decimal string keeps the stored precision
+		// (KWD 3, CLF 4, BTC 8 minor digits). Breaking change from integer
+		// minor units, shipped in 2.0.0 — see ADR 0012 and the CHANGELOG.
+		'multicurrency_amount' => 'decimal',
 		'num_payment' => 'string',
 		'statut' => 'int',
 		'status' => 'int',

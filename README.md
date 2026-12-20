@@ -103,12 +103,12 @@ and the admin setup page). The page serves Swagger UI with the spec URL rewritte
 to the current Dolibarr instance, and prompts for your `DOLAPIKEY` to enable
 "Try it out" directly from the browser.
 
-**Resources:** invoices (with actions) · credit-notes (with actions) · proposals · payments · products · thirdparties (with stats, search filters) · expenses (employee reports, with receipts) · business-expenses (simple tracking, with receipts) · tax-rates · recurring-invoices · orders · accounting (read-only journal entries, chart of accounts, balances, trial balance) · documents (download and build)
+**Resources:** invoices (with actions) · credit-notes (with actions) · proposals · payments · products · thirdparties (with stats, search filters) · expenses (employee reports, with receipts) · business-expenses (simple tracking, with receipts) · tax-rates · recurring-invoices · orders · accounting (journal entries read + balanced manual piece creation, chart of accounts, balances, trial balance) · documents (download and build)
 
 **Conventions shared by all endpoints:**
 
-- **Auth:** `DOLAPIKEY` header. Core rights reused (`facture->creer`, `societe->lire`, ...). Module-owned business expenses use `restplus` rights (`read`, `create`, `update`, `delete`). Accounting read endpoints require `accounting->mouvements->lire` and refuse external portal users (`socid > 0`).
-- **Money:** integer minor units (cents). Send `1999` for 19.99.
+- **Auth:** `DOLAPIKEY` header. Core rights reused (`facture->creer`, `societe->lire`, ...). Module-owned business expenses use `restplus` rights (`read`, `create`, `update`, `delete`). Accounting read endpoints require `accounting->mouvements->lire`, the journal entry write endpoint requires `accounting->mouvements->creer`, and both refuse external portal users (`socid > 0`).
+- **Money:** integer minor units (cents). Send `1999` for 19.99. Exception since 2.0.0 (BREAKING, ADR 0012): payment `multicurrency_amount` is a major-unit **decimal string** with up to 8 fractional digits, keeping the `double(24,8)` column precision (KWD, CLF, BTC); it was integer minor units before.
 - **Dates:** ISO 8601 UTC for datetimes, `Y-m-d` for pure DATE columns. Input accepts epoch, `Y-m-d H:i:s`, or ISO 8601; day-granularity filters keep the calendar day written in the input offset.
 - **Errors:** core `RestException` format via Restler.
 - **Lists:** `{data: [...], meta: {paging: {firstUrl, nextUrl, ...}}}` with absolute nav URLs.
@@ -141,7 +141,23 @@ curl -X POST https://example.com/api/index.php/restplus/v1/credit-notes \
 # Generate a PDF on demand and stream it (write right required, like core builddoc)
 curl -o invoice.pdf -X POST "https://example.com/api/index.php/restplus/v1/documents/build?modulepart=facture&original_file=FA2412-0001/FA2412-0001.pdf" \
   -H "DOLAPIKEY: mykey"
+
+# Create a balanced manual journal entry (piece) in one atomic call.
+# Amounts are integer minor units; the piece must balance and each line is
+# one-sided. doc_date must fall on an open fiscal period, accounts and
+# journal must be active in the entity (core rules, ADR 0013).
+curl -X POST https://example.com/api/index.php/restplus/v1/accounting/journal-entries \
+  -H "DOLAPIKEY: mykey" -H "Content-Type: application/json" \
+  -H "Idempotency-Key: od-2026-0001" \
+  -d '{"doc_date": "2026-12-20", "doc_ref": "OD-2026-0001", "code_journal": "OD",
+       "lines": [
+         {"account_number": "411000", "label": "Client X", "debit": 120000},
+         {"account_number": "707000", "label": "Sale", "credit": 100000},
+         {"account_number": "445710", "label": "VAT", "credit": 20000}
+       ]}'
 ```
+
+**Accounting writes:** `POST /accounting/journal-entries` creates a whole balanced piece in **one transaction** — any line failure rolls every line back, so the API can never leave an unbalanced journal behind (the core UI commits line by line). Invariants mirror the core bookkeeping card: balanced piece (total debit = total credit), one-sided lines, accounts and journal active in the entity, `doc_date` on an open fiscal period (`ACCOUNTANCY_FISCAL_PERIOD_MODE` honored, ADR 0013). The core `BOOKKEEPING_CREATE` trigger fires per line. `piece_num` defaults to `MAX+1` and is refused when already used; `ref` defaults to the piece number. Update and delete of journal entries are intentionally not exposed.
 
 **Documents:** `POST /documents/build` generates the document when absent (or when `regenerate=1` is passed) and streams the raw bytes, so the generate-then-download chain lives under the restplus root. Generation requires the **write** right on the module, mirroring the core `builddoc` endpoint; `GET /documents/download` requires the read right only (ADR 0011). Generation goes through the core business objects, never the core API class. The `object_id` input variant derives the document path from the object ref and covers the moduleparts whose documents live in the ref-named directory (invoices, orders, proposals, contracts, shipments, expense reports, interventions); for the other moduleparts pass `original_file`. Supported moduleparts: `facture`, `supplier_invoice`, `order`, `proposal`, `contract`, `shipment`, `expensereport`, `intervention` and their core aliases.
 
@@ -242,7 +258,7 @@ Zero-match **list** → 200 `[]`. Zero-match **single read** → 404.
 - [`openapi.yaml`](openapi.yaml) / [`openapi.json`](openapi.json) — OpenAPI 3.1 spec
 - [`AGENTS.md`](AGENTS.md) — development conventions (ponytail + caveman principles)
 - [`docs/SPEC.md`](docs/SPEC.md) — approved specification
-- [`docs/adr/`](docs/adr/) — architecture decision records (11)
+- [`docs/adr/`](docs/adr/) — architecture decision records (13)
 - [`docs/upstream-issues.md`](docs/upstream-issues.md) — upstream Dolibarr issues filed
 - [`CHANGELOG.md`](CHANGELOG.md) — release notes
 - [`CONTRIBUTING.md`](CONTRIBUTING.md) — how to contribute

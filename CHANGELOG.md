@@ -7,6 +7,9 @@ TAG: `NEW`, `FIX`, `CHANGE`, `PERF`, `SEC`, `DEPRECATE`, `REMOVE`.
 
 ## Unreleased
 
+- [NEW] API: POST /accounting/journal-entries creates a balanced manual piece (journal entry) in one transaction — any line failure rolls the whole piece back, where the core UI commits line by line. Invariants mirror the core bookkeeping card: balanced piece, one-sided lines, active accounts and journal in the entity, doc_date on an open fiscal period (ACCOUNTANCY_FISCAL_PERIOD_MODE honored), fresh piece_num (reused numbers refused); the core BOOKKEEPING_CREATE trigger fires per line; accounting->mouvements->creer required, external users refused; Idempotency-Key and rate limiting included (ADR 0013). #37
+- [CHANGE] API: **BREAKING** — payment `multicurrency_amount` is now a major-unit decimal string with up to 8 fractional digits instead of integer minor units, keeping the `double(24,8)` column precision (KWD 3, CLF 4, BTC 8 minor digits). Consumers parsing payments must switch from integer minor units to parsing the decimal string (major units); null stays null. Ships in 2.0.0, migration path in ADR 0012. #43
+
 - [NEW] API: thirdparty list filters ref_ext, email and vat (exact after trim, AND-combined with status; email case-insensitive on the default MySQL collations, case-sensitive on PostgreSQL). #39
 - [NEW] API: dedicated credit notes endpoints (create with nested lines and validated source invoice, list, read, validate, delete draft). External users refused; POST /invoices rejects type=2 and fk_facture_source; invoice single-read gains include=creditnotes. #40
 - [NEW] Webhooks: creditnote.* event types (9), derived from the BILL_* triggers by relabeling type=2 invoices, so credit note writes never publish mislabeled invoice.* events. #40
@@ -15,7 +18,7 @@ TAG: `NEW`, `FIX`, `CHANGE`, `PERF`, `SEC`, `DEPRECATE`, `REMOVE`.
 - [SEC] API: credit note creation validates fk_facture_source (existence, same entity, same thirdparty, not a credit note, caller access); core inserts the reference raw and consumes deposit credits at validation with no entity filter. #40
 - [FIX] API: restore the OpenAPI documentation of GET /invoices, POST /invoices and GET /thirdparties/{id} that the #39-#42 draft had rewritten (pinned by OpenApiSpecTest). #39 #40 #42
 - [FIX] API: invoice payments embed no longer leaks the SQL error in the 503 message; the payments embed block exists only in the invoice serializer. #42
-- [CHANGE] Payment multicurrency_amount remains integer minor units (2 decimals); precision loss for >2 decimal currencies tracked in #43, migration deferred. #43
+- [CHANGE] API: **BREAKING** — payment `multicurrency_amount` is now a major-unit decimal string with up to 8 fractional digits instead of integer minor units, keeping the `double(24,8)` column precision (KWD 3, CLF 4, BTC 8 minor digits). Consumers parsing payments must switch from integer minor units to parsing the decimal string (major units); null stays null. Ships in 2.0.0, migration path in ADR 0012. #43
 
 - [REMOVE] SQL: drop `sql/dolibarr_allversions.sql`, the duplicated schema mirror. The per-table `llx_*.sql` + `.key.sql` files are the single source of truth (loaded at activation); core `upgrade.php` re-ran the mirror's non-idempotent CREATE TABLEs once per core migration file, and `SchemaSqlTest` drift checks enforced keeping two copies aligned. Future schema changes on existing installs go through version-gated ALTERs in the descriptor `init()`.
 

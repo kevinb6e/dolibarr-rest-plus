@@ -71,7 +71,7 @@ class modRestplus extends DolibarrModules
 		$this->editor_url = 'https://github.com/kevinb6e/dolibarr-rest-plus';
 
 		// Possible values for version are: 'development', 'experimental', 'dolibarr', 'dolibarr_deprecated', 'experimental_deprecated' or a version string like 'x.y.z'
-		$this->version = '1.0.0';
+		$this->version = '2.0.0';
 
 		// Key used in llx_const table to save module status enabled/disabled
 		$this->const_name = 'MAIN_MODULE_'.dol_strtoupper($this->name);

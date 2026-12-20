@@ -72,4 +72,52 @@ final class AccountingAccessTest extends TestCase
 		RestplusAccounting::requireReadRight($this->user(0, true));
 		$this->assertTrue(true);
 	}
+
+	private function writeUser(int $socid, bool $allowed): object
+	{
+		return new class ($socid, $allowed) {
+			public int $socid;
+
+			private bool $allowed;
+
+			public function __construct(int $socid, bool $allowed)
+			{
+				$this->socid = $socid;
+				$this->allowed = $allowed;
+			}
+
+			public function hasRight(string $module, string $permission, string $subpermission = ''): bool
+			{
+				return $this->allowed && $module === 'accounting' && $permission === 'mouvements' && $subpermission === 'creer';
+			}
+		};
+	}
+
+	public function testWriteRefusesExternalUserEvenWithTheRight(): void
+	{
+		try {
+			RestplusAccounting::requireWriteRight($this->writeUser(42, true));
+			$this->fail('Expected 403 for external user');
+		} catch (RestException $e) {
+			$this->assertSame(403, $e->getCode());
+			$this->assertStringContainsString('External users', $e->getMessage());
+		}
+	}
+
+	public function testWriteRefusesInternalUserWithoutWriteRight(): void
+	{
+		try {
+			RestplusAccounting::requireWriteRight($this->writeUser(0, false));
+			$this->fail('Expected 403 without right');
+		} catch (RestException $e) {
+			$this->assertSame(403, $e->getCode());
+			$this->assertStringContainsString('write the accounting ledger', $e->getMessage());
+		}
+	}
+
+	public function testWriteAllowsInternalUserWithWriteRight(): void
+	{
+		RestplusAccounting::requireWriteRight($this->writeUser(0, true));
+		$this->assertTrue(true);
+	}
 }

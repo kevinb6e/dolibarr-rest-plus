@@ -21,6 +21,7 @@ use Luracast\Restler\RestException;
 
 require_once __DIR__.'/datenormalizer.class.php';
 require_once __DIR__.'/serializer.class.php';
+require_once __DIR__.'/journalentry.class.php';
 
 /**
  * Read-only queries over Dolibarr's accountancy tables.
@@ -40,13 +41,20 @@ class RestplusAccounting
 	protected $db;
 
 	/**
+	 * @var callable|null Optional trigger firer, signature fn(array $line, array $common, int $rowid, string $accountLabel, object $user): int
+	 */
+	protected $triggerFirer;
+
+	/**
 	 * Constructor.
 	 *
-	 * @param DoliDB|null $db Database handler
+	 * @param DoliDB|null   $db            Database handler
+	 * @param callable|null $triggerFirer Optional BOOKKEEPING_CREATE firer, injected by tests
 	 */
-	public function __construct($db = null)
+	public function __construct($db = null, ?callable $triggerFirer = null)
 	{
 		$this->db = $db;
+		$this->triggerFirer = $triggerFirer;
 	}
 
 	/**
@@ -87,6 +95,26 @@ class RestplusAccounting
 		}
 		if (!method_exists($user, 'hasRight') || !$user->hasRight('accounting', 'mouvements', 'lire')) {
 			throw new RestException(403, 'Permission to read the accounting ledger required');
+		}
+	}
+
+	/**
+	 * Enforce the rights required by the journal entry write endpoint.
+	 *
+	 * Same shape as the read guard, with the core write right the
+	 * bookkeeping card checks (accounting->mouvements->creer).
+	 *
+	 * @param object $user User with public socid and hasRight()
+	 * @return void
+	 * @throws RestException 403 When the caller cannot write the ledger
+	 */
+	public static function requireWriteRight(object $user): void
+	{
+		if ((int) ($user->socid ?? 0) > 0) {
+			throw new RestException(403, 'External users cannot write accounting data');
+		}
+		if (!method_exists($user, 'hasRight') || !$user->hasRight('accounting', 'mouvements', 'creer')) {
+			throw new RestException(403, 'Permission to write the accounting ledger required');
 		}
 	}
 
@@ -355,6 +383,365 @@ class RestplusAccounting
 				'balance' => $totalDebit - $totalCredit,
 			),
 		);
+	}
+
+	/**
+	 * Create a whole balanced manual piece in one transaction.
+	 *
+	 * The payload comes from RestplusJournalEntry::parse(), so the pure
+	 * invariants (balanced, one-sided lines) already hold. This method adds
+	 * the database-backed rules — fiscal period, known active accounts,
+	 * known active journal, fresh piece number — then inserts every line
+	 * mirroring the core BookKeeping::create() column list, fires the core
+	 * BOOKKEEPING_CREATE trigger per line, and commits once. Any failure
+	 * rolls the whole piece back: a half-written piece would unbalance the
+	 * journal, which is what the endpoint exists to prevent.
+	 *
+	 * @param array<string,mixed> $payload    Normalized payload from RestplusJournalEntry::parse()
+	 * @param int                 $entity     Current entity
+	 * @param object              $user       Session user (id used as author, passed to triggers)
+	 * @param string              $fiscalMode Value of ACCOUNTANCY_FISCAL_PERIOD_MODE
+	 * @return array{piece_num: int, ref: string, journal_label: string, rows: array<int,object>}
+	 * @throws RestException 400 On a closed/inactive period, unknown account or journal, reused piece_num
+	 * @throws RestException 500 On an insert or trigger failure (rolled back)
+	 */
+	public function createJournalEntry(array $payload, int $entity, object $user, string $fiscalMode): array
+	{
+		$periods = $this->fetchFiscalPeriods($entity);
+		RestplusJournalEntry::assertDateOnOpenPeriod($payload['doc_date'], $periods, $fiscalMode);
+
+		$accountNumbers = array_values(array_unique(array_column($payload['lines'], 'account_number')));
+		$labels = $this->fetchAccountLabels($accountNumbers, $entity);
+		$journal = $this->fetchActiveJournal($payload['code_journal'], $entity);
+
+		$pieceNum = $payload['piece_num'] ?? $this->nextPieceNum($entity);
+		if ($payload['piece_num'] !== null && $this->pieceNumExists($pieceNum, $entity)) {
+			// Appending to an existing piece would silently merge two
+			// pieces; refuse instead of corrupting the earlier one.
+			throw new RestException(400, 'piece_num '.$pieceNum.' already exists in this entity');
+		}
+		$ref = $payload['ref'] ?? (string) $pieceNum;
+		$journalLabel = $payload['journal_label'] ?? (string) $journal->label;
+
+		$common = array(
+			'doc_date' => $payload['doc_date'],
+			'doc_type' => $payload['doc_type'],
+			'doc_ref' => $payload['doc_ref'],
+			'code_journal' => $payload['code_journal'],
+			'journal_label' => $journalLabel,
+			'piece_num' => $pieceNum,
+			'ref' => $ref,
+			'entity' => $entity,
+			'fk_user_author' => (int) ($user->id ?? 0),
+		);
+
+		$this->db->begin();
+		$rowids = array();
+		foreach ($payload['lines'] as $line) {
+			$accountLabel = $labels[$line['account_number']];
+			$rowid = $this->insertJournalLine($line, $common, $accountLabel);
+			if ($rowid <= 0) {
+				$this->db->rollback();
+				throw new RestException(500, 'Journal entry creation failed: '.$this->db->lasterror());
+			}
+			$rowids[] = $rowid;
+			if ($this->fireBookkeepingCreateTrigger($line, $common, $rowid, $accountLabel, $user) < 0) {
+				$this->db->rollback();
+				throw new RestException(500, 'Journal entry creation failed: BOOKKEEPING_CREATE trigger rejected the line');
+			}
+		}
+		$this->db->commit();
+
+		return array(
+			'piece_num' => $pieceNum,
+			'ref' => $ref,
+			'journal_label' => $journalLabel,
+			'rows' => $this->fetchPieceRows($pieceNum, $entity, $payload['doc_ref']),
+		);
+	}
+
+	/**
+	 * Load the fiscal years of the entity as day-string periods.
+	 *
+	 * @param int $entity Current entity
+	 * @return array<int,array{date_start: string, date_end: string|null, statut: int}>
+	 * @throws RestException 503 Database error
+	 */
+	public function fetchFiscalPeriods(int $entity): array
+	{
+		$sql = 'SELECT date_start, date_end, statut FROM '.$this->db->prefix().'accounting_fiscalyear';
+		$sql .= ' WHERE entity = '.$entity;
+		$resql = $this->db->query($sql);
+		if (!$resql) {
+			throw new RestException(503, 'Error when retrieving fiscal periods: '.$this->db->lasterror());
+		}
+		$periods = array();
+		while ($obj = $this->db->fetch_object($resql)) {
+			$periods[] = array(
+				'date_start' => (string) $obj->date_start,
+				'date_end' => $obj->date_end === null ? null : (string) $obj->date_end,
+				'statut' => (int) $obj->statut,
+			);
+		}
+		$this->db->free($resql);
+		return $periods;
+	}
+
+	/**
+	 * Map account numbers to their chart label, refusing unknown or inactive accounts.
+	 *
+	 * @param array<int,string> $accountNumbers Account numbers to resolve
+	 * @param int               $entity         Current entity
+	 * @return array<string,string> Map of account number to label
+	 * @throws RestException 400 When an account is unknown or inactive
+	 * @throws RestException 503 Database error
+	 */
+	public function fetchAccountLabels(array $accountNumbers, int $entity): array
+	{
+		$escaped = array();
+		foreach ($accountNumbers as $number) {
+			$escaped[] = "'".$this->db->escape($number)."'";
+		}
+		$sql = 'SELECT account_number, label FROM '.$this->db->prefix().'accounting_account';
+		$sql .= ' WHERE entity = '.$entity.' AND active = 1';
+		$sql .= ' AND account_number IN ('.implode(',', $escaped).')';
+		$resql = $this->db->query($sql);
+		if (!$resql) {
+			throw new RestException(503, 'Error when retrieving accounting accounts: '.$this->db->lasterror());
+		}
+		$labels = array();
+		while ($obj = $this->db->fetch_object($resql)) {
+			$labels[(string) $obj->account_number] = (string) $obj->label;
+		}
+		$this->db->free($resql);
+
+		$missing = array_diff($accountNumbers, array_keys($labels));
+		if ($missing !== array()) {
+			throw new RestException(400, 'Unknown or inactive account_number(s): '.implode(', ', $missing));
+		}
+		return $labels;
+	}
+
+	/**
+	 * Fetch an active journal by code, refusing unknown or inactive codes.
+	 *
+	 * The core UI only offers active journals, so the API enforces the same.
+	 *
+	 * @param string $code   Journal code
+	 * @param int    $entity Current entity
+	 * @return object Row with code and label
+	 * @throws RestException 400 When the journal is unknown or inactive
+	 * @throws RestException 503 Database error
+	 */
+	public function fetchActiveJournal(string $code, int $entity): object
+	{
+		$sql = 'SELECT code, label FROM '.$this->db->prefix().'accounting_journal';
+		$sql .= " WHERE entity = ".$entity." AND active = 1 AND code = '".$this->db->escape($code)."'";
+		$resql = $this->db->query($sql);
+		if (!$resql) {
+			throw new RestException(503, 'Error when retrieving the accounting journal: '.$this->db->lasterror());
+		}
+		$obj = $this->db->fetch_object($resql);
+		$this->db->free($resql);
+		if (!$obj) {
+			throw new RestException(400, "Unknown or inactive journal code '".$code."'");
+		}
+		return $obj;
+	}
+
+	/**
+	 * Insert one journal line, mirroring the core BookKeeping::create() columns.
+	 *
+	 * Amounts leave the boundary as integer minor units and are stored as
+	 * major units like core stores them. doc_date_hour takes the core noon
+	 * convention when the source hour is unknown.
+	 *
+	 * @param array<string,mixed> $line         Normalized line (minor-unit amounts)
+	 * @param array<string,mixed> $common       Piece-level values (day, refs, journal, entity, author)
+	 * @param string              $accountLabel Chart label of the line account
+	 * @return int New rowid, -1 on failure
+	 */
+	private function insertJournalLine(array $line, array $common, string $accountLabel): int
+	{
+		$day = $common['doc_date'];
+		$debit = self::minorToMajorSql($line['debit']);
+		$credit = self::minorToMajorSql($line['credit']);
+		$sens = $line['debit'] > 0 ? 'D' : 'C';
+		$montant = $line['debit'] > 0 ? $debit : $credit;
+
+		$sql = 'INSERT INTO '.$this->db->prefix().'accounting_bookkeeping (';
+		$sql .= 'doc_date, doc_date_hour, date_lim_reglement, doc_type, doc_ref, fk_doc, fk_docdet,';
+		$sql .= ' thirdparty_code, subledger_account, subledger_label, numero_compte, label_compte,';
+		$sql .= ' label_operation, debit, credit, montant, sens, fk_user_author, date_creation,';
+		$sql .= ' code_journal, journal_label, piece_num, ref, entity';
+		$sql .= ') VALUES (';
+		$sql .= "'".$this->db->escape($day.' 00:00:00')."'";
+		$sql .= ", '".$this->db->escape($day.' 12:00:00')."'";
+		$sql .= ', NULL';
+		$sql .= ", '".$this->db->escape($common['doc_type'])."'";
+		$sql .= ", '".$this->db->escape($common['doc_ref'])."'";
+		$sql .= ', 0, 0';
+		$sql .= ', NULL';
+		$sql .= $line['subledger_account'] !== null ? ", '".$this->db->escape($line['subledger_account'])."'" : ', NULL';
+		$sql .= $line['subledger_label'] !== null ? ", '".$this->db->escape($line['subledger_label'])."'" : ', NULL';
+		$sql .= ", '".$this->db->escape($line['account_number'])."'";
+		$sql .= ", '".$this->db->escape($accountLabel)."'";
+		$sql .= ", '".$this->db->escape($line['label'])."'";
+		$sql .= ', '.$debit.', '.$credit.', '.$montant;
+		$sql .= ", '".$sens."'";
+		$sql .= ', '.((int) $common['fk_user_author']);
+		$sql .= ", '".$this->db->idate(dol_now())."'";
+		$sql .= ", '".$this->db->escape($common['code_journal'])."'";
+		$sql .= ", '".$this->db->escape($common['journal_label'])."'";
+		$sql .= ', '.((int) $common['piece_num']);
+		$sql .= ", '".$this->db->escape($common['ref'])."'";
+		$sql .= ', '.((int) $common['entity']);
+		$sql .= ')';
+
+		$resql = $this->db->query($sql);
+		if (!$resql) {
+			return -1;
+		}
+		return (int) $this->db->last_insert_id($this->db->prefix().'accounting_bookkeeping');
+	}
+
+	/**
+	 * Fire the core BOOKKEEPING_CREATE trigger for one inserted line.
+	 *
+	 * Other modules react to ledger writes through this trigger, so an
+	 * API-created line must fire it exactly like a UI-created one. The
+	 * firer is injectable so the unit suite can script it.
+	 *
+	 * @param array<string,mixed> $line         Normalized line (minor-unit amounts)
+	 * @param array<string,mixed> $common       Piece-level values
+	 * @param int                 $rowid        Inserted rowid
+	 * @param string              $accountLabel Chart label of the line account
+	 * @param object              $user         Session user
+	 * @return int Trigger result, < 0 on failure
+	 */
+	private function fireBookkeepingCreateTrigger(array $line, array $common, int $rowid, string $accountLabel, object $user): int
+	{
+		if ($this->triggerFirer !== null) {
+			return (int) call_user_func($this->triggerFirer, $line, $common, $rowid, $accountLabel, $user);
+		}
+
+		require_once DOL_DOCUMENT_ROOT.'/accountancy/class/bookkeeping.class.php';
+		$bookkeeping = new BookKeeping($this->db);
+		$bookkeeping->id = $rowid;
+		$bookkeeping->entity = (int) $common['entity'];
+		$bookkeeping->doc_date = strtotime($common['doc_date'].' 00:00:00');
+		$bookkeeping->doc_date_hour = strtotime($common['doc_date'].' 12:00:00');
+		$bookkeeping->doc_type = $common['doc_type'];
+		$bookkeeping->doc_ref = $common['doc_ref'];
+		$bookkeeping->fk_doc = 0;
+		$bookkeeping->fk_docdet = 0;
+		$bookkeeping->subledger_account = $line['subledger_account'];
+		$bookkeeping->subledger_label = $line['subledger_label'];
+		$bookkeeping->numero_compte = $line['account_number'];
+		$bookkeeping->label_compte = $accountLabel;
+		$bookkeeping->label_operation = $line['label'];
+		$bookkeeping->debit = $line['debit'] / 100.0;
+		$bookkeeping->credit = $line['credit'] / 100.0;
+		$bookkeeping->montant = $line['debit'] > 0 ? $bookkeeping->debit : $bookkeeping->credit;
+		$bookkeeping->amount = $bookkeeping->montant;
+		$bookkeeping->sens = $line['debit'] > 0 ? 'D' : 'C';
+		$bookkeeping->piece_num = (int) $common['piece_num'];
+		$bookkeeping->ref = $common['ref'];
+		$bookkeeping->code_journal = $common['code_journal'];
+		$bookkeeping->journal_label = $common['journal_label'];
+		$bookkeeping->fk_user_author = (int) $common['fk_user_author'];
+		return $bookkeeping->call_trigger('BOOKKEEPING_CREATE', $user);
+	}
+
+	/**
+	 * Next free piece number of the entity, like core (MAX + 1, 1 when empty).
+	 *
+	 * @param int $entity Current entity
+	 * @return int Next piece number
+	 * @throws RestException 503 Database error
+	 */
+	private function nextPieceNum(int $entity): int
+	{
+		$sql = 'SELECT COALESCE(MAX(piece_num), 0) + 1 AS maxpiecenum FROM '.$this->db->prefix().'accounting_bookkeeping';
+		$sql .= ' WHERE entity = '.$entity;
+		$resql = $this->db->query($sql);
+		if (!$resql) {
+			throw new RestException(503, 'Error when computing the next piece number: '.$this->db->lasterror());
+		}
+		$obj = $this->db->fetch_object($resql);
+		$this->db->free($resql);
+		$next = $obj ? (int) $obj->maxpiecenum : 0;
+		return $next > 0 ? $next : 1;
+	}
+
+	/**
+	 * Tell whether a piece number is already used in the entity.
+	 *
+	 * @param int $pieceNum Piece number
+	 * @param int $entity   Current entity
+	 * @return bool
+	 * @throws RestException 503 Database error
+	 */
+	private function pieceNumExists(int $pieceNum, int $entity): bool
+	{
+		$sql = 'SELECT COUNT(*) AS nb FROM '.$this->db->prefix().'accounting_bookkeeping';
+		$sql .= ' WHERE entity = '.$entity.' AND piece_num = '.$pieceNum;
+		$resql = $this->db->query($sql);
+		if (!$resql) {
+			throw new RestException(503, 'Error when checking the piece number: '.$this->db->lasterror());
+		}
+		$obj = $this->db->fetch_object($resql);
+		$this->db->free($resql);
+		return $obj && (int) $obj->nb > 0;
+	}
+
+	/**
+	 * Fetch back the inserted lines of a piece for the 201 response.
+	 *
+	 * @param int    $pieceNum Piece number
+	 * @param int    $entity   Current entity
+	 * @param string $docRef   Piece reference, belt and braces with the fresh piece number
+	 * @return array<int,object> Journal entry rows
+	 * @throws RestException 503 Database error
+	 */
+	private function fetchPieceRows(int $pieceNum, int $entity, string $docRef): array
+	{
+		$sql = 'SELECT t.rowid AS id, t.entity, t.ref, t.piece_num, t.doc_date, t.doc_date_hour,';
+		$sql .= ' t.doc_type, t.doc_ref, t.fk_doc, t.fk_docdet, t.thirdparty_code,';
+		$sql .= ' t.subledger_account, t.subledger_label, t.numero_compte, t.label_compte,';
+		$sql .= ' t.label_operation, t.debit, t.credit, t.montant, t.sens,';
+		$sql .= ' t.multicurrency_amount, t.multicurrency_code, t.matching_general,';
+		$sql .= ' t.lettering_code, t.date_lettering, t.date_lim_reglement, t.fk_user_author,';
+		$sql .= ' t.fk_user_modif, t.date_creation, t.fk_user, t.code_journal, t.journal_label,';
+		$sql .= ' t.date_validated, t.date_export, t.import_key';
+		$sql .= ' FROM '.$this->db->prefix().'accounting_bookkeeping AS t';
+		$sql .= ' WHERE t.entity = '.$entity.' AND t.piece_num = '.$pieceNum;
+		$sql .= " AND t.doc_ref = '".$this->db->escape($docRef)."'";
+		$sql .= $this->db->order('t.rowid', 'ASC');
+		$resql = $this->db->query($sql);
+		if (!$resql) {
+			throw new RestException(503, 'Error when retrieving the created journal entry: '.$this->db->lasterror());
+		}
+		$rows = array();
+		while ($obj = $this->db->fetch_object($resql)) {
+			$rows[] = $obj;
+		}
+		$this->db->free($resql);
+		return $rows;
+	}
+
+	/**
+	 * Format a minor-unit integer as a major-unit SQL numeric literal.
+	 *
+	 * number_format on the divided value keeps the decimal string exact;
+	 * the output is digits and one dot only, so it is safe unquoted.
+	 *
+	 * @param int $minor Integer minor units
+	 * @return string Major-unit numeric literal, e.g. 123.45
+	 */
+	private static function minorToMajorSql(int $minor): string
+	{
+		return number_format($minor / 100, 2, '.', '');
 	}
 
 	/**
