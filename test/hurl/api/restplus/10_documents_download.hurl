@@ -132,3 +132,14 @@ HTTP 200
 header "Content-Type" contains "pdf"
 header "Content-Disposition" contains ".pdf"
 header "Content-Length" exists
+
+# After the build above, the invoice read carries last_main_doc, the
+# persisted column Facture::fetch loads. A consumer mirroring documents
+# sees the generated file without calling build again. The value is the
+# ref-named relative path core stores.
+GET http://{{hostnport}}/api/index.php/restplus/v1/invoices/{{invoiceid}}
+DOLAPIKEY: {{dolapikey}}
+HTTP 200
+[Asserts]
+jsonpath "$.last_main_doc" contains ".pdf"
+jsonpath "$.last_main_doc" contains "/"
