@@ -28,6 +28,7 @@ require_once __DIR__.'/orderinput.class.php';
 require_once __DIR__.'/documentdownload.class.php';
 require_once __DIR__.'/idempotency.class.php';
 require_once __DIR__.'/listquery.class.php';
+require_once __DIR__.'/compat.class.php';
 
 /**
  * API class for the Restplus bridge endpoints.
@@ -1297,8 +1298,11 @@ class Restplus extends DolibarrApi
 		$values[] = (string) (empty($header['suspended']) ? 0 : (int) $header['suspended']);
 		$columns[] = 'usenewprice';
 		$values[] = (string) (empty($header['usenewprice']) ? 0 : (int) $header['usenewprice']);
-		$columns[] = 'rule_for_lines_dates';
-		$values[] = "'".$this->db->escape(empty($header['rule_for_lines_dates']) ? 'prepaid' : (string) $header['rule_for_lines_dates'])."'";
+		// The column does not exist before Dolibarr 22.0, so old schemas skip it.
+		if (RestplusCompat::factureRecSupportsColumn('rule_for_lines_dates')) {
+			$columns[] = 'rule_for_lines_dates';
+			$values[] = "'".$this->db->escape(empty($header['rule_for_lines_dates']) ? 'prepaid' : (string) $header['rule_for_lines_dates'])."'";
+		}
 
 		$optionalInts = array(
 			'subtype' => 'subtype',
@@ -1309,6 +1313,10 @@ class Restplus extends DolibarrApi
 			'fk_societe_rib' => 'fk_societe_rib',
 		);
 		foreach ($optionalInts as $field => $column) {
+			// A column unknown to the running schema stays out of the INSERT.
+			if (!RestplusCompat::factureRecSupportsColumn($column)) {
+				continue;
+			}
 			if (isset($header[$field]) && $header[$field] !== '') {
 				$columns[] = $column;
 				$values[] = (string) ((int) $header[$field]);
@@ -1376,6 +1384,10 @@ class Restplus extends DolibarrApi
 			'fk_societe_rib' => 'fk_societe_rib',
 		);
 		foreach ($intFields as $field => $column) {
+			// A column unknown to the running schema stays out of the UPDATE.
+			if (!RestplusCompat::factureRecSupportsColumn($column)) {
+				continue;
+			}
 			if (array_key_exists($field, $header)) {
 				$sets[] = $column.' = '.((int) $header[$field]);
 			}
@@ -1390,6 +1402,10 @@ class Restplus extends DolibarrApi
 			'rule_for_lines_dates' => 'rule_for_lines_dates',
 		);
 		foreach ($stringFields as $field => $column) {
+			// A column unknown to the running schema stays out of the UPDATE.
+			if (!RestplusCompat::factureRecSupportsColumn($column)) {
+				continue;
+			}
 			if (array_key_exists($field, $header)) {
 				$sets[] = $column." = '".$this->db->escape((string) $header[$field])."'";
 			}

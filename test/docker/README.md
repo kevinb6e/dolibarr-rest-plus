@@ -69,9 +69,10 @@ side by side on different ports.
 - Read endpoints: 400 on bad status/sort/include, 404 on unknown id,
   200 list and single shapes with absolute paging URLs.
 - Auth: 401 without key, 403 with a key that lacks the right.
-- Recurring invoices: strict 400 and 404 pins. The 201 create pin is
-  absent because the create insert targets columns that only exist
-  after 20.0. See the tracking issue linked from the test file header.
+- Recurring invoices: strict 400 and 404 pins, plus the 201 create pin
+  with its read back, update and delete lifecycle. The create pin is the
+  regression test of issue #16: the insert skips the columns the 20.0
+  schema does not have.
 
 ## Notes and limits
 

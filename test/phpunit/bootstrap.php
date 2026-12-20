@@ -30,3 +30,4 @@ require_once __DIR__.'/../../class/documentdownload.class.php';
 require_once __DIR__.'/../../class/idempotency.class.php';
 require_once __DIR__.'/../../class/listquery.class.php';
 require_once __DIR__.'/../../class/webhookenqueue.class.php';
+require_once __DIR__.'/../../class/compat.class.php';

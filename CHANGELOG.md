@@ -7,6 +7,9 @@ TAG: `NEW`, `FIX`, `CHANGE`, `PERF`, `SEC`, `DEPRECATE`, `REMOVE`.
 
 ## Unreleased
 
+- [FIX] API: recurring invoice create and update skip the llx_facture_rec columns the running schema lacks, because rule_for_lines_dates and fk_societe_rib only exist from Dolibarr 22.0 and 21.0 and the insert failed with a 500 on 20.0. #16
+- [NEW] Tests: hurl pins for the recurring invoice lifecycle (201 create with lines, read back, update, delete) run on the 20.0 and 24.0 docker matrix. #16
+
 - [NEW] API: order endpoints GET/POST/PUT/DELETE /restplus/v1/orders plus validate and close actions, create-with-lines atomic, strict collected validation, Idempotency-Key on POST. #17
 - [NEW] Webhooks: ORDER_CREATE/MODIFY/DELETE/VALIDATE/UNVALIDATE/REOPEN/CLOSE/CANCEL/CLASSIFY_BILLED map to order.* events, serialized through the shared whitelist serializer. #17
 - [FIX] Admin: event type grouping by resource is derived from the map itself, because the hardcoded group list silently dropped every type of a newly mapped resource. #17

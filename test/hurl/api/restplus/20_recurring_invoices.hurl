@@ -6,12 +6,11 @@
 # Run with (easiest through the harness):
 #   test/docker/run.sh [dolibarr-image]
 #
-# STATUS: RUN IN CI. The 400/404 pins below are verified live on
+# STATUS: RUN IN CI. The pins below are verified live on
 #   Dolibarr 20.0.4 and 24.0.4 through the docker harness of test/docker/.
-#   The 201 create pin is absent on purpose: the create insert targets
-#   columns that only exist after 20.0 (rule_for_lines_dates,
-#   fk_societe_rib), so the happy path fails on the oldest supported
-#   version. Tracked in issue #16.
+#   The 201 create pin is the regression test of issue #16: on Dolibarr
+#   20.0 the insert must skip the columns the 20.0 schema does not have
+#   (rule_for_lines_dates, fk_societe_rib).
 
 # Unknown header field is rejected with a collected error list.
 POST http://{{hostnport}}/api/index.php/restplus/v1/recurring-invoices
@@ -149,9 +148,73 @@ HTTP 400
 body contains "status"
 body not contains "xdebug-error"
 
-# TODO once the 20.0 recurring create issue is fixed: pin 201 with full
-#   serialized resource including lines array, integer minor units for
-#   money fields, frequency and unit_frequency echoed back, and the
-#   Idempotency-Key replay header. Pin 403 for an API key without
-#   facture->creer right. Pin the full lifecycle: POST create, GET one,
-#   GET list, PUT update, DELETE, then GET one returns 404.
+# Happy path: create with one line returns the full serialized resource.
+# Regression pin for issue #16: this create failed with a 500 on Dolibarr
+# 20.0 before the insert learned to skip the missing columns.
+POST http://{{hostnport}}/api/index.php/restplus/v1/recurring-invoices
+DOLAPIKEY: {{dolapikey}}
+Content-Type: application/json
+{
+  "socid": {{socid}},
+  "title": "CI monthly retainer",
+  "frequency": 1,
+  "unit_frequency": "m",
+  "date_when": "2027-01-01 00:00:00",
+  "lines": [
+    { "desc": "Line 1", "subprice": 10000, "qty": 2, "tva_tx": 20 }
+  ]
+}
+HTTP 201
+[Captures]
+rec_id: jsonpath "$.id"
+[Asserts]
+jsonpath "$.socid" == {{socid}}
+jsonpath "$.title" == "CI monthly retainer"
+jsonpath "$.frequency" == 1
+jsonpath "$.unit_frequency" == "m"
+jsonpath "$.total_ht" == 20000
+jsonpath "$.total_tva" == 4000
+jsonpath "$.total_ttc" == 24000
+jsonpath "$.lines" count == 1
+jsonpath "$.lines[0].desc" == "Line 1"
+jsonpath "$.lines[0].subprice" == 10000
+jsonpath "$.date_when" matches "^\\d{4}-\\d{2}-\\d{2}T"
+body not contains "xdebug-error"
+body not contains "Warning:"
+body not contains "Notice:"
+
+# The created template reads back with its line.
+GET http://{{hostnport}}/api/index.php/restplus/v1/recurring-invoices/{{rec_id}}
+DOLAPIKEY: {{dolapikey}}
+HTTP 200
+[Asserts]
+jsonpath "$.id" == {{rec_id}}
+jsonpath "$.title" == "CI monthly retainer"
+jsonpath "$.lines" count == 1
+body not contains "xdebug-error"
+
+# Update writes only the provided fields and echoes the full resource.
+PUT http://{{hostnport}}/api/index.php/restplus/v1/recurring-invoices/{{rec_id}}
+DOLAPIKEY: {{dolapikey}}
+Content-Type: application/json
+{
+  "title": "CI monthly retainer updated"
+}
+HTTP 200
+[Asserts]
+jsonpath "$.id" == {{rec_id}}
+jsonpath "$.title" == "CI monthly retainer updated"
+body not contains "xdebug-error"
+
+# Delete removes the template, and a later read returns 404.
+DELETE http://{{hostnport}}/api/index.php/restplus/v1/recurring-invoices/{{rec_id}}
+DOLAPIKEY: {{dolapikey}}
+HTTP 200
+[Asserts]
+jsonpath "$.deleted" == true
+
+GET http://{{hostnport}}/api/index.php/restplus/v1/recurring-invoices/{{rec_id}}
+DOLAPIKEY: {{dolapikey}}
+HTTP 404
+[Asserts]
+body not contains "xdebug-error"
