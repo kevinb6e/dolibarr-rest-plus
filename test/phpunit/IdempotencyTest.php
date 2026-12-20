@@ -85,6 +85,29 @@ final class IdempotencyTest extends TestCase
 		$this->assertTrue(DolibridgeIdempotency::isExpired(self::NOW - 90000, self::NOW));
 	}
 
+	public function testIsExpiredAcceptsAnExplicitTtl(): void
+	{
+		// The admin tunes the TTL through a constant, the boundary math stays the same.
+		$this->assertTrue(DolibridgeIdempotency::isExpired(self::NOW - 60, self::NOW, 30));
+		$this->assertFalse(DolibridgeIdempotency::isExpired(self::NOW - 60, self::NOW, 120));
+		$this->assertTrue(DolibridgeIdempotency::isExpired(self::NOW - 120, self::NOW, 120));
+	}
+
+	public function testDecideAcceptsAnExplicitTtl(): void
+	{
+		$row = $this->row(['date_creation' => self::NOW - 60]);
+
+		$this->assertSame(DolibridgeIdempotency::STATUS_NEW, DolibridgeIdempotency::decide($row, 'abc', self::NOW, 30));
+		$this->assertSame(DolibridgeIdempotency::STATUS_REPLAY, DolibridgeIdempotency::decide($row, 'abc', self::NOW, 120));
+	}
+
+	public function testTtlSecondsFallsBackToCodeDefaultWithoutConf(): void
+	{
+		// The unit suite runs without $conf, so the code default must apply.
+		$this->assertSame(86400, DolibridgeIdempotency::ttlSeconds());
+		$this->assertSame(DolibridgeIdempotency::TTL_SECONDS, DolibridgeSettings::DEFAULT_IDEMPOTENCY_TTL);
+	}
+
 	public function testDecideUnknownKeyIsNew(): void
 	{
 		$this->assertSame(DolibridgeIdempotency::STATUS_NEW, DolibridgeIdempotency::decide(null, 'abc', self::NOW));

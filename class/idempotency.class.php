@@ -17,6 +17,8 @@
 
 declare(strict_types=1);
 
+require_once __DIR__.'/settings.class.php';
+
 use Luracast\Restler\RestException;
 
 /**
@@ -84,15 +86,28 @@ class DolibridgeIdempotency
 	}
 
 	/**
+	 * The TTL in effect, read from the module constant.
+	 *
+	 * @return int Seconds a key stays valid, code default when unset or out of range
+	 */
+	public static function ttlSeconds(): int
+	{
+		return DolibridgeSettings::sanitizeIdempotencyTtl(
+			DolibridgeSettings::globalInt(DolibridgeSettings::IDEMPOTENCY_TTL, 0)
+		);
+	}
+
+	/**
 	 * Tell whether a stored row is older than the TTL.
 	 *
 	 * @param int $dateCreation Row creation epoch
 	 * @param int $now          Current epoch
+	 * @param int|null $ttl     TTL in seconds, resolved from the constant when null
 	 * @return bool True when the row must be treated as new
 	 */
-	public static function isExpired(int $dateCreation, int $now): bool
+	public static function isExpired(int $dateCreation, int $now, ?int $ttl = null): bool
 	{
-		return ($now - $dateCreation) >= self::TTL_SECONDS;
+		return ($now - $dateCreation) >= ($ttl ?? self::ttlSeconds());
 	}
 
 	/**
@@ -105,11 +120,12 @@ class DolibridgeIdempotency
 	 * @param array<string,mixed>|null $row          Stored row with epoch date_creation, null when unseen
 	 * @param string                   $requestHash Hash of the incoming payload
 	 * @param int                      $now         Current epoch
+	 * @param int|null                 $ttl         TTL in seconds, resolved from the constant when null
 	 * @return string One of the STATUS_* constants
 	 */
-	public static function decide(?array $row, string $requestHash, int $now): string
+	public static function decide(?array $row, string $requestHash, int $now, ?int $ttl = null): string
 	{
-		if ($row === null || self::isExpired((int) $row['date_creation'], $now)) {
+		if ($row === null || self::isExpired((int) $row['date_creation'], $now, $ttl)) {
 			return self::STATUS_NEW;
 		}
 		if (!hash_equals((string) $row['request_hash'], $requestHash)) {

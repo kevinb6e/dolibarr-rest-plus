@@ -44,6 +44,7 @@ if (!$res) {
 require_once DOL_DOCUMENT_ROOT.'/core/lib/admin.lib.php';
 require_once DOL_DOCUMENT_ROOT.'/core/class/html.form.class.php';
 require_once __DIR__.'/../core/modules/modDolibridge.class.php';
+require_once __DIR__.'/../class/settings.class.php';
 
 $langs->loadLangs(array("admin", "dolibridge@dolibridge"));
 
@@ -58,7 +59,30 @@ $action = GETPOST('action', 'aZ09');
  * Actions
  */
 
-// None on this page. Target and delivery actions live on their own pages.
+if ($action === 'update_settings') {
+	$retrySchedule = DolibridgeSettings::sanitizeRetryScheduleInput(GETPOST('retry_schedule', 'alphanohtml'));
+	if ($retrySchedule === null) {
+		setEventMessages($langs->trans('DolibridgeErrorBadRetrySchedule'), null, 'errors');
+		$action = '';
+	} else {
+		// An empty field reads as 0 and falls back to the code default on sanitize.
+		$cronFrequency = DolibridgeSettings::sanitizeCronFrequency(GETPOSTINT('cron_frequency'));
+		dolibarr_set_const($db, DolibridgeSettings::CRON_FREQUENCY, $cronFrequency, 'chaine', 0, '', $conf->entity);
+		dolibarr_set_const($db, DolibridgeSettings::RETRY_SCHEDULE, $retrySchedule, 'chaine', 0, '', $conf->entity);
+		dolibarr_set_const($db, DolibridgeSettings::TIMEOUT, DolibridgeSettings::sanitizeTimeout(GETPOSTINT('timeout')), 'chaine', 0, '', $conf->entity);
+		dolibarr_set_const($db, DolibridgeSettings::IDEMPOTENCY_TTL, DolibridgeSettings::sanitizeIdempotencyTtl(GETPOSTINT('idempotency_ttl')), 'chaine', 0, '', $conf->entity);
+		dolibarr_set_const($db, DolibridgeSettings::SIGNATURE_TOLERANCE, DolibridgeSettings::sanitizeSignatureTolerance(GETPOSTINT('signature_tolerance')), 'chaine', 0, '', $conf->entity);
+
+		// The descriptor reads its frequency only at activation, so the cron
+		// row is updated too for the change to apply without reactivation.
+		$settings = new DolibridgeSettings($db);
+		$settings->applyCronFrequency($cronFrequency, $conf->entity);
+
+		setEventMessages($langs->trans('DolibridgeSettingsSaved'), null, 'mesgs');
+		header('Location: '.$_SERVER['PHP_SELF']);
+		exit;
+	}
+}
 
 /*
  * View
@@ -89,6 +113,59 @@ print '<td class="opacitymedium">'.$langs->trans('DolibridgeSetupDeliveriesLink'
 print '</tr>'."\n";
 
 print '</table>';
+
+/*
+ * Settings section
+ */
+
+// Effective values are shown, so an unset constant displays its code default.
+$settingsCronFrequency = DolibridgeSettings::sanitizeCronFrequency(DolibridgeSettings::globalInt(DolibridgeSettings::CRON_FREQUENCY, 0));
+$settingsRetrySchedule = implode(',', DolibridgeSettings::parseRetrySchedule(DolibridgeSettings::globalString(DolibridgeSettings::RETRY_SCHEDULE, '')));
+$settingsTimeout = DolibridgeSettings::sanitizeTimeout(DolibridgeSettings::globalInt(DolibridgeSettings::TIMEOUT, 0));
+$settingsIdempotencyTtl = DolibridgeSettings::sanitizeIdempotencyTtl(DolibridgeSettings::globalInt(DolibridgeSettings::IDEMPOTENCY_TTL, 0));
+$settingsSignatureTolerance = DolibridgeSettings::sanitizeSignatureTolerance(DolibridgeSettings::globalInt(DolibridgeSettings::SIGNATURE_TOLERANCE, 0));
+
+print '<br>';
+print load_fiche_titre($langs->trans('DolibridgeSettings'), '', '');
+
+print '<form action="'.$_SERVER['PHP_SELF'].'" method="POST">';
+print '<input type="hidden" name="token" value="'.newToken().'">';
+print '<input type="hidden" name="action" value="update_settings">';
+
+print '<table class="noborder centpercent">';
+print '<tr class="liste_titre"><td>'.$langs->trans('Parameter').'</td><td>'.$langs->trans('Value').'</td></tr>';
+
+print '<tr class="oddeven"><td>'.$langs->trans('DolibridgeSettingCronFrequency').'</td><td>';
+print '<input type="text" name="cron_frequency" size="6" value="'.((int) $settingsCronFrequency).'">';
+print ' <span class="opacitymedium">'.$langs->trans('DolibridgeSettingCronFrequencyHelp').'</span>';
+print '</td></tr>'."\n";
+
+print '<tr class="oddeven"><td>'.$langs->trans('DolibridgeSettingRetrySchedule').'</td><td>';
+print '<input type="text" name="retry_schedule" class="minwidth400" value="'.dol_escape_htmltag($settingsRetrySchedule).'">';
+print ' <span class="opacitymedium">'.$langs->trans('DolibridgeSettingRetryScheduleHelp').'</span>';
+print '</td></tr>'."\n";
+
+print '<tr class="oddeven"><td>'.$langs->trans('DolibridgeSettingTimeout').'</td><td>';
+print '<input type="text" name="timeout" size="6" value="'.((int) $settingsTimeout).'">';
+print ' <span class="opacitymedium">'.$langs->trans('DolibridgeSettingTimeoutHelp').'</span>';
+print '</td></tr>'."\n";
+
+print '<tr class="oddeven"><td>'.$langs->trans('DolibridgeSettingIdempotencyTtl').'</td><td>';
+print '<input type="text" name="idempotency_ttl" size="8" value="'.((int) $settingsIdempotencyTtl).'">';
+print ' <span class="opacitymedium">'.$langs->trans('DolibridgeSettingIdempotencyTtlHelp').'</span>';
+print '</td></tr>'."\n";
+
+print '<tr class="oddeven"><td>'.$langs->trans('DolibridgeSettingSignatureTolerance').'</td><td>';
+print '<input type="text" name="signature_tolerance" size="6" value="'.((int) $settingsSignatureTolerance).'">';
+print ' <span class="opacitymedium">'.$langs->trans('DolibridgeSettingSignatureToleranceHelp').'</span>';
+print '</td></tr>'."\n";
+
+print '</table>';
+
+print '<div class="center">';
+print '<input type="submit" class="button button-save" value="'.$langs->trans('Save').'">';
+print '</div>';
+print '</form>';
 
 // Version is read from the descriptor so the page never drifts from the code.
 $module = new modDolibridge($db);

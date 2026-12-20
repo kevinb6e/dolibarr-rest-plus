@@ -80,17 +80,48 @@ final class DeliveryWorkerTest extends TestCase
 		$this->assertNotSame($first, $second);
 	}
 
-	public function testDelayBeforeAttemptFollowsBackoffSchedule(): void
+	public function testDelayBeforeAttemptFollowsSpecBackoffSchedule(): void
 	{
 		// Attempt 1 goes out immediately because the enqueue sets next_attempt_at
-		// to the creation date. Later attempts wait on a fixed schedule so a
+		// to the creation date. The default schedule is the spec one, so a
 		// short receiver outage does not lose the event.
 		$this->assertSame(0, $this->worker->delayBeforeAttempt(1));
-		$this->assertSame(30, $this->worker->delayBeforeAttempt(2));
-		$this->assertSame(300, $this->worker->delayBeforeAttempt(3));
-		$this->assertSame(1800, $this->worker->delayBeforeAttempt(4));
-		$this->assertSame(7200, $this->worker->delayBeforeAttempt(5));
-		$this->assertSame(7200, $this->worker->delayBeforeAttempt(10));
+		$this->assertSame(300, $this->worker->delayBeforeAttempt(2));
+		$this->assertSame(1800, $this->worker->delayBeforeAttempt(3));
+		$this->assertSame(7200, $this->worker->delayBeforeAttempt(4));
+		$this->assertSame(28800, $this->worker->delayBeforeAttempt(5));
+		$this->assertSame(86400, $this->worker->delayBeforeAttempt(6));
+		// The last delay repeats past the end of the schedule.
+		$this->assertSame(86400, $this->worker->delayBeforeAttempt(7));
+		$this->assertSame(86400, $this->worker->delayBeforeAttempt(10));
+	}
+
+	public function testDelayBeforeAttemptAcceptsACustomSchedule(): void
+	{
+		// The admin tunes the schedule through a constant, the math stays the same.
+		$this->assertSame(0, $this->worker->delayBeforeAttempt(1, [60, 120]));
+		$this->assertSame(60, $this->worker->delayBeforeAttempt(2, [60, 120]));
+		$this->assertSame(120, $this->worker->delayBeforeAttempt(3, [60, 120]));
+		$this->assertSame(120, $this->worker->delayBeforeAttempt(9, [60, 120]));
+	}
+
+	public function testRetryScheduleDefaultsToSpecScheduleWithoutConf(): void
+	{
+		// The unit suite runs without $conf, so the code default must apply.
+		$this->assertSame([300, 1800, 7200, 28800, 86400], $this->worker->retrySchedule());
+	}
+
+	public function testMaxAttemptsDerivesFromTheSchedule(): void
+	{
+		// One initial attempt plus one retry per scheduled delay.
+		$this->assertSame(6, $this->worker->maxAttempts());
+		$this->assertSame(2, $this->worker->maxAttempts([300]));
+		$this->assertSame(1, $this->worker->maxAttempts([]));
+	}
+
+	public function testTimeoutDefaultsToTenSecondsWithoutConf(): void
+	{
+		$this->assertSame(10, $this->worker->timeout());
 	}
 
 	public function testSuccessMarksDeliverySentAtAnyAttempt(): void
@@ -101,7 +132,7 @@ final class DeliveryWorkerTest extends TestCase
 
 	public function testFailureKeepsDeliveryPendingBelowMaxAttempts(): void
 	{
-		for ($attempts = 1; $attempts < DolibridgeDeliveryWorker::MAX_ATTEMPTS; $attempts++) {
+		for ($attempts = 1; $attempts < $this->worker->maxAttempts(); $attempts++) {
 			$this->assertSame('pending', $this->worker->nextStatusForAttempt(false, $attempts), 'Attempts '.$attempts);
 		}
 	}
@@ -110,8 +141,18 @@ final class DeliveryWorkerTest extends TestCase
 	{
 		// A delivery that exhausts its attempts must leave the queue, otherwise
 		// the cron would retry it forever and hide the loss from the admin.
-		$this->assertSame('failed', $this->worker->nextStatusForAttempt(false, DolibridgeDeliveryWorker::MAX_ATTEMPTS));
-		$this->assertSame('failed', $this->worker->nextStatusForAttempt(false, DolibridgeDeliveryWorker::MAX_ATTEMPTS + 1));
+		$max = $this->worker->maxAttempts();
+		$this->assertSame('failed', $this->worker->nextStatusForAttempt(false, $max));
+		$this->assertSame('failed', $this->worker->nextStatusForAttempt(false, $max + 1));
+	}
+
+	public function testNextStatusForAttemptAcceptsAnExplicitMaxAttempts(): void
+	{
+		// The max attempts follows the configured schedule, not a hardcoded constant.
+		$this->assertSame('pending', $this->worker->nextStatusForAttempt(false, 5, 6));
+		$this->assertSame('failed', $this->worker->nextStatusForAttempt(false, 6, 6));
+		$this->assertSame('failed', $this->worker->nextStatusForAttempt(false, 2, 2));
+		$this->assertSame('pending', $this->worker->nextStatusForAttempt(false, 1, 2));
 	}
 
 	public function testSuccessCodeAcceptsOnly2xxWithoutCurlError(): void

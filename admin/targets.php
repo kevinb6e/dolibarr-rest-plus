@@ -41,6 +41,7 @@ if (!$res) {
 require_once DOL_DOCUMENT_ROOT.'/core/lib/admin.lib.php';
 require_once DOL_DOCUMENT_ROOT.'/core/class/html.form.class.php';
 require_once __DIR__.'/../class/targetadmin.class.php';
+require_once __DIR__.'/../class/deliveryworker.class.php';
 
 $langs->loadLangs(array("admin", "dolibridge@dolibridge"));
 
@@ -102,6 +103,31 @@ if ($action === 'regenerate' && $id > 0) {
 if ($action === 'delete' && GETPOST('confirm', 'alpha') === 'yes' && $id > 0) {
 	$targetAdmin->deleteTarget($id, $conf->entity);
 	setEventMessages($langs->trans('DolibridgeTargetDeleted'), null, 'mesgs');
+	header('Location: '.$_SERVER['PHP_SELF']);
+	exit;
+}
+
+if ($action === 'ping' && $id > 0) {
+	$target = $targetAdmin->fetchTarget($id, $conf->entity);
+	if ($target === null) {
+		setEventMessages($langs->trans('DolibridgePingTargetNotFound'), null, 'errors');
+	} else {
+		try {
+			$enqueue = new DolibridgeWebhookEnqueue($db);
+			$ping = $enqueue->enqueuePing($id, $conf->entity);
+			// The worker sends the ping like any other delivery, so the
+			// signature and the attempt log stay identical to real events.
+			$worker = new DolibridgeDeliveryWorker($db);
+			$result = $worker->sendNow($ping['delivery_rowid']);
+			if ($result['status'] === DolibridgeDeliveryWorker::STATUS_SENT) {
+				setEventMessages($langs->trans('DolibridgePingSent', $result['http_code']), null, 'mesgs');
+			} else {
+				setEventMessages($langs->trans('DolibridgePingFailed', (string) $result['error']), null, 'errors');
+			}
+		} catch (RuntimeException $e) {
+			setEventMessages($e->getMessage(), null, 'errors');
+		}
+	}
 	header('Location: '.$_SERVER['PHP_SELF']);
 	exit;
 }
@@ -179,6 +205,13 @@ foreach ($targets as $target) {
 	print '<a href="'.$_SERVER['PHP_SELF'].'?action=edit&id='.((int) $target->rowid).'">'.img_edit().'</a>';
 	print ' &nbsp; ';
 	print '<a href="'.$_SERVER['PHP_SELF'].'?action=confirm_delete&id='.((int) $target->rowid).'&token='.newToken().'">'.img_delete().'</a>';
+	// The ping is a POST so a crawler or prefetch never sends a webhook.
+	print '<form action="'.$_SERVER['PHP_SELF'].'" method="POST" class="inline-block">';
+	print '<input type="hidden" name="token" value="'.newToken().'">';
+	print '<input type="hidden" name="action" value="ping">';
+	print '<input type="hidden" name="id" value="'.((int) $target->rowid).'">';
+	print '<input type="submit" class="button small" value="'.$langs->trans('DolibridgeSendTestPing').'">';
+	print '</form>';
 	print '</td>';
 	print '</tr>'."\n";
 }

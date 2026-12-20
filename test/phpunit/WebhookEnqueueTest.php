@@ -192,4 +192,38 @@ final class WebhookEnqueueTest extends TestCase
 		$this->assertSame('ACME Corp', $linked['nom']);
 		$this->assertSame('Doe', $status['lastname']);
 	}
+
+	public function testPingEnvelopeShapeMatchesEventContract(): void
+	{
+		$envelope = $this->enqueue->buildPingEnvelope('evt_ping123', 1797777000);
+
+		$this->assertSame(['id', 'type', 'created', 'data'], array_keys($envelope));
+		$this->assertSame('evt_ping123', $envelope['id']);
+		$this->assertSame('ping', $envelope['type']);
+		$this->assertSame('2026-12-20T14:30:00Z', $envelope['created']);
+		$this->assertSame(['object'], array_keys($envelope['data']));
+		// A ping carries no business data, receivers only verify signature and connectivity.
+		$this->assertSame(['message' => 'Dolibridge test ping'], $envelope['data']['object']);
+	}
+
+	public function testPingEnvelopeGeneratesEventIdWhenAbsent(): void
+	{
+		$envelope = $this->enqueue->buildPingEnvelope();
+
+		$this->assertMatchesRegularExpression(
+			'/^evt_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/',
+			$envelope['id']
+		);
+		$this->assertSame('ping', $envelope['type']);
+	}
+
+	public function testPingIsNotATriggerDerivedEventType(): void
+	{
+		// ping comes from the admin test button only, receivers never subscribe to it.
+		$this->assertSame('ping', DolibridgeWebhookEnqueue::EVENT_PING);
+		$this->assertNotContains('ping', array_values(DolibridgeWebhookEnqueue::TRIGGER_EVENT_MAP));
+		foreach (array_keys(DolibridgeWebhookEnqueue::TRIGGER_EVENT_MAP) as $code) {
+			$this->assertNotSame('ping', $this->enqueue->eventTypeForTrigger($code), 'Mapping for '.$code);
+		}
+	}
 }

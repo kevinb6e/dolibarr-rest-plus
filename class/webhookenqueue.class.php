@@ -47,6 +47,11 @@ class DolibridgeWebhookEnqueue
 	public const EVENT_CONTACT_DELETED = 'contact.deleted';
 	public const EVENT_CONTACT_STATUS_CHANGED = 'contact.status-changed';
 
+	/**
+	 * @var string Test event sent by the admin ping button, not trigger-derived
+	 */
+	public const EVENT_PING = 'ping';
+
 	public const STATUS_PENDING = 'pending';
 	public const STATUS_SENT = 'sent';
 	public const STATUS_FAILED = 'failed';
@@ -196,6 +201,26 @@ class DolibridgeWebhookEnqueue
 	}
 
 	/**
+	 * Build the envelope of a test ping event.
+	 *
+	 * A ping carries no business data. Receivers only verify the signature
+	 * and their connectivity, so a static message is enough.
+	 *
+	 * @param string|null $eventId Forced event id, generated when null
+	 * @param int|null $created Epoch of the occurrence, now when null
+	 * @return array<string,mixed> Envelope with id, type, created and data.object keys
+	 */
+	public function buildPingEnvelope(?string $eventId = null, ?int $created = null): array
+	{
+		return [
+			'id' => $eventId ?? $this->generateEventId(),
+			'type' => self::EVENT_PING,
+			'created' => DolibridgeDateNormalizer::toIso8601($created ?? time()),
+			'data' => ['object' => ['message' => 'Dolibridge test ping']],
+		];
+	}
+
+	/**
 	 * Insert one event row plus one delivery row per subscribed active target.
 	 *
 	 * No begin or commit happens here. The trigger runs inside the business
@@ -239,6 +264,56 @@ class DolibridgeWebhookEnqueue
 		}
 
 		return $eventId;
+	}
+
+	/**
+	 * Insert a ping event plus one delivery row for a chosen target.
+	 *
+	 * The ping bypasses subscriptions on purpose: it exists to verify one
+	 * target end to end, whether or not that target subscribes to ping.
+	 * No transaction is opened, the admin action wraps the call.
+	 *
+	 * @param int $targetId Target rowid the ping is addressed to
+	 * @param int $entity Entity owning the target
+	 * @return array{event_id: string, delivery_rowid: int} The created rows
+	 * @throws RuntimeException When the target does not exist in the entity
+	 */
+	public function enqueuePing(int $targetId, int $entity): array
+	{
+		$sql = 'SELECT rowid FROM '.$this->db->prefix().'dolibridge_target';
+		$sql .= ' WHERE rowid = '.((int) $targetId).' AND entity = '.((int) $entity);
+
+		$resql = $this->db->query($sql);
+		if (!$resql) {
+			throw new RuntimeException('Failed to read webhook target: '.$this->db->lasterror());
+		}
+		if (!$this->db->fetch_object($resql)) {
+			throw new RuntimeException('Target not found: '.$targetId);
+		}
+
+		$now = dol_now();
+		$eventId = $this->generateEventId();
+		$payload = json_encode($this->buildPingEnvelope($eventId, $now));
+
+		$sql = 'INSERT INTO '.$this->db->prefix().'dolibridge_event (event_id, entity, type, payload, date_creation)';
+		$sql .= " VALUES ('".$this->db->escape($eventId)."', ".((int) $entity);
+		$sql .= ", '".$this->db->escape(self::EVENT_PING)."', '".$this->db->escape($payload)."', '".$this->db->idate($now)."')";
+		if (!$this->db->query($sql)) {
+			throw new RuntimeException('Failed to insert ping event: '.$this->db->lasterror());
+		}
+
+		$sql = 'INSERT INTO '.$this->db->prefix().'dolibridge_delivery';
+		$sql .= ' (fk_event, fk_target, status, attempts, next_attempt_at, date_creation)';
+		$sql .= " VALUES ('".$this->db->escape($eventId)."', ".((int) $targetId);
+		$sql .= ", '".$this->db->escape(self::STATUS_PENDING)."', 0, '".$this->db->idate($now)."', '".$this->db->idate($now)."')";
+		if (!$this->db->query($sql)) {
+			throw new RuntimeException('Failed to insert ping delivery: '.$this->db->lasterror());
+		}
+
+		return array(
+			'event_id' => $eventId,
+			'delivery_rowid' => (int) $this->db->last_insert_id($this->db->prefix().'dolibridge_delivery'),
+		);
 	}
 
 	/**

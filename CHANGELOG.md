@@ -18,3 +18,6 @@ TAG: `NEW`, `FIX`, `CHANGE`, `PERF`, `SEC`, `DEPRECATE`, `REMOVE`.
 - [NEW] Webhooks: delivery worker cron every 5 min, HMAC-SHA256 signature header, backoff retry up to 10 attempts, attempt outcome logged on the delivery row. #10
 - [NEW] API: read endpoints GET /dolibridge/v1/invoices, /invoices/{id}, /thirdparties, /thirdparties/{id} with include embeds, meta.paging navigation URLs, whitelisted sorting and status filtering. #15
 - [NEW] Serializer: serializeInvoiceList, serializeThirdpartyList, embedded thirdparty on invoice and contacts on thirdparty. #15
+- [NEW] Admin: settings section on the setup page storing cron frequency, retry backoff, timeout, idempotency TTL and signature tolerance as Dolibarr constants with code defaults. #11
+- [NEW] Admin: send test ping button on the targets page, signed ping event delivered at once through the delivery worker with the result shown inline. #11
+- [FIX] Webhooks: default retry backoff aligned on the spec schedule +5m/+30m/+2h/+8h/+24h, max attempts now derived from the configured schedule. #11

@@ -17,6 +17,8 @@
 
 declare(strict_types=1);
 
+require_once __DIR__.'/settings.class.php';
+
 /**
  * Delivery worker for the Dolibridge module.
  *
@@ -24,22 +26,14 @@ declare(strict_types=1);
  * because provider IO must never happen inside one. Pure decision methods
  * stay free of Dolibarr dependencies so the unit suite runs without an
  * install. Status values mirror the enum of llx_dolibridge_delivery.
+ * Timeout, retry schedule and max attempts are read from the module
+ * constants at runtime, so admin changes apply without reactivation.
  */
 class DolibridgeDeliveryWorker
 {
 	public const STATUS_PENDING = 'pending';
 	public const STATUS_SENT = 'sent';
 	public const STATUS_FAILED = 'failed';
-
-	/**
-	 * @var int Delivery is marked failed once this many attempts ran
-	 */
-	public const MAX_ATTEMPTS = 10;
-
-	/**
-	 * @var int Seconds allowed per HTTP request
-	 */
-	public const TIMEOUT = 10;
 
 	/**
 	 * @var int Max deliveries sent in one cron run
@@ -84,23 +78,41 @@ class DolibridgeDeliveryWorker
 	}
 
 	/**
+	 * The retry schedule in effect, read from the module constant.
+	 *
+	 * @return array<int> Delays in seconds, code default when unset or corrupt
+	 */
+	public function retrySchedule(): array
+	{
+		return DolibridgeSettings::parseRetrySchedule(
+			DolibridgeSettings::globalString(DolibridgeSettings::RETRY_SCHEDULE, DolibridgeSettings::DEFAULT_RETRY_SCHEDULE)
+		);
+	}
+
+	/**
 	 * Seconds to wait before the given attempt number.
 	 *
 	 * The schedule is fixed instead of exponential so the total retry window
 	 * stays predictable for receivers planning their own outage windows.
 	 *
 	 * @param int $attempt Attempt number, 1 based
+	 * @param array<int>|null $schedule Delays in seconds, resolved from the constant when null
 	 * @return int Delay in seconds, 0 for the first attempt
 	 */
-	public function delayBeforeAttempt(int $attempt): int
+	public function delayBeforeAttempt(int $attempt, ?array $schedule = null): int
 	{
-		return match (true) {
-			$attempt <= 1 => 0,
-			$attempt === 2 => 30,
-			$attempt === 3 => 300,
-			$attempt === 4 => 1800,
-			default => 7200,
-		};
+		return DolibridgeSettings::delayFromSchedule($schedule ?? $this->retrySchedule(), $attempt);
+	}
+
+	/**
+	 * Max attempts in effect, derived from the retry schedule.
+	 *
+	 * @param array<int>|null $schedule Delays in seconds, resolved from the constant when null
+	 * @return int One initial attempt plus one retry per scheduled delay
+	 */
+	public function maxAttempts(?array $schedule = null): int
+	{
+		return DolibridgeSettings::maxAttemptsForSchedule($schedule ?? $this->retrySchedule());
 	}
 
 	/**
@@ -108,17 +120,30 @@ class DolibridgeDeliveryWorker
 	 *
 	 * @param bool $success True when the receiver answered 2xx without transport error
 	 * @param int $attempts Attempt count including the attempt that just ran
+	 * @param int|null $maxAttempts Attempt limit, derived from the schedule when null
 	 * @return string One of the STATUS_* constants
 	 */
-	public function nextStatusForAttempt(bool $success, int $attempts): string
+	public function nextStatusForAttempt(bool $success, int $attempts, ?int $maxAttempts = null): string
 	{
 		if ($success) {
 			return self::STATUS_SENT;
 		}
-		if ($attempts >= self::MAX_ATTEMPTS) {
+		if ($attempts >= ($maxAttempts ?? $this->maxAttempts())) {
 			return self::STATUS_FAILED;
 		}
 		return self::STATUS_PENDING;
+	}
+
+	/**
+	 * Seconds allowed per HTTP request, read from the module constant.
+	 *
+	 * @return int Timeout in seconds, code default when unset or out of range
+	 */
+	public function timeout(): int
+	{
+		return DolibridgeSettings::sanitizeTimeout(
+			DolibridgeSettings::globalInt(DolibridgeSettings::TIMEOUT, 0)
+		);
 	}
 
 	/**
@@ -171,10 +196,7 @@ class DolibridgeDeliveryWorker
 	{
 		global $conf;
 
-		$sql = 'SELECT d.rowid, d.fk_event, d.fk_target, d.attempts, e.payload, t.url, t.secret';
-		$sql .= ' FROM '.$this->db->prefix().'dolibridge_delivery d';
-		$sql .= ' INNER JOIN '.$this->db->prefix().'dolibridge_event e ON e.event_id = d.fk_event';
-		$sql .= ' INNER JOIN '.$this->db->prefix().'dolibridge_target t ON t.rowid = d.fk_target';
+		$sql = $this->deliverySelectSql();
 		$sql .= " WHERE d.status = '".$this->db->escape(self::STATUS_PENDING)."'";
 		$sql .= " AND (d.next_attempt_at IS NULL OR d.next_attempt_at <= '".$this->db->idate($now)."')";
 		$sql .= ' AND t.active = 1 AND t.entity = '.((int) $conf->entity);
@@ -193,6 +215,103 @@ class DolibridgeDeliveryWorker
 			$deliveries[] = $obj;
 		}
 		return $deliveries;
+	}
+
+	/**
+	 * Send one delivery row right now and return its outcome.
+	 *
+	 * The admin test ping uses this so the result shows inline, while the
+	 * attempt is recorded exactly like a cron delivery. The row is sent
+	 * whatever its status, because the admin explicitly asked for it.
+	 *
+	 * @param int $deliveryRowid Delivery row id
+	 * @return array{status: string, attempts: int, http_code: int|null, error: string|null} Outcome read back from the row
+	 * @throws RuntimeException When the delivery row does not exist
+	 */
+	public function sendNow(int $deliveryRowid): array
+	{
+		if (!function_exists('getURLContent')) {
+			// The library is not auto loaded, each consumer requires it like core does.
+			require_once DOL_DOCUMENT_ROOT.'/core/lib/geturl.lib.php';
+		}
+
+		$delivery = $this->fetchDeliveryRow($deliveryRowid);
+		if ($delivery === null) {
+			throw new RuntimeException('Delivery row not found: '.$deliveryRowid);
+		}
+
+		$this->deliverOne($delivery, dol_now());
+
+		return $this->readOutcome($deliveryRowid);
+	}
+
+	/**
+	 * The shared SELECT of a delivery row with its event and target.
+	 *
+	 * @return string SQL up to the WHERE keyword
+	 */
+	private function deliverySelectSql(): string
+	{
+		$sql = 'SELECT d.rowid, d.fk_event, d.fk_target, d.attempts, e.payload, t.url, t.secret';
+		$sql .= ' FROM '.$this->db->prefix().'dolibridge_delivery d';
+		$sql .= ' INNER JOIN '.$this->db->prefix().'dolibridge_event e ON e.event_id = d.fk_event';
+		$sql .= ' INNER JOIN '.$this->db->prefix().'dolibridge_target t ON t.rowid = d.fk_target';
+		return $sql;
+	}
+
+	/**
+	 * Fetch one delivery row scoped to the current entity.
+	 *
+	 * No status or active filter applies here, an explicit admin send must
+	 * not be silently dropped because the target is paused.
+	 *
+	 * @param int $rowid Delivery row id
+	 * @return object|null The row, null when not found in this entity
+	 */
+	private function fetchDeliveryRow(int $rowid): ?object
+	{
+		global $conf;
+
+		$sql = $this->deliverySelectSql();
+		$sql .= ' WHERE d.rowid = '.((int) $rowid);
+		$sql .= ' AND e.entity = '.((int) $conf->entity);
+
+		$resql = $this->db->query($sql);
+		if (!$resql) {
+			$this->error = 'Failed to read delivery: '.$this->db->lasterror();
+			return null;
+		}
+		$obj = $this->db->fetch_object($resql);
+		return $obj ?: null;
+	}
+
+	/**
+	 * Read back the recorded outcome of a delivery row.
+	 *
+	 * @param int $rowid Delivery row id
+	 * @return array{status: string, attempts: int, http_code: int|null, error: string|null} Outcome fields
+	 */
+	private function readOutcome(int $rowid): array
+	{
+		$sql = 'SELECT status, attempts, last_http_code, last_error';
+		$sql .= ' FROM '.$this->db->prefix().'dolibridge_delivery';
+		$sql .= ' WHERE rowid = '.((int) $rowid);
+
+		$resql = $this->db->query($sql);
+		if (!$resql) {
+			throw new RuntimeException('Failed to read delivery outcome: '.$this->db->lasterror());
+		}
+		$obj = $this->db->fetch_object($resql);
+		if (!$obj) {
+			throw new RuntimeException('Delivery row not found: '.$rowid);
+		}
+
+		return array(
+			'status' => (string) $obj->status,
+			'attempts' => (int) $obj->attempts,
+			'http_code' => $obj->last_http_code !== null ? (int) $obj->last_http_code : null,
+			'error' => $obj->last_error !== null ? (string) $obj->last_error : null,
+		);
 	}
 
 	/**
@@ -222,6 +341,7 @@ class DolibridgeDeliveryWorker
 		// The per-call timeout arguments only exist since Dolibarr 22.0. Older
 		// versions ignore the extra arguments and fall back to their global
 		// timeout constants, so one call shape serves the whole supported range.
+		$timeout = $this->timeout();
 		$response = getURLContent(
 			(string) $delivery->url,
 			'POSTALREADYFORMATED',
@@ -231,8 +351,8 @@ class DolibridgeDeliveryWorker
 			array('http', 'https'),
 			$localurl,
 			-1,
-			self::TIMEOUT,
-			self::TIMEOUT
+			$timeout,
+			$timeout
 		);
 
 		$httpCode = isset($response['http_code']) ? (int) $response['http_code'] : 0;
