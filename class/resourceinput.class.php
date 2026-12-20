@@ -274,6 +274,50 @@ class RestplusResourceInput extends RestplusInvoiceInput
 	}
 
 	/**
+	 * Build the business expense create input.
+	 */
+	public static function businessExpense(): self
+	{
+		$validator = static function (array $data): array {
+			if (isset($data['amount']) && is_numeric($data['amount']) && (int) $data['amount'] <= 0) {
+				return ["Field 'amount' must be a positive integer number of minor units"];
+			}
+			return [];
+		};
+		return new self([
+			'label' => self::TYPE_STRING,
+			'amount' => self::TYPE_MONEY,
+			'date' => self::TYPE_DATE,
+			'category' => self::TYPE_STRING,
+			'project' => self::TYPE_INT,
+			'notes' => self::TYPE_STRING,
+			'entity' => self::TYPE_INT,
+		], [], ['label', 'amount', 'date'], $validator);
+	}
+
+	/**
+	 * Build the business expense update input.
+	 */
+	public static function businessExpenseUpdate(): self
+	{
+		$validator = static function (array $data): array {
+			if (isset($data['amount']) && is_numeric($data['amount']) && (int) $data['amount'] <= 0) {
+				return ["Field 'amount' must be a positive integer number of minor units"];
+			}
+			return [];
+		};
+		return new self([
+			'label' => self::TYPE_STRING,
+			'amount' => self::TYPE_MONEY,
+			'date' => self::TYPE_DATE,
+			'category' => self::TYPE_STRING,
+			'project' => self::TYPE_INT,
+			'notes' => self::TYPE_STRING,
+			'entity' => self::TYPE_INT,
+		], [], [], $validator);
+	}
+
+	/**
 	 * Build the tax rate create input.
 	 */
 	public static function taxRate(): self

@@ -79,6 +79,9 @@ class RestplusWebhookEnqueue
 	public const EVENT_EXPENSE_APPROVED = 'expense.approved';
 	public const EVENT_EXPENSE_PAID = 'expense.paid';
 	public const EVENT_INVOICE_SENT = 'invoice.sent';
+	public const EVENT_BUSINESS_EXPENSE_CREATED = 'businessexpense.created';
+	public const EVENT_BUSINESS_EXPENSE_UPDATED = 'businessexpense.updated';
+	public const EVENT_BUSINESS_EXPENSE_DELETED = 'businessexpense.deleted';
 
 	/**
 	 * @var string Test event sent by the admin ping button, not trigger-derived
@@ -144,6 +147,15 @@ class RestplusWebhookEnqueue
 		'EXPENSE_REPORT_APPROVE' => self::EVENT_EXPENSE_APPROVED,
 		'EXPENSE_REPORT_PAID' => self::EVENT_EXPENSE_PAID,
 		'BILL_SENTBYMAIL' => self::EVENT_INVOICE_SENT,
+	];
+
+	/**
+	 * @var array<int,string> Event types emitted by module-owned resources
+	 */
+	public const API_EVENT_TYPES = [
+		self::EVENT_BUSINESS_EXPENSE_CREATED,
+		self::EVENT_BUSINESS_EXPENSE_UPDATED,
+		self::EVENT_BUSINESS_EXPENSE_DELETED,
 	];
 
 	/**
@@ -255,6 +267,7 @@ class RestplusWebhookEnqueue
 			'payment' => $this->serializer->serializePayment($object),
 			'product' => $this->serializer->serializeProduct($object),
 			'expensereport' => $this->serializer->serializeExpense($object),
+			'businessexpense' => $this->serializer->serializeBusinessExpense($object),
 			default => throw new InvalidArgumentException('No serializer for element '.$element),
 		};
 	}

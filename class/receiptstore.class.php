@@ -50,27 +50,47 @@ class RestplusReceiptStore
 	}
 
 	/**
-	 * Directory holding the receipts of one expense report.
+	 * Reduce a storage namespace to a safe directory segment.
 	 *
-	 * @param int $expenseId Expense report rowid
+	 * @param string $namespace Caller supplied namespace
+	 * @return string Safe segment, empty when neither letters nor digits remain
+	 */
+	private static function sanitizeNamespace(string $namespace): string
+	{
+		return (string) preg_replace('/[^a-z0-9_-]/', '', strtolower($namespace));
+	}
+
+	/**
+	 * Directory holding the receipts of one resource.
+	 *
+	 * The default namespace keeps the historical path for employee expense
+	 * reports; other resources use their own segment so equal rowids never share files.
+	 *
+	 * @param int    $expenseId Resource rowid
+	 * @param string $namespace Resource namespace, defaults to expenses
 	 * @return string Absolute directory path
 	 */
-	public static function directory(int $expenseId): string
+	public static function directory(int $expenseId, string $namespace = 'expenses'): string
 	{
-		return DOL_DATA_ROOT.'/restplus/receipts/'.((int) $expenseId);
+		$safe = self::sanitizeNamespace($namespace);
+		if ($safe === '' || $safe === 'expenses') {
+			return DOL_DATA_ROOT.'/restplus/receipts/'.((int) $expenseId);
+		}
+		return DOL_DATA_ROOT.'/restplus/receipts/'.$safe.'/'.((int) $expenseId);
 	}
 
 	/**
 	 * Decode and persist a base64 receipt.
 	 *
-	 * @param int    $expenseId Expense report rowid
+	 * @param int    $expenseId Resource rowid
 	 * @param string $filename  Caller filename
 	 * @param string $content   Base64 encoded content
+	 * @param string $namespace Storage namespace
 	 * @return array{filename: string, size: int}
 	 * @throws RestException 400 On invalid base64 or oversized content
 	 * @throws RestException 500 When the directory or file cannot be written
 	 */
-	public static function save(int $expenseId, string $filename, string $content): array
+	public static function save(int $expenseId, string $filename, string $content, string $namespace = 'expenses'): array
 	{
 		$safeName = self::sanitizeFilename($filename);
 		$bytes = base64_decode($content, true);
@@ -81,7 +101,7 @@ class RestplusReceiptStore
 			throw new RestException(400, 'Receipt exceeds the maximum allowed size');
 		}
 
-		$directory = self::directory($expenseId);
+		$directory = self::directory($expenseId, $namespace);
 		if (!is_dir($directory) && !dol_mkdir($directory)) {
 			throw new RestException(500, 'Unable to create the receipt directory');
 		}
@@ -96,15 +116,16 @@ class RestplusReceiptStore
 	/**
 	 * Resolve a receipt path inside the report directory.
 	 *
-	 * @param int    $expenseId Expense report rowid
+	 * @param int    $expenseId Resource rowid
 	 * @param string $filename  Caller filename
+	 * @param string $namespace Storage namespace
 	 * @return string Absolute path of an existing file
 	 * @throws RestException 404 When the file does not exist
 	 */
-	public static function path(int $expenseId, string $filename): string
+	public static function path(int $expenseId, string $filename, string $namespace = 'expenses'): string
 	{
 		$safeName = self::sanitizeFilename($filename);
-		$path = self::directory($expenseId).'/'.$safeName;
+		$path = self::directory($expenseId, $namespace).'/'.$safeName;
 		if (!is_file($path)) {
 			throw new RestException(404, 'Receipt not found');
 		}
@@ -114,12 +135,13 @@ class RestplusReceiptStore
 	/**
 	 * List stored receipt names of one expense report.
 	 *
-	 * @param int $expenseId Expense report rowid
+	 * @param int    $expenseId Resource rowid
+	 * @param string $namespace Storage namespace
 	 * @return array<int,string> Safe filenames
 	 */
-	public static function listFiles(int $expenseId): array
+	public static function listFiles(int $expenseId, string $namespace = 'expenses'): array
 	{
-		$directory = self::directory($expenseId);
+		$directory = self::directory($expenseId, $namespace);
 		if (!is_dir($directory)) {
 			return array();
 		}
@@ -131,5 +153,29 @@ class RestplusReceiptStore
 		}
 		sort($files);
 		return $files;
+	}
+
+	/**
+	 * Remove every stored receipt of one resource.
+	 *
+	 * Names come from the directory itself, never from a request, so only
+	 * files created by save() are unlinked.
+	 *
+	 * @param int    $expenseId Resource rowid
+	 * @param string $namespace Storage namespace
+	 * @return void
+	 */
+	public static function remove(int $expenseId, string $namespace = 'expenses'): void
+	{
+		$directory = self::directory($expenseId, $namespace);
+		if (!is_dir($directory)) {
+			return;
+		}
+		foreach ((array) scandir($directory) as $entry) {
+			if (is_string($entry) && $entry !== '.' && $entry !== '..' && is_file($directory.'/'.$entry)) {
+				@unlink($directory.'/'.$entry);
+			}
+		}
+		@rmdir($directory);
 	}
 }

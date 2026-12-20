@@ -442,6 +442,22 @@ class RestplusSerializer
 	/**
 	 * @var array<string,string> Map of source property to conversion type
 	 */
+	private const BUSINESS_EXPENSE_WHITELIST = [
+		'id' => 'int',
+		'label' => 'string',
+		'category' => 'string',
+		// Table stores minor units directly, no conversion needed.
+		'amount' => 'minor',
+		'date' => 'date',
+		'project' => 'int',
+		'notes' => 'string',
+		'date_creation' => 'date',
+		'date_modification' => 'date',
+	];
+
+	/**
+	 * @var array<string,string> Map of source property to conversion type
+	 */
 	private const EXPENSE_WHITELIST = [
 		'id' => 'int',
 		'ref' => 'string',
@@ -862,6 +878,30 @@ class RestplusSerializer
 	}
 
 	/**
+	 * Serialize a business expense row.
+	 *
+	 * @param object $expense Business expense row object
+	 * @return array<string,mixed>
+	 */
+	public function serializeBusinessExpense(object $expense): array
+	{
+		return $this->serializeWithWhitelist($expense, self::BUSINESS_EXPENSE_WHITELIST);
+	}
+
+	/**
+	 * @param array<int,object> $expenses Business expense row objects
+	 * @return array<int,array<string,mixed>>
+	 */
+	public function serializeBusinessExpenseList(array $expenses): array
+	{
+		$result = [];
+		foreach ($expenses as $expense) {
+			$result[] = $this->serializeBusinessExpense($expense);
+		}
+		return $result;
+	}
+
+	/**
 	 * Serialize an expense report business object.
 	 *
 	 * @param object $expense ExpenseReport instance or stdClass mock
@@ -956,6 +996,8 @@ class RestplusSerializer
 			// round($v * 100) drops half cents once the product exceeds the float
 			// precision. number_format rounds the decimal string instead.
 			'money' => (int) str_replace('.', '', number_format((float) $value, 2, '.', '')),
+			// Already stored in minor units (module-owned tables).
+			'minor' => (int) $value,
 		};
 	}
 }

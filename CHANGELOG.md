@@ -7,6 +7,7 @@ TAG: `NEW`, `FIX`, `CHANGE`, `PERF`, `SEC`, `DEPRECATE`, `REMOVE`.
 
 ## Unreleased
 
+- [NEW] API: simple business expenses CRUD with module-owned storage, categories listing, receipt upload and raw download, idempotency, rate limiting, and businessexpense.* webhook events; amounts stored as integer minor units and module-declared restplus rights. #33
 - [SEC] API: tax rate single-read, update and delete now filter on entity IN (0, current), because fetchTaxRateRow had no entity clause and allowed cross-entity read and admin cross-entity modify on llx_c_tva. #32
 - [NEW] API: proposals CRUD with nested lines, validate, close, convert-to-invoice and send actions, plus proposal.* webhook events. #26
 - [NEW] API: payments CRUD with invoice linking and receipt send, plus payment.* webhook events. #27

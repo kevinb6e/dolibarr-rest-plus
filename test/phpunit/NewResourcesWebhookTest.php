@@ -100,6 +100,31 @@ final class NewResourcesWebhookTest extends TestCase
 		$this->assertSame(2000, $out['total_ttc']);
 	}
 
+	public function testBusinessExpenseEventsAndDispatch(): void
+	{
+		$this->assertSame('businessexpense.created', RestplusWebhookEnqueue::EVENT_BUSINESS_EXPENSE_CREATED);
+		$this->assertSame('businessexpense.updated', RestplusWebhookEnqueue::EVENT_BUSINESS_EXPENSE_UPDATED);
+		$this->assertSame('businessexpense.deleted', RestplusWebhookEnqueue::EVENT_BUSINESS_EXPENSE_DELETED);
+
+		$expense = new stdClass();
+		$expense->element = 'businessexpense';
+		$expense->id = 11;
+		$expense->label = 'Hosting';
+		$expense->amount = 12345;
+		$expense->date = 1767607200;
+		$expense->category = 'Infrastructure';
+		$expense->project = 2;
+		$expense->notes = 'Annual';
+		$out = $this->enqueue->serializeForEvent('businessexpense.created', $expense);
+		$this->assertSame(12345, $out['amount']);
+		$this->assertSame('2026-01-05T10:00:00Z', $out['date']);
+		$this->assertArrayNotHasKey('element', $out);
+
+		$deleted = $this->enqueue->serializeForEvent('businessexpense.deleted', $expense);
+		$this->assertSame(['id', 'ref', 'type'], array_keys($deleted));
+		$this->assertSame('businessexpense', $deleted['type']);
+	}
+
 	public function testDeleteEventShrinksToIdentity(): void
 	{
 		$proposal = new stdClass();

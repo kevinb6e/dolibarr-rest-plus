@@ -71,6 +71,11 @@ final class OpenApiSpecTest extends TestCase
 		'/restplus/v1/expenses/{id}/receipts/{file}' => 'get',
 		'/restplus/v1/tax-rates' => 'get,post',
 		'/restplus/v1/tax-rates/{id}' => 'get,put,delete',
+		'/restplus/v1/business-expenses' => 'get,post',
+		'/restplus/v1/business-expenses/{id}' => 'get,put,delete',
+		'/restplus/v1/business-expenses/categories' => 'get',
+		'/restplus/v1/business-expenses/{id}/receipt' => 'post',
+		'/restplus/v1/business-expenses/{id}/receipt/{file}' => 'get',
 	];
 
 	/** @var array<string> POST routes that honor the Idempotency-Key header */
@@ -99,6 +104,8 @@ final class OpenApiSpecTest extends TestCase
 		'/restplus/v1/expenses/{id}/approve',
 		'/restplus/v1/expenses/{id}/pay',
 		'/restplus/v1/expenses/{id}/receipts',
+		'/restplus/v1/business-expenses',
+		'/restplus/v1/business-expenses/{id}/receipt',
 	];
 
 	private static function spec(): array
@@ -178,7 +185,7 @@ final class OpenApiSpecTest extends TestCase
 	{
 		$spec = self::spec();
 		$schemas = $spec['components']['schemas'] ?? [];
-		foreach (['Invoice', 'InvoiceLine', 'Thirdparty', 'Contact', 'RecurringInvoice', 'Order', 'OrderLine', 'Proposal', 'ProposalLine', 'Payment', 'Product', 'Expense', 'ExpenseLine', 'TaxRate', 'Error', 'WebhookEvent'] as $name) {
+		foreach (['Invoice', 'InvoiceLine', 'Thirdparty', 'Contact', 'RecurringInvoice', 'Order', 'OrderLine', 'Proposal', 'ProposalLine', 'Payment', 'Product', 'Expense', 'ExpenseLine', 'TaxRate', 'BusinessExpense', 'BusinessExpenseInput', 'Error', 'WebhookEvent'] as $name) {
 			$this->assertArrayHasKey($name, $schemas, "Missing component schema $name");
 		}
 	}

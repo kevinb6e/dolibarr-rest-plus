@@ -133,6 +133,30 @@ final class NewResourcesSerializerTest extends TestCase
 		$this->assertArrayNotHasKey('db', $out);
 	}
 
+	public function testBusinessExpenseOutputKeepsMinorUnitsAndDates(): void
+	{
+		$expense = $this->mock([
+			'id' => 9,
+			'label' => 'Hosting',
+			'category' => 'Infrastructure',
+			'amount' => 12345,
+			'date' => '2026-12-20 10:30:00',
+			'project' => 4,
+			'notes' => 'Annual invoice',
+			'date_creation' => '2026-12-20 10:30:00',
+			'date_modification' => '2026-12-20 11:00:00',
+			'db' => new stdClass(),
+		]);
+
+		$out = $this->serializer->serializeBusinessExpense($expense);
+
+		$this->assertSame(9, $out['id']);
+		$this->assertSame(12345, $out['amount']);
+		$this->assertSame('2026-12-20T10:30:00Z', $out['date']);
+		$this->assertSame(4, $out['project']);
+		$this->assertArrayNotHasKey('db', $out);
+	}
+
 	public function testTaxRateOutputShape(): void
 	{
 		$rate = $this->mock(['id' => 1, 'code' => 'FR20', 'taux' => 20.0, 'active' => 1, 'note' => 'Standard']);

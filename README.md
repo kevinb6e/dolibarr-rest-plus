@@ -103,11 +103,11 @@ and the admin setup page). The page serves Swagger UI with the spec URL rewritte
 to the current Dolibarr instance, and prompts for your `DOLAPIKEY` to enable
 "Try it out" directly from the browser.
 
-**Resources:** invoices (with actions) · proposals · payments · products · thirdparties (with stats) · expenses (with receipts) · tax-rates · recurring-invoices · orders · documents/download
+**Resources:** invoices (with actions) · proposals · payments · products · thirdparties (with stats) · expenses (employee reports, with receipts) · business-expenses (simple tracking, with receipts) · tax-rates · recurring-invoices · orders · documents/download
 
 **Conventions shared by all endpoints:**
 
-- **Auth:** `DOLAPIKEY` header. Core rights reused (`facture->creer`, `societe->lire`, ...).
+- **Auth:** `DOLAPIKEY` header. Core rights reused (`facture->creer`, `societe->lire`, ...). Module-owned business expenses use `restplus` rights (`read`, `create`, `update`, `delete`).
 - **Money:** integer minor units (cents). Send `1999` for 19.99.
 - **Dates:** ISO 8601 UTC out. Input accepts epoch, `Y-m-d H:i:s`, or ISO 8601.
 - **Errors:** core `RestException` format via Restler.
@@ -134,10 +134,10 @@ curl -X POST https://example.com/api/index.php/restplus/v1/orders \
 
 ## Webhooks
 
-Dolibarr triggers → signed, retried webhook deliveries. 50 event types + `ping`.
+Dolibarr triggers → signed, retried webhook deliveries. 53 event types + `ping`.
 
 **Event types:** `invoice.*` (9) · `proposal.*` (7) · `payment.*` (4) · `product.*` (3) ·
-`expense.*` (6) · `thirdparty.*` (5) · `contact.*` (4) · `recurringinvoice.*` (3) · `order.*` (9) · `ping`
+`expense.*` (6) · `businessexpense.*` (3) · `thirdparty.*` (5) · `contact.*` (4) · `recurringinvoice.*` (3) · `order.*` (9) · `ping`
 
 **Envelope** (Stripe-style):
 
@@ -225,7 +225,7 @@ Zero-match **list** → 200 `[]`. Zero-match **single read** → 404.
 - [`openapi.yaml`](openapi.yaml) / [`openapi.json`](openapi.json) — OpenAPI 3.1 spec
 - [`AGENTS.md`](AGENTS.md) — development conventions (ponytail + caveman principles)
 - [`docs/SPEC.md`](docs/SPEC.md) — approved specification
-- [`docs/adr/`](docs/adr/) — architecture decision records (7)
+- [`docs/adr/`](docs/adr/) — architecture decision records (8)
 - [`docs/upstream-issues.md`](docs/upstream-issues.md) — upstream Dolibarr issues filed
 - [`CHANGELOG.md`](CHANGELOG.md) — release notes
 - [`CONTRIBUTING.md`](CONTRIBUTING.md) — how to contribute

@@ -84,6 +84,38 @@ final class ResourceInputTest extends TestCase
 		$this->assertContains("Unknown field 'bogus' on line 0", $errors);
 	}
 
+	public function testBusinessExpenseRequiresLabelAmountDateAndPositiveAmount(): void
+	{
+		$input = RestplusResourceInput::businessExpense();
+		$errors = $input->collectErrors(['amount' => 0]);
+		$this->assertContains("Field 'label' is mandatory", $errors);
+		$this->assertContains("Field 'date' is mandatory", $errors);
+		$this->assertContains("Field 'amount' must be a positive integer number of minor units", $errors);
+		$this->assertContains("Unknown field 'bogus'", $input->collectErrors(['label' => 'x', 'amount' => 100, 'date' => '2026-12-20', 'bogus' => 1]));
+	}
+
+	public function testBusinessExpenseAcceptsCreateAndUpdateShapes(): void
+	{
+		$input = RestplusResourceInput::businessExpense();
+		$this->assertSame([], $input->collectErrors([
+			'label' => 'Office chair',
+			'amount' => 19999,
+			'date' => '2026-12-20',
+			'category' => 'Office',
+			'project' => 3,
+			'notes' => 'Replacement',
+		]));
+		$this->assertSame([], $input->collectUpdateErrors(['label' => 'Desk']));
+		$this->assertContains("Field 'amount' must be a positive integer number of minor units", $input->collectUpdateErrors(['amount' => 0]));
+	}
+
+	public function testBusinessExpenseMoneyStaysExactMinorUnits(): void
+	{
+		$input = RestplusResourceInput::businessExpense();
+		$this->assertSame([], $input->collectErrors(['label' => 'x', 'amount' => 12345, 'date' => '2026-12-20']));
+		$this->assertContains("Field 'amount' must be an integer number of minor units", $input->collectErrors(['label' => 'x', 'amount' => 12.5, 'date' => '2026-12-20']));
+	}
+
 	public function testTaxRateRequiresCodeAndTaux(): void
 	{
 		$input = RestplusResourceInput::taxRate();

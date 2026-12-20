@@ -35,6 +35,7 @@ require_once __DIR__.'/listquery.class.php';
 require_once __DIR__.'/compat.class.php';
 require_once __DIR__.'/resourceinput.class.php';
 require_once __DIR__.'/receiptstore.class.php';
+require_once __DIR__.'/webhookenqueue.class.php';
 
 /**
  * API class for the Restplus bridge endpoints.
@@ -598,6 +599,30 @@ require_once __DIR__.'/receiptstore.class.php';
  *     @OA\Property(property="active", type="integer"),
  *     @OA\Property(property="note", type="string")
  * )
+ * @OA\Schema(
+ *     schema="BusinessExpense",
+ *     description="Serialized business expense. Amount is integer minor units, dates ISO 8601 UTC.",
+ *     @OA\Property(property="id", type="integer"),
+ *     @OA\Property(property="label", type="string"),
+ *     @OA\Property(property="category", type="string"),
+ *     @OA\Property(property="amount", type="integer", description="Minor units"),
+ *     @OA\Property(property="date", type="string", format="date-time"),
+ *     @OA\Property(property="project", type="integer"),
+ *     @OA\Property(property="notes", type="string"),
+ *     @OA\Property(property="date_creation", type="string", format="date-time"),
+ *     @OA\Property(property="date_modification", type="string", format="date-time")
+ * )
+ * @OA\Schema(
+ *     schema="BusinessExpenseInput",
+ *     description="Business expense create or update input. Amount is integer minor units. Unknown fields are rejected with 400.",
+ *     required={"label","amount","date"},
+ *     @OA\Property(property="label", type="string"),
+ *     @OA\Property(property="amount", type="integer", description="Minor units"),
+ *     @OA\Property(property="date", type="string"),
+ *     @OA\Property(property="category", type="string"),
+ *     @OA\Property(property="project", type="integer"),
+ *     @OA\Property(property="notes", type="string")
+ * )
  */
 class Restplus extends DolibarrApi
 {
@@ -703,6 +728,18 @@ class Restplus extends DolibarrApi
 		'rowid' => 't.rowid',
 		'code' => 't.code',
 		'taux' => 't.taux',
+	];
+
+	/** @var string Route identifier scoping idempotency keys for business expense creation */
+	private const IDEMPOTENCY_ENDPOINT_BUSINESS_EXPENSE = 'v1/business-expenses';
+
+	/** @var array<string,string> Business expense list sort whitelist, public name to SQL column */
+	private const BUSINESS_EXPENSE_SORTFIELDS = [
+		'rowid' => 't.rowid',
+		'label' => 't.label',
+		'category' => 't.category',
+		'amount' => 't.amount',
+		'date' => 't.date_expense',
 	];
 
 	/**
@@ -6348,6 +6385,553 @@ class Restplus extends DolibarrApi
 			throw new RestException(403, 'Access not allowed on expense report for login '.DolibarrApiAccess::$user->login);
 		}
 		$path = RestplusReceiptStore::path((int) $id, (string) $file);
+		$filename = basename($path);
+		header('Content-Type: '.dol_mimetype($filename));
+		header('Content-Disposition: '.RestplusDocumentDownload::buildContentDisposition($filename));
+		header('Content-Length: '.((int) filesize($path)));
+		readfileLowMemory($path);
+		exit;
+	}
+
+	/**
+	 * Fetch one business expense row.
+	 *
+	 * @param int $id Business expense rowid
+	 * @return object Row with public aliases
+	 * @throws RestException 404 or 503
+	 */
+	private function fetchBusinessExpenseRow(int $id): object
+	{
+		global $conf;
+		$sql = 'SELECT t.rowid AS id, t.label, t.category, t.amount, t.date_expense AS date,';
+		$sql .= ' t.fk_project AS project, t.notes, t.date_creation, t.date_modification';
+		$sql .= ' FROM '.$this->db->prefix().'restplus_businessexpense AS t';
+		$sql .= ' WHERE t.rowid = '.((int) $id);
+		$sql .= ' AND t.entity IN (0, '.((int) $conf->entity).')';
+		$resql = $this->db->query($sql);
+		if (!$resql) {
+			throw new RestException(503, 'Error when retrieving business expense');
+		}
+		$obj = $this->db->fetch_object($resql);
+		$this->db->free($resql);
+		if (!$obj) {
+			throw new RestException(404, 'Business expense with id='.((int) $id).' not found');
+		}
+		return $obj;
+	}
+
+	/**
+	 * Enforce module rights and block external users.
+	 *
+	 * Business expenses belong to the company, not to a thirdparty, so an
+	 * external user must never reach them through the thirdparty perimeter.
+	 *
+	 * @param string $permission Right name: read, create, update or delete
+	 * @return void
+	 * @throws RestException 403
+	 */
+	private function requireBusinessExpenseRight(string $permission): void
+	{
+		if (!DolibarrApiAccess::$user->hasRight('restplus', $permission)) {
+			throw new RestException(403, 'Insufficient rights');
+		}
+		if ((int) DolibarrApiAccess::$user->socid > 0) {
+			throw new RestException(403, 'Business expenses are not accessible to external users');
+		}
+	}
+
+	/**
+	 * Enqueue a business expense webhook event without failing the write.
+	 *
+	 * @param string $eventType Event type
+	 * @param object $row       Business expense row
+	 * @return void
+	 */
+	private function enqueueBusinessExpenseEvent(string $eventType, object $row): void
+	{
+		try {
+			$object = new stdClass();
+			$object->element = 'businessexpense';
+			$object->id = isset($row->id) ? (int) $row->id : 0;
+			$object->label = isset($row->label) ? (string) $row->label : '';
+			$object->ref = $object->label;
+			$object->category = isset($row->category) ? (string) $row->category : '';
+			$object->amount = isset($row->amount) ? (int) $row->amount : 0;
+			$object->date = isset($row->date) ? $row->date : null;
+			$object->project = isset($row->project) ? (int) $row->project : 0;
+			$object->notes = isset($row->notes) ? (string) $row->notes : null;
+			$object->date_creation = isset($row->date_creation) ? $row->date_creation : null;
+			$object->date_modification = isset($row->date_modification) ? $row->date_modification : null;
+			$enqueue = new RestplusWebhookEnqueue($this->db);
+			$enqueue->enqueueEvent($eventType, $object);
+		} catch (Throwable $e) {
+			// The write already succeeded; webhook queueing must never undo it.
+			dol_syslog(__METHOD__.' Failed to enqueue '.$eventType.': '.$e->getMessage(), LOG_ERR);
+		}
+	}
+
+	/**
+	 * List business expenses with paging, filtering and sorting.
+	 *
+	 * @return array{data: array<int,array<string,mixed>>, meta: array{paging: array<string,mixed>}}
+	 *
+	 * @url GET v1/business-expenses
+	 *
+	 * @throws RestException 400 Bad list parameter
+	 * @throws RestException 403 Rights missing
+	 * @throws RestException 503 Database error
+	 *
+	 * @OA\Get(
+	 *     path="/restplus/v1/business-expenses",
+	 *     summary="List business expenses with paging, filtering and sorting",
+	 *     @OA\Parameter(name="page", in="query", @OA\Schema(type="integer", minimum=0)),
+	 *     @OA\Parameter(name="pageSize", in="query", @OA\Schema(type="integer", minimum=1, maximum=1000)),
+	 *     @OA\Parameter(name="category", in="query", @OA\Schema(type="string")),
+	 *     @OA\Parameter(name="project", in="query", @OA\Schema(type="integer")),
+	 *     @OA\Parameter(name="date_from", in="query", description="Inclusive start date", @OA\Schema(type="string")),
+	 *     @OA\Parameter(name="date_to", in="query", description="Inclusive end date", @OA\Schema(type="string")),
+	 *     @OA\Parameter(name="sortfield", in="query", @OA\Schema(type="string", enum={"rowid","label","category","amount","date"})),
+	 *     @OA\Parameter(name="sortorder", in="query", @OA\Schema(type="string", enum={"ASC","DESC"})),
+	 *     @OA\Response(response=200, description="Paged business expense list",
+	 *         @OA\JsonContent(type="object",
+	 *             @OA\Property(property="data", type="array", @OA\Items(ref="#/components/schemas/BusinessExpense")),
+	 *             @OA\Property(property="meta", type="object", @OA\Property(property="paging", ref="#/components/schemas/Paging"))
+	 *         )
+	 *     ),
+	 *     @OA\Response(response=400, description="Bad value for a list parameter", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=403, description="Rights missing", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=503, description="Database error", @OA\JsonContent(ref="#/components/schemas/Error"))
+	 * )
+	 */
+	public function getBusinessExpenseList()
+	{
+		global $conf;
+		$this->requireBusinessExpenseRight('read');
+		$page = RestplusListQuery::normalizePage(GETPOSTINT('page'));
+		$pageSize = RestplusListQuery::normalizePageSize(GETPOSTINT('pageSize'));
+		$category = GETPOST('category', 'nohtml');
+		$project = GETPOSTINT('project');
+		$dateFromRaw = GETPOST('date_from', 'nohtml');
+		$dateToRaw = GETPOST('date_to', 'nohtml');
+		$sortfield = RestplusListQuery::normalizeSortfield(GETPOST('sortfield', 'nohtml'), self::BUSINESS_EXPENSE_SORTFIELDS, 'rowid');
+		$sortorder = RestplusListQuery::normalizeSortorder(GETPOST('sortorder', 'nohtml'));
+
+		$dateFrom = null;
+		if ($dateFromRaw !== '') {
+			$dateFrom = RestplusDateNormalizer::fromInput($dateFromRaw);
+			if ($dateFrom === null) {
+				throw new RestException(400, 'Bad value for parameter date_from');
+			}
+		}
+		$dateTo = null;
+		if ($dateToRaw !== '') {
+			$dateTo = RestplusDateNormalizer::fromInput($dateToRaw);
+			if ($dateTo === null) {
+				throw new RestException(400, 'Bad value for parameter date_to');
+			}
+		}
+		if ($dateFrom !== null && $dateTo !== null && $dateFrom > $dateTo) {
+			throw new RestException(400, 'date_from must not be after date_to');
+		}
+
+		$sql = 'SELECT t.rowid AS id, t.label, t.category, t.amount, t.date_expense AS date,';
+		$sql .= ' t.fk_project AS project, t.notes, t.date_creation, t.date_modification';
+		$sql .= ' FROM '.$this->db->prefix().'restplus_businessexpense AS t';
+		$sql .= ' WHERE t.entity IN (0, '.((int) $conf->entity).')';
+		if ($category !== '') {
+			$sql .= " AND t.category = '".$this->db->escape($category)."'";
+		}
+		if ($project > 0) {
+			$sql .= ' AND t.fk_project = '.((int) $project);
+		}
+		if ($dateFrom !== null) {
+			$sql .= " AND t.date_expense >= '".$this->db->escape($this->db->idate($dateFrom))."'";
+		}
+		if ($dateTo !== null) {
+			$sql .= " AND t.date_expense <= '".$this->db->escape($this->db->idate($dateTo))."'";
+		}
+		$sqlTotals = str_replace('SELECT t.rowid AS id', 'SELECT COUNT(t.rowid) as total', $sql);
+		$sql .= $this->db->order($sortfield, $sortorder);
+		$sql .= $this->db->plimit($pageSize, $pageSize * $page);
+
+		$resql = $this->db->query($sql);
+		if (!$resql) {
+			dol_syslog(__METHOD__.' SQL error when retrieving business expense list: '.$this->db->lasterror(), LOG_ERR);
+			throw new RestException(503, 'Error when retrieving business expense list');
+		}
+		$rows = array();
+		while ($obj = $this->db->fetch_object($resql)) {
+			$rows[] = $obj;
+		}
+		$this->db->free($resql);
+
+		$resqlTotals = $this->db->query($sqlTotals);
+		if (!$resqlTotals) {
+			dol_syslog(__METHOD__.' SQL error when counting business expense list: '.$this->db->lasterror(), LOG_ERR);
+			throw new RestException(503, 'Error when retrieving business expense list');
+		}
+		$totalObj = $this->db->fetch_object($resqlTotals);
+		$total = $totalObj ? (int) $totalObj->total : 0;
+		$this->db->free($resqlTotals);
+
+		return array(
+			'data' => $this->serializer->serializeBusinessExpenseList($rows),
+			'meta' => array(
+				'paging' => RestplusListQuery::buildPaging(
+					$page,
+					$pageSize,
+					$total,
+					$this->listBaseUrl('v1/business-expenses'),
+					$this->currentListParams(array('category', 'project', 'date_from', 'date_to', 'sortfield', 'sortorder', 'pageSize'))
+				),
+			),
+		);
+	}
+
+	/**
+	 * List distinct business expense categories of the current entity.
+	 *
+	 * @return array{data: array<int,string>}
+	 *
+	 * @url GET v1/business-expenses/categories
+	 *
+	 * @throws RestException 403 Rights missing
+	 * @throws RestException 503 Database error
+	 *
+	 * @OA\Get(
+	 *     path="/restplus/v1/business-expenses/categories",
+	 *     summary="List business expense categories in use",
+	 *     @OA\Response(response=200, description="Category names",
+	 *         @OA\JsonContent(type="object",
+	 *             @OA\Property(property="data", type="array", @OA\Items(type="string"))
+	 *         )
+	 *     ),
+	 *     @OA\Response(response=403, description="Rights missing", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=503, description="Database error", @OA\JsonContent(ref="#/components/schemas/Error"))
+	 * )
+	 */
+	public function getBusinessExpenseCategories()
+	{
+		global $conf;
+		$this->requireBusinessExpenseRight('read');
+		$sql = 'SELECT DISTINCT t.category FROM '.$this->db->prefix().'restplus_businessexpense AS t';
+		$sql .= " WHERE t.entity IN (0, ".((int) $conf->entity).") AND t.category <> ''";
+		$sql .= ' ORDER BY t.category ASC';
+		$resql = $this->db->query($sql);
+		if (!$resql) {
+			dol_syslog(__METHOD__.' SQL error when retrieving business expense categories: '.$this->db->lasterror(), LOG_ERR);
+			throw new RestException(503, 'Error when retrieving business expense categories');
+		}
+		$categories = array();
+		while ($obj = $this->db->fetch_object($resql)) {
+			$categories[] = (string) $obj->category;
+		}
+		$this->db->free($resql);
+		return array('data' => $categories);
+	}
+
+	/**
+	 * Get one business expense.
+	 *
+	 * @param int $id Business expense rowid
+	 * @return array<string,mixed> Serialized business expense
+	 *
+	 * @url GET v1/business-expenses/{id}
+	 *
+	 * @throws RestException 403 Rights missing or external user
+	 * @throws RestException 404 Business expense not found
+	 * @throws RestException 503 Database error
+	 *
+	 * @OA\Get(
+	 *     path="/restplus/v1/business-expenses/{id}",
+	 *     summary="Get one business expense",
+	 *     @OA\Parameter(name="id", in="path", required=true, @OA\Schema(type="integer")),
+	 *     @OA\Response(response=200, description="Serialized business expense", @OA\JsonContent(ref="#/components/schemas/BusinessExpense")),
+	 *     @OA\Response(response=403, description="Rights missing", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=404, description="Business expense not found", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=503, description="Database error", @OA\JsonContent(ref="#/components/schemas/Error"))
+	 * )
+	 */
+	public function getBusinessExpense($id)
+	{
+		$this->requireBusinessExpenseRight('read');
+		return $this->serializer->serializeBusinessExpense($this->fetchBusinessExpenseRow((int) $id));
+	}
+
+	/**
+	 * Create a business expense.
+	 *
+	 * @param array $request_data Business expense fields
+	 * @return array<string,mixed> Serialized business expense
+	 *
+	 * @url POST v1/business-expenses
+	 * @status 201
+	 *
+	 * @throws RestException 400 Validation failed
+	 * @throws RestException 403 Rights missing
+	 * @throws RestException 409 Idempotency key already being processed
+	 * @throws RestException 422 Idempotency key reused with a different payload
+	 * @throws RestException 500 Creation failed
+	 *
+	 * @OA\Post(
+	 *     path="/restplus/v1/business-expenses",
+	 *     summary="Create a business expense",
+	 *     @OA\Parameter(name="Idempotency-Key", in="header", @OA\Schema(type="string")),
+	 *     @OA\RequestBody(required=true, @OA\JsonContent(ref="#/components/schemas/BusinessExpenseInput")),
+	 *     @OA\Response(response=201, description="Serialized business expense", @OA\JsonContent(ref="#/components/schemas/BusinessExpense")),
+	 *     @OA\Response(response=400, description="Validation failed", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=403, description="Rights missing", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=409, description="Idempotency key already being processed", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=422, description="Idempotency key reused with a different payload", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=500, description="Creation failed", @OA\JsonContent(ref="#/components/schemas/Error"))
+	 * )
+	 */
+	public function postBusinessExpense($request_data = null)
+	{
+		global $conf;
+		$this->checkRateLimit();
+		$this->requireBusinessExpenseRight('create');
+		$data = is_array($request_data) ? $request_data : array();
+		return $this->idempotentPost(self::IDEMPOTENCY_ENDPOINT_BUSINESS_EXPENSE, $data, function () use ($data, $conf) {
+			$input = RestplusResourceInput::businessExpense();
+			$errors = $input->collectErrors($data);
+			if (!empty($errors)) {
+				throw new RestException(400, 'Validation failed', array('errors' => $errors));
+			}
+			if (isset($data['entity']) && ((int) $data['entity']) !== ((int) $conf->entity)) {
+				throw new RestException(403, 'Creating with entity='.((int) $data['entity']).' MUST match the entity of your API user');
+			}
+			$header = $input->normalizeHeader($data);
+			// Validation guarantees an integer count of minor units; never round-trip through float.
+			$amount = (int) $data['amount'];
+			$now = dol_now();
+			$sql = 'INSERT INTO '.$this->db->prefix().'restplus_businessexpense';
+			$sql .= ' (entity, label, category, amount, date_expense, fk_project, notes, date_creation, date_modification)';
+			$sql .= ' VALUES ('.((int) $conf->entity);
+			$sql .= ", '".$this->db->escape(sanitizeVal((string) $header['label'], 'restricthtml'))."'";
+			$sql .= ", '".$this->db->escape(sanitizeVal(isset($header['category']) ? (string) $header['category'] : '', 'restricthtml'))."'";
+			$sql .= ', '.((int) $amount);
+			$sql .= ", '".$this->db->escape($this->db->idate((int) $header['date']))."'";
+			$sql .= ', '.((int) (isset($header['project']) ? $header['project'] : 0));
+			$sql .= ", '".$this->db->escape(sanitizeVal(isset($header['notes']) ? (string) $header['notes'] : '', 'restricthtml'))."'";
+			$sql .= ", '".$this->db->escape($this->db->idate($now))."', '".$this->db->escape($this->db->idate($now))."')";
+			$this->db->begin();
+			if (!$this->db->query($sql)) {
+				$this->db->rollback();
+				throw new RestException(500, 'Error creating business expense: '.$this->db->lasterror());
+			}
+			$newId = (int) $this->db->last_insert_id($this->db->prefix().'restplus_businessexpense');
+			$row = $this->fetchBusinessExpenseRow($newId);
+			$this->enqueueBusinessExpenseEvent(RestplusWebhookEnqueue::EVENT_BUSINESS_EXPENSE_CREATED, $row);
+			$this->db->commit();
+			return $this->serializer->serializeBusinessExpense($row);
+		}, 201);
+	}
+
+	/**
+	 * Update a business expense.
+	 *
+	 * @param int $id Business expense rowid
+	 * @param array $request_data Partial business expense fields
+	 * @return array<string,mixed> Serialized business expense
+	 *
+	 * @url PUT v1/business-expenses/{id}
+	 *
+	 * @throws RestException 400 Validation failed
+	 * @throws RestException 403 Rights missing
+	 * @throws RestException 404 Business expense not found
+	 * @throws RestException 500 Update failed
+	 *
+	 * @OA\Put(
+	 *     path="/restplus/v1/business-expenses/{id}",
+	 *     summary="Update a business expense",
+	 *     @OA\Parameter(name="id", in="path", required=true, @OA\Schema(type="integer")),
+	 *     @OA\RequestBody(required=true, @OA\JsonContent(ref="#/components/schemas/BusinessExpenseInput")),
+	 *     @OA\Response(response=200, description="Serialized business expense", @OA\JsonContent(ref="#/components/schemas/BusinessExpense")),
+	 *     @OA\Response(response=400, description="Validation failed", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=403, description="Rights missing", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=404, description="Business expense not found", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=500, description="Update failed", @OA\JsonContent(ref="#/components/schemas/Error"))
+	 * )
+	 */
+	public function putBusinessExpense($id, $request_data = null)
+	{
+		global $conf;
+		$this->checkRateLimit();
+		$this->requireBusinessExpenseRight('update');
+		$data = is_array($request_data) ? $request_data : array();
+		$input = RestplusResourceInput::businessExpenseUpdate();
+		$errors = $input->collectUpdateErrors($data);
+		if (!empty($errors)) {
+			throw new RestException(400, 'Validation failed', array('errors' => $errors));
+		}
+		if (isset($data['entity']) && ((int) $data['entity']) !== ((int) $conf->entity)) {
+			throw new RestException(403, 'Updating with entity='.((int) $data['entity']).' MUST match the entity of your API user');
+		}
+		$this->fetchBusinessExpenseRow((int) $id);
+		$header = $input->normalizeHeader($data);
+		$sets = array();
+		if (array_key_exists('label', $header)) {
+			$sets[] = "label = '".$this->db->escape(sanitizeVal((string) $header['label'], 'restricthtml'))."'";
+		}
+		if (array_key_exists('category', $header)) {
+			$sets[] = "category = '".$this->db->escape(sanitizeVal((string) $header['category'], 'restricthtml'))."'";
+		}
+		if (array_key_exists('amount', $data)) {
+			$sets[] = 'amount = '.((int) $data['amount']);
+		}
+		if (array_key_exists('date', $header)) {
+			$sets[] = "date_expense = '".$this->db->escape($this->db->idate((int) $header['date']))."'";
+		}
+		if (array_key_exists('project', $header)) {
+			$sets[] = 'fk_project = '.((int) $header['project']);
+		}
+		if (array_key_exists('notes', $header)) {
+			$sets[] = "notes = '".$this->db->escape(sanitizeVal((string) $header['notes'], 'restricthtml'))."'";
+		}
+		if (!empty($sets)) {
+			$sets[] = "date_modification = '".$this->db->escape($this->db->idate(dol_now()))."'";
+			$this->db->begin();
+			$sql = 'UPDATE '.$this->db->prefix().'restplus_businessexpense SET '.implode(', ', $sets);
+			$sql .= ' WHERE rowid = '.((int) $id).' AND entity IN (0, '.((int) $conf->entity).')';
+			if (!$this->db->query($sql)) {
+				$this->db->rollback();
+				throw new RestException(500, 'Error updating business expense: '.$this->db->lasterror());
+			}
+			$row = $this->fetchBusinessExpenseRow((int) $id);
+			$this->enqueueBusinessExpenseEvent(RestplusWebhookEnqueue::EVENT_BUSINESS_EXPENSE_UPDATED, $row);
+			$this->db->commit();
+		}
+		return $this->serializer->serializeBusinessExpense($this->fetchBusinessExpenseRow((int) $id));
+	}
+
+	/**
+	 * Delete a business expense and its receipts.
+	 *
+	 * @param int $id Business expense rowid
+	 * @return array<string,mixed> Identity of the deleted resource
+	 *
+	 * @url DELETE v1/business-expenses/{id}
+	 *
+	 * @throws RestException 403 Rights missing
+	 * @throws RestException 404 Business expense not found
+	 * @throws RestException 500 Deletion failed
+	 *
+	 * @OA\Delete(
+	 *     path="/restplus/v1/business-expenses/{id}",
+	 *     summary="Delete a business expense and its receipts",
+	 *     @OA\Parameter(name="id", in="path", required=true, @OA\Schema(type="integer")),
+	 *     @OA\Response(response=200, description="Identity of the deleted resource", @OA\JsonContent(ref="#/components/schemas/DeleteResult")),
+	 *     @OA\Response(response=403, description="Rights missing", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=404, description="Business expense not found", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=500, description="Deletion failed", @OA\JsonContent(ref="#/components/schemas/Error"))
+	 * )
+	 */
+	public function deleteBusinessExpense($id)
+	{
+		global $conf;
+		$this->checkRateLimit();
+		$this->requireBusinessExpenseRight('delete');
+		$row = $this->fetchBusinessExpenseRow((int) $id);
+		$this->db->begin();
+		$sql = 'DELETE FROM '.$this->db->prefix().'restplus_businessexpense';
+		$sql .= ' WHERE rowid = '.((int) $id).' AND entity IN (0, '.((int) $conf->entity).')';
+		if (!$this->db->query($sql)) {
+			$this->db->rollback();
+			throw new RestException(500, 'Error deleting business expense: '.$this->db->lasterror());
+		}
+		$this->enqueueBusinessExpenseEvent(RestplusWebhookEnqueue::EVENT_BUSINESS_EXPENSE_DELETED, $row);
+		$this->db->commit();
+		RestplusReceiptStore::remove((int) $id, 'business-expenses');
+		return array('id' => (int) $id, 'ref' => (string) $row->label, 'deleted' => true);
+	}
+
+	/**
+	 * Upload a receipt on a business expense.
+	 *
+	 * @param int $id Business expense rowid
+	 * @param array $request_data Filename and base64 content
+	 * @return array<string,mixed> Stored receipt metadata
+	 *
+	 * @url POST v1/business-expenses/{id}/receipt
+	 * @status 201
+	 *
+	 * @throws RestException 400 Invalid filename or base64 content
+	 * @throws RestException 403 Rights missing
+	 * @throws RestException 404 Business expense not found
+	 * @throws RestException 409 Idempotency key already being processed
+	 * @throws RestException 422 Idempotency key reused with a different payload
+	 * @throws RestException 500 Storage failed
+	 *
+	 * @OA\Post(
+	 *     path="/restplus/v1/business-expenses/{id}/receipt",
+	 *     @OA\Parameter(name="Idempotency-Key", in="header", @OA\Schema(type="string")),
+	 *     summary="Upload a receipt file on a business expense",
+	 *     @OA\Parameter(name="id", in="path", required=true, @OA\Schema(type="integer")),
+	 *     @OA\RequestBody(required=true, @OA\JsonContent(type="object",
+	 *         required={"filename","content_base64"},
+	 *         @OA\Property(property="filename", type="string"),
+	 *         @OA\Property(property="content_base64", type="string", format="byte")
+	 *     )),
+	 *     @OA\Response(response=201, description="Stored receipt metadata", @OA\JsonContent(type="object",
+	 *         @OA\Property(property="id", type="integer"),
+	 *         @OA\Property(property="filename", type="string"),
+	 *         @OA\Property(property="size", type="integer")
+	 *     )),
+	 *     @OA\Response(response=400, description="Invalid receipt content", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=403, description="Rights missing", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=404, description="Business expense not found", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=409, description="Idempotency key already being processed", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=422, description="Idempotency key reused with a different payload", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=500, description="Storage failed", @OA\JsonContent(ref="#/components/schemas/Error"))
+	 * )
+	 */
+	public function postBusinessExpenseReceipt($id, $request_data = null)
+	{
+		$this->checkRateLimit();
+		$this->requireBusinessExpenseRight('update');
+		$data = is_array($request_data) ? $request_data : array();
+		return $this->idempotentPost('v1/business-expenses/'.((int) $id).'/receipt', $data, function () use ($id, $data) {
+			$this->fetchBusinessExpenseRow((int) $id);
+			$filename = isset($data['filename']) ? (string) $data['filename'] : '';
+			$content = isset($data['content_base64']) ? (string) $data['content_base64'] : '';
+			if ($filename === '' || $content === '') {
+				throw new RestException(400, "Fields 'filename' and 'content_base64' are mandatory");
+			}
+			$stored = RestplusReceiptStore::save((int) $id, $filename, $content, 'business-expenses');
+			return array('id' => (int) $id, 'filename' => $stored['filename'], 'size' => $stored['size']);
+		}, 201);
+	}
+
+	/**
+	 * Download a business expense receipt as raw bytes.
+	 *
+	 * @param int $id Business expense rowid
+	 * @param string $file Receipt filename
+	 * @return void Streams bytes and exits
+	 *
+	 * @url GET v1/business-expenses/{id}/receipt/{file}
+	 *
+	 * @throws RestException 403 Rights missing
+	 * @throws RestException 404 Business expense or receipt not found
+	 *
+	 * @OA\Get(
+	 *     path="/restplus/v1/business-expenses/{id}/receipt/{file}",
+	 *     summary="Download a business expense receipt as raw bytes",
+	 *     @OA\Parameter(name="id", in="path", required=true, @OA\Schema(type="integer")),
+	 *     @OA\Parameter(name="file", in="path", required=true, @OA\Schema(type="string")),
+	 *     @OA\Response(response=200, description="Raw receipt bytes",
+	 *         @OA\MediaType(mediaType="application/octet-stream", @OA\Schema(type="string", format="binary"))
+	 *     ),
+	 *     @OA\Response(response=403, description="Rights missing", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=404, description="Receipt not found", @OA\JsonContent(ref="#/components/schemas/Error"))
+	 * )
+	 */
+	public function getBusinessExpenseReceipt($id, $file)
+	{
+		$this->requireBusinessExpenseRight('read');
+		$this->fetchBusinessExpenseRow((int) $id);
+		$path = RestplusReceiptStore::path((int) $id, (string) $file, 'business-expenses');
 		$filename = basename($path);
 		header('Content-Type: '.dol_mimetype($filename));
 		header('Content-Disposition: '.RestplusDocumentDownload::buildContentDisposition($filename));

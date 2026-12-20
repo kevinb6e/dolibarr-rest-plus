@@ -36,6 +36,18 @@ final class ReceiptStoreTest extends TestCase
 		$this->assertSame('evil.pdf', RestplusReceiptStore::sanitizeFilename('..\\..\\evil.pdf'));
 	}
 
+	public function testNamespacesSeparateReceiptDirectories(): void
+	{
+		if (!defined('DOL_DATA_ROOT')) {
+			define('DOL_DATA_ROOT', sys_get_temp_dir().'/restplus-test');
+		}
+		$employee = RestplusReceiptStore::directory(5);
+		$business = RestplusReceiptStore::directory(5, 'business-expenses');
+		$this->assertNotSame($employee, $business);
+		$this->assertStringContainsString('/receipts/business-expenses/5', $business);
+		$this->assertStringNotContainsString('..', RestplusReceiptStore::directory(5, '../../evil'));
+	}
+
 	public function testHiddenAndEmptyNamesAreRejected(): void
 	{
 		foreach (['', '...', '/'] as $name) {

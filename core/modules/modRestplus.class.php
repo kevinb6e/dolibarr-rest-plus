@@ -154,7 +154,13 @@ class modRestplus extends DolibarrModules
 
 		// Module rights (permissions)
 		$this->rights = array();
-		// Bridge endpoints reuse core rights (facture->creer, etc.) — no new endpoint rights in v1.
+		// Bridge endpoints reuse core rights (facture->creer, etc.).
+		// Business expenses own their table, so they declare module rights
+		// instead of depending on a core module being enabled. ADR 0008.
+		$this->rights[0] = array(1453301, 'Read business expenses', 0, 0, 'read', '');
+		$this->rights[1] = array(1453302, 'Create business expenses', 0, 0, 'create', '');
+		$this->rights[2] = array(1453303, 'Update business expenses', 0, 0, 'update', '');
+		$this->rights[3] = array(1453304, 'Delete business expenses', 0, 0, 'delete', '');
 		// Admin UI is gated by $user->admin.
 
 		// Menu entries
