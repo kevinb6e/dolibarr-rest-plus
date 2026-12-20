@@ -188,6 +188,44 @@ if ($resql && $db->num_rows($resql) > 0) {
 	setupLog('created invoice fixture '.$invoiceId);
 }
 
+// Pin the external reference on the fixture invoice, so the hurl suite
+// can filter the invoice list on ref_ext. Done as an UPDATE so a fixture
+// reused from an earlier run gets the value too.
+$sql = "UPDATE ".MAIN_DB_PREFIX."facture SET ref_ext = '".$db->escape('RESTPLUS-CI-EXT-001')."'";
+$sql .= " WHERE rowid = ".((int) $invoiceId);
+if (!$db->query($sql)) {
+	setupFail('failed to set the invoice fixture ref_ext: '.$db->lasterror());
+}
+
+// Create the credit note fixture. The ref_ext list filter pins need a
+// credit note carrying an external reference, linked to the invoice
+// fixture so the combined source_invoice_id filter has a match.
+$creditNoteId = 0;
+$sql = "SELECT rowid FROM ".MAIN_DB_PREFIX."facture WHERE note_public = '".$db->escape('Restplus CI credit note fixture')."'";
+$resql = $db->query($sql);
+if ($resql && $db->num_rows($resql) > 0) {
+	$obj = $db->fetch_object($resql);
+	$creditNoteId = (int) $obj->rowid;
+	setupLog('reusing existing credit note fixture '.$creditNoteId);
+} else {
+	$creditNote = new Facture($db);
+	$creditNote->socid = $socid;
+	$creditNote->type = Facture::TYPE_CREDIT_NOTE;
+	$creditNote->date = dol_now();
+	$creditNote->note_public = 'Restplus CI credit note fixture';
+	$creditNote->fk_facture_source = $invoiceId;
+	$creditNoteId = $creditNote->create($user);
+	if ($creditNoteId <= 0) {
+		setupFail('failed to create the credit note fixture: '.$creditNote->error);
+	}
+	setupLog('created credit note fixture '.$creditNoteId);
+}
+$sql = "UPDATE ".MAIN_DB_PREFIX."facture SET ref_ext = '".$db->escape('RESTPLUS-CI-CN-001')."'";
+$sql .= " WHERE rowid = ".((int) $creditNoteId);
+if (!$db->query($sql)) {
+	setupFail('failed to set the credit note fixture ref_ext: '.$db->lasterror());
+}
+
 // Create the restricted user. It carries an API key but no module right,
 // so the suite can pin the 403 answers. The password is irrelevant
 // because API authentication only reads the API key.
@@ -225,3 +263,4 @@ echo 'DOLAPIKEY='.$apiKey."\n";
 echo 'DOLAPIKEY_RESTRICTED='.$restrictedKey."\n";
 echo 'SOCID='.$socid."\n";
 echo 'INVOICEID='.$invoiceId."\n";
+echo 'CREDITNOTEID='.$creditNoteId."\n";

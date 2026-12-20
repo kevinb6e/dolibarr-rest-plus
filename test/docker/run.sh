@@ -74,7 +74,7 @@ fi
 echo "[run] instance is up, running setup.php"
 SETUP_OUTPUT=$(docker compose -p "${PROJECT}" exec -T -u www-data web \
 	php /var/www/html/custom/restplus/test/docker/setup.php)
-echo "${SETUP_OUTPUT}" | grep -E '^(DOLAPIKEY|DOLAPIKEY_RESTRICTED|SOCID|INVOICEID)=' || {
+echo "${SETUP_OUTPUT}" | grep -E '^(DOLAPIKEY|DOLAPIKEY_RESTRICTED|SOCID|INVOICEID|CREDITNOTEID)=' || {
 	echo "[run] ERROR: setup.php did not return its variables" >&2
 	exit 1
 }
@@ -82,6 +82,7 @@ DOLAPIKEY=$(echo "${SETUP_OUTPUT}" | grep '^DOLAPIKEY=' | cut -d= -f2)
 DOLAPIKEY_RESTRICTED=$(echo "${SETUP_OUTPUT}" | grep '^DOLAPIKEY_RESTRICTED=' | cut -d= -f2)
 SOCID=$(echo "${SETUP_OUTPUT}" | grep '^SOCID=' | cut -d= -f2)
 INVOICEID=$(echo "${SETUP_OUTPUT}" | grep '^INVOICEID=' | cut -d= -f2)
+CREDITNOTEID=$(echo "${SETUP_OUTPUT}" | grep '^CREDITNOTEID=' | cut -d= -f2)
 
 echo "[run] running hurl suite against http://${HOSTNP}"
 cd "${REPOROOT}"
@@ -94,6 +95,7 @@ hurl --test \
 	--variable "dolapikey_restricted=${DOLAPIKEY_RESTRICTED}" \
 	--variable "socid=${SOCID}" \
 	--variable "invoiceid=${INVOICEID}" \
+	--variable "creditnoteid=${CREDITNOTEID}" \
 	--variable "runid=${RUNID}" \
 	test/hurl/api/restplus/*.hurl
 

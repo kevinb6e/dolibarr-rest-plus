@@ -256,6 +256,14 @@
                         }
                     },
                     {
+                        "name": "ref_ext",
+                        "in": "query",
+                        "description": "Exact match on external reference after trim",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
                         "name": "sortfield",
                         "in": "query",
                         "schema": {
@@ -682,6 +690,14 @@
                         "in": "query",
                         "schema": {
                             "type": "integer"
+                        }
+                    },
+                    {
+                        "name": "ref_ext",
+                        "in": "query",
+                        "description": "Exact match on external reference after trim",
+                        "schema": {
+                            "type": "string"
                         }
                     },
                     {

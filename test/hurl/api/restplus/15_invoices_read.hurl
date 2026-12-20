@@ -119,3 +119,52 @@ HTTP 403
 [Asserts]
 body contains "rights"
 body not contains "xdebug-error"
+
+# The ref_ext filter matches exactly. The setup fixture carries
+# ref_ext RESTPLUS-CI-EXT-001.
+GET http://{{hostnport}}/api/index.php/restplus/v1/invoices?ref_ext=RESTPLUS-CI-EXT-001
+DOLAPIKEY: {{dolapikey}}
+HTTP 200
+[Asserts]
+jsonpath "$.data" count >= 1
+jsonpath "$.data[0].ref_ext" == "RESTPLUS-CI-EXT-001"
+body not contains "xdebug-error"
+
+# Surrounding spaces are trimmed before the match.
+GET http://{{hostnport}}/api/index.php/restplus/v1/invoices?ref_ext=%20RESTPLUS-CI-EXT-001%20
+DOLAPIKEY: {{dolapikey}}
+HTTP 200
+[Asserts]
+jsonpath "$.data" count >= 1
+
+# A zero match answers 200 with an empty data array, not an error.
+GET http://{{hostnport}}/api/index.php/restplus/v1/invoices?ref_ext=NO-SUCH-REF
+DOLAPIKEY: {{dolapikey}}
+HTTP 200
+[Asserts]
+jsonpath "$.data" count == 0
+
+# The ref_ext filter combines with status and thirdparty_id using AND.
+# The fixture invoice is a draft on the fixture thirdparty.
+GET http://{{hostnport}}/api/index.php/restplus/v1/invoices?ref_ext=RESTPLUS-CI-EXT-001&status=draft&thirdparty_id={{socid}}
+DOLAPIKEY: {{dolapikey}}
+HTTP 200
+[Asserts]
+jsonpath "$.data" count >= 1
+
+# Contradicting combined filters return zero rows, not an error.
+GET http://{{hostnport}}/api/index.php/restplus/v1/invoices?ref_ext=RESTPLUS-CI-EXT-001&status=paid
+DOLAPIKEY: {{dolapikey}}
+HTTP 200
+[Asserts]
+jsonpath "$.data" count == 0
+
+# Array input is rejected with 400 on the raw input, like every single
+# value parameter.
+GET http://{{hostnport}}/api/index.php/restplus/v1/invoices?ref_ext%5B%5D=x
+DOLAPIKEY: {{dolapikey}}
+HTTP 400
+[Asserts]
+body contains "ref_ext"
+body not contains "xdebug-error"
+body not contains "TypeError"
