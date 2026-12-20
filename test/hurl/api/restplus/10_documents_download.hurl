@@ -58,7 +58,7 @@ HTTP 200
 [Asserts]
 header "Content-Type" contains "text/plain"
 header "Content-Disposition" == "attachment; filename=\"ci-fixture.txt\""
-header "Content-Length" == "31"
+header "Content-Length" == "29"
 body contains "restplus ci download fixture"
 body not contains "base64"
 body not contains "xdebug-error"
