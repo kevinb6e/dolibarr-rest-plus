@@ -1,7 +1,8 @@
 # dolibarr-api-bridge
 
 Public Dolibarr module providing signed webhooks, fixed invoice create with nested lines,
-idempotency keys, and a unified payments API. Built for the Dolibarr community.
+idempotency keys, and raw document download. Built for the Dolibarr community.
+v1 scope: webhooks, create-with-lines, idempotency, raw download. v1.1: unified payments, credit notes.
 
 PHP 8.1+ / Dolibarr 20.0+. Repo root **is** the module directory — deploy = copy into
 `htdocs/custom/dolibridge/` on the Dolibarr server.
@@ -19,7 +20,9 @@ Implementation starts at the first ticket.
 
 - The developper drives: they set tempo and direction. I advise and write code with them, not autonomously.
 - Simplest method wins — shortest path to the target. Reuse Dolibarr core before adding.
-- Minimize thinking tokens. Reason only as much as necessary. Prefer action and verification.
+- Minimize thinking tokens. Reason only as much as necessary. Do not loop, re-evaluate correct
+  ideas, or generate long theoretical discussions. Prefer action and verification over endless
+  deliberation. Be concise in both thinking and final response.
 - This is a **public** module: every decision must be defensible to the Dolibarr community.
   Code quality, documentation, and backward compatibility are not optional.
 
@@ -81,7 +84,8 @@ GitHub is the tracker. Drive it with the `gh` CLI.
 ## Spec-driven development
 
 The plan is produced with Matt Pocock's skills: `grilling` → `to-spec` → `to-tickets`.
-The spec lives at `docs/SPEC.md`. Tickets live as GitHub issues.
+The spec lives at `docs/SPEC.md`. Tickets are staged as local files under `.scratch/api-bridge/issues/`
+and published as GitHub issues.
 
 Rules that keep it honest:
 
