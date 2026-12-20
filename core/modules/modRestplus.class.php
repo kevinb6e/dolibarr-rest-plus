@@ -84,7 +84,7 @@ class modRestplus extends DolibarrModules
 			'triggers' => 1,       // Module has its own trigger directory (core/triggers)
 			'login' => 0,
 			'substitutions' => 0,
-			'menus' => 0,
+			'menus' => 1,
 			'tpl' => 0,
 			'barcode' => 0,
 			'models' => 0,
@@ -156,6 +156,25 @@ class modRestplus extends DolibarrModules
 		$this->rights = array();
 		// Bridge endpoints reuse core rights (facture->creer, etc.) — no new endpoint rights in v1.
 		// Admin UI is gated by $user->admin.
+
+		// Menu entries
+		$this->menu = array();
+		$r = 0;
+		$this->menu[$r] = array(
+			'fk_menu' => 'fk_mainmenu=tools',
+			'type' => 'left',
+			'titre' => 'RestplusMenuApiDoc',
+			'mainmenu' => 'tools',
+			'leftmenu' => 'restplus',
+			'url' => '/custom/restplus/api-doc.php',
+			'langs' => 'restplus@restplus',
+			'position' => 100,
+			'enabled' => '$conf->restplus->enabled',
+			'perms' => '1',
+			'target' => '_blank',
+			'user' => 2,
+		);
+		$r++;
 	}
 
 	/**

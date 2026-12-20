@@ -72,3 +72,7 @@ RestplusPingSent=Ping delivered successfully (HTTP %s)
 RestplusPingFailed=Ping delivery failed: %s
 RestplusPingTargetNotFound=Target not found
 RestplusPurgeCron=Restplus purge old data
+RestplusApiDocTitle=Restplus API Documentation
+RestplusApiDoc=API Documentation
+RestplusApiDocLink=Interactive OpenAPI / Swagger UI explorer for the Restplus API endpoints
+RestplusMenuApiDoc=API Doc

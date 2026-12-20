@@ -126,6 +126,11 @@ print '<td><a href="deliveries.php">'.$langs->trans('RestplusDeliveries').'</a><
 print '<td class="opacitymedium">'.$langs->trans('RestplusSetupDeliveriesLink').'</td>';
 print '</tr>'."\n";
 
+print '<tr class="oddeven">';
+print '<td><a href="../api-doc.php" target="_blank">'.$langs->trans('RestplusApiDoc').'</a></td>';
+print '<td class="opacitymedium">'.$langs->trans('RestplusApiDocLink').'</td>';
+print '</tr>'."\n";
+
 print '</table>';
 
 /*

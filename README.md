@@ -97,6 +97,12 @@ All endpoints live under `https://example.com/api/index.php/restplus/v1/`.
 **Full reference:** [`openapi.yaml`](openapi.yaml) — OpenAPI 3.1, generated from code
 annotations by `composer openapi`. CI fails on drift.
 
+**Interactive explorer:** once the module is enabled, any logged-in user can browse
+and test the API at `/custom/restplus/api-doc.php` (also linked from the Tools menu
+and the admin setup page). The page serves Swagger UI with the spec URL rewritten
+to the current Dolibarr instance, and prompts for your `DOLAPIKEY` to enable
+"Try it out" directly from the browser.
+
 **Resources:** invoices · thirdparties · recurring-invoices · orders · documents/download
 
 **Conventions shared by all endpoints:**
