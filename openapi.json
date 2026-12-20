@@ -1,0 +1,2646 @@
+{
+    "openapi": "3.1.0",
+    "info": {
+        "title": "Dolibarr Restplus API",
+        "description": "Signed webhooks, create-with-lines, idempotency keys and raw document download for Dolibarr. Money fields are integer minor units (cents) in both directions. Response dates are ISO 8601 UTC; input dates accept epoch, Y-m-d H:i:s or ISO 8601. Null means omitted.",
+        "version": "1.0.0"
+    },
+    "servers": [
+        {
+            "url": "https://example.com/api/index.php",
+            "description": "Dolibarr API entry point. Paths below are relative to it."
+        }
+    ],
+    "paths": {
+        "/restplus/v1/documents/download": {
+            "get": {
+                "summary": "Download a document as raw bytes with proper headers",
+                "description": "Drop-in replacement for the core download endpoint, which returns a base64 JSON envelope. Parameters and access checks mirror core.",
+                "operationId": "d2056dbe4349d513aafce67f323dd0cc",
+                "parameters": [
+                    {
+                        "name": "modulepart",
+                        "in": "query",
+                        "description": "Module part, e.g. facture",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "original_file",
+                        "in": "query",
+                        "description": "Relative file path, e.g. FA2412-0001/FA2412-0001.pdf",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "subdir",
+                        "in": "query",
+                        "description": "Optional subdirectory joined ahead of original_file",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Raw file bytes with Content-Type, Content-Disposition and Content-Length headers",
+                        "content": {
+                            "application/octet-stream": {
+                                "schema": {
+                                    "type": "string",
+                                    "format": "binary"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Bad value for parameter modulepart or original_file",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Access denied, including path traversal attempts",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "File not found",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/restplus/v1/invoices": {
+            "get": {
+                "summary": "List invoices with paging, filtering, sorting and on demand embeds",
+                "description": "A zero match list answers 200 with an empty data array. External users only see their own thirdparty.",
+                "operationId": "2e91ae8d0d000984b80ec423b9e20c22",
+                "parameters": [
+                    {
+                        "name": "page",
+                        "in": "query",
+                        "description": "Page index, default 0",
+                        "schema": {
+                            "type": "integer",
+                            "minimum": 0
+                        }
+                    },
+                    {
+                        "name": "pageSize",
+                        "in": "query",
+                        "description": "Page size, default 100, max 1000",
+                        "schema": {
+                            "type": "integer",
+                            "maximum": 1000,
+                            "minimum": 1
+                        }
+                    },
+                    {
+                        "name": "status",
+                        "in": "query",
+                        "schema": {
+                            "type": "string",
+                            "enum": [
+                                "draft",
+                                "validated",
+                                "paid",
+                                "cancelled"
+                            ]
+                        }
+                    },
+                    {
+                        "name": "thirdparty_id",
+                        "in": "query",
+                        "schema": {
+                            "type": "integer"
+                        }
+                    },
+                    {
+                        "name": "sortfield",
+                        "in": "query",
+                        "schema": {
+                            "type": "string",
+                            "enum": [
+                                "rowid",
+                                "ref",
+                                "date",
+                                "total_ht",
+                                "total_ttc"
+                            ]
+                        }
+                    },
+                    {
+                        "name": "sortorder",
+                        "in": "query",
+                        "schema": {
+                            "type": "string",
+                            "enum": [
+                                "ASC",
+                                "DESC"
+                            ]
+                        }
+                    },
+                    {
+                        "name": "include",
+                        "in": "query",
+                        "description": "Comma separated embeds: lines, thirdparty",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Paged invoice list",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/components/schemas/Invoice"
+                                            }
+                                        },
+                                        "meta": {
+                                            "properties": {
+                                                "paging": {
+                                                    "$ref": "#/components/schemas/Paging"
+                                                }
+                                            },
+                                            "type": "object"
+                                        }
+                                    },
+                                    "type": "object"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Bad value for parameter status, sortfield, sortorder or include",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Rights missing",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "503": {
+                        "description": "Database error when retrieving the list",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            "post": {
+                "summary": "Create an invoice with its lines in one call",
+                "description": "Atomic header plus lines inside one database transaction. Core triggers like BILL_CREATE fire normally. A failing line rolls back the whole invoice. Honors the Idempotency-Key header: a replayed request returns the stored response with X-Restplus-Idempotent-Replay set to true.",
+                "operationId": "183c5775326532096a8a07c5122ed6d6",
+                "parameters": [
+                    {
+                        "name": "Idempotency-Key",
+                        "in": "header",
+                        "description": "Makes the create safe to retry. Same key + same payload replays the stored response, same key + different payload answers 422, concurrent same key answers 409.",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/InvoiceInput"
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "201": {
+                        "description": "Full serialized invoice, lines included",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Invoice"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Validation failed, unknown field, or rejected line. Every validation error is collected in the errors detail array.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Authentication required",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Rights missing or thirdparty access denied",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Thirdparty not found",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "409": {
+                        "description": "Idempotency key already being processed",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "422": {
+                        "description": "Idempotency key reused with a different payload",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "Creation failed",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/restplus/v1/invoices/{id}": {
+            "get": {
+                "summary": "Get one invoice with on demand embeds",
+                "description": "Get one invoice with on demand embeds.",
+                "operationId": "c202904285426f17f653d68544ecb055",
+                "parameters": [
+                    {
+                        "name": "id",
+                        "in": "path",
+                        "description": "Invoice rowid",
+                        "required": true,
+                        "schema": {
+                            "type": "integer"
+                        }
+                    },
+                    {
+                        "name": "include",
+                        "in": "query",
+                        "description": "Comma separated embeds: lines, thirdparty",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Serialized invoice",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Invoice"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Bad value for parameter include",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Rights missing or access denied on the invoice",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Invoice not found",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/restplus/v1/thirdparties": {
+            "get": {
+                "summary": "List thirdparties with paging, filtering and sorting",
+                "description": "No include parameter on the list: embedding contacts would cost one query per row. Use the single read below.",
+                "operationId": "f85d2d0baa8b8824bce00926a0472201",
+                "parameters": [
+                    {
+                        "name": "page",
+                        "in": "query",
+                        "description": "Page index, default 0",
+                        "schema": {
+                            "type": "integer",
+                            "minimum": 0
+                        }
+                    },
+                    {
+                        "name": "pageSize",
+                        "in": "query",
+                        "description": "Page size, default 100, max 1000",
+                        "schema": {
+                            "type": "integer",
+                            "maximum": 1000,
+                            "minimum": 1
+                        }
+                    },
+                    {
+                        "name": "status",
+                        "in": "query",
+                        "schema": {
+                            "type": "string",
+                            "enum": [
+                                "active",
+                                "inactive"
+                            ]
+                        }
+                    },
+                    {
+                        "name": "sortfield",
+                        "in": "query",
+                        "schema": {
+                            "type": "string",
+                            "enum": [
+                                "rowid",
+                                "nom",
+                                "name_alias",
+                                "email",
+                                "datec"
+                            ]
+                        }
+                    },
+                    {
+                        "name": "sortorder",
+                        "in": "query",
+                        "schema": {
+                            "type": "string",
+                            "enum": [
+                                "ASC",
+                                "DESC"
+                            ]
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Paged thirdparty list",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/components/schemas/Thirdparty"
+                                            }
+                                        },
+                                        "meta": {
+                                            "properties": {
+                                                "paging": {
+                                                    "$ref": "#/components/schemas/Paging"
+                                                }
+                                            },
+                                            "type": "object"
+                                        }
+                                    },
+                                    "type": "object"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Bad value for parameter status, sortfield, sortorder or include",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Rights missing",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "503": {
+                        "description": "Database error when retrieving the list",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/restplus/v1/thirdparties/{id}": {
+            "get": {
+                "summary": "Get one thirdparty with on demand embeds",
+                "description": "Get one thirdparty with on demand embeds.",
+                "operationId": "3f0e2140627cdd4beb5ede3548aaf388",
+                "parameters": [
+                    {
+                        "name": "id",
+                        "in": "path",
+                        "description": "Thirdparty rowid",
+                        "required": true,
+                        "schema": {
+                            "type": "integer"
+                        }
+                    },
+                    {
+                        "name": "include",
+                        "in": "query",
+                        "description": "Comma separated embeds: contacts",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Serialized thirdparty",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Thirdparty"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Bad value for parameter include",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Rights missing or access denied on the thirdparty",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Thirdparty not found",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/restplus/v1/recurring-invoices": {
+            "get": {
+                "summary": "List recurring invoices with paging, filtering and sorting",
+                "description": "Lines stay out of the list unless include=lines is requested. Status names mirror the core template list: a draft has no frequency, a suspended template keeps one.",
+                "operationId": "4580b2d4f90ef18ec245e495cb52bd12",
+                "parameters": [
+                    {
+                        "name": "page",
+                        "in": "query",
+                        "description": "Page index, default 0",
+                        "schema": {
+                            "type": "integer",
+                            "minimum": 0
+                        }
+                    },
+                    {
+                        "name": "pageSize",
+                        "in": "query",
+                        "description": "Page size, default 100, max 1000",
+                        "schema": {
+                            "type": "integer",
+                            "maximum": 1000,
+                            "minimum": 1
+                        }
+                    },
+                    {
+                        "name": "status",
+                        "in": "query",
+                        "schema": {
+                            "type": "string",
+                            "enum": [
+                                "draft",
+                                "active",
+                                "suspended"
+                            ]
+                        }
+                    },
+                    {
+                        "name": "thirdparty_id",
+                        "in": "query",
+                        "schema": {
+                            "type": "integer"
+                        }
+                    },
+                    {
+                        "name": "sortfield",
+                        "in": "query",
+                        "schema": {
+                            "type": "string",
+                            "enum": [
+                                "rowid",
+                                "title",
+                                "date_when",
+                                "total_ttc"
+                            ]
+                        }
+                    },
+                    {
+                        "name": "sortorder",
+                        "in": "query",
+                        "schema": {
+                            "type": "string",
+                            "enum": [
+                                "ASC",
+                                "DESC"
+                            ]
+                        }
+                    },
+                    {
+                        "name": "include",
+                        "in": "query",
+                        "description": "Comma separated embeds: lines",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Paged recurring invoice list",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/components/schemas/RecurringInvoice"
+                                            }
+                                        },
+                                        "meta": {
+                                            "properties": {
+                                                "paging": {
+                                                    "$ref": "#/components/schemas/Paging"
+                                                }
+                                            },
+                                            "type": "object"
+                                        }
+                                    },
+                                    "type": "object"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Bad value for parameter status, sortfield, sortorder or include",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Rights missing",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "503": {
+                        "description": "Database error when retrieving the list",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            "post": {
+                "summary": "Create a recurring invoice with its lines in one call",
+                "description": "Core only creates a template from an existing invoice; this endpoint creates one from scratch, atomically. BILLREC_CREATE fires inside the transaction. Honors the Idempotency-Key header like the invoice create.",
+                "operationId": "0c0f8a045ddf78245c24261d728e6057",
+                "parameters": [
+                    {
+                        "name": "Idempotency-Key",
+                        "in": "header",
+                        "description": "Makes the create safe to retry. Same key + same payload replays the stored response, same key + different payload answers 422, concurrent same key answers 409.",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/RecurringInvoiceInput"
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "201": {
+                        "description": "Full serialized recurring invoice, lines included",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/RecurringInvoice"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Validation failed, unknown field, or rejected line",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Authentication required",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Rights missing or thirdparty access denied",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Thirdparty not found",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "409": {
+                        "description": "Idempotency key already being processed",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "422": {
+                        "description": "Idempotency key reused with a different payload",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "Creation failed",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/restplus/v1/recurring-invoices/{id}": {
+            "get": {
+                "summary": "Get one recurring invoice with its lines",
+                "description": "Lines travel with the resource by default here, because a template is mostly its lines.",
+                "operationId": "68e8aa9992c4ceebfc8fce7ce84f5039",
+                "parameters": [
+                    {
+                        "name": "id",
+                        "in": "path",
+                        "description": "Recurring invoice rowid",
+                        "required": true,
+                        "schema": {
+                            "type": "integer"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Serialized recurring invoice",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/RecurringInvoice"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Rights missing or access denied on the recurring invoice",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Recurring invoice not found",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            "put": {
+                "summary": "Update a recurring invoice header and optionally replace its lines",
+                "description": "Only the provided fields change. A provided lines array replaces the existing lines wholesale inside the same transaction. BILLREC_MODIFY fires once after every change, so one update produces one webhook event.",
+                "operationId": "958581f36684b3d071b9361d5af73586",
+                "parameters": [
+                    {
+                        "name": "id",
+                        "in": "path",
+                        "description": "Recurring invoice rowid",
+                        "required": true,
+                        "schema": {
+                            "type": "integer"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/RecurringInvoiceInput"
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "Full serialized recurring invoice",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/RecurringInvoice"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Validation failed, unknown field, or rejected line",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Rights missing or access denied",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Recurring invoice or thirdparty not found",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "Update failed",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "summary": "Delete a recurring invoice with its lines",
+                "description": "Core FactureRec::delete is reused, so BILLREC_DELETE fires normally.",
+                "operationId": "8638792acd13c595d5d588b217303bce",
+                "parameters": [
+                    {
+                        "name": "id",
+                        "in": "path",
+                        "description": "Recurring invoice rowid",
+                        "required": true,
+                        "schema": {
+                            "type": "integer"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Identity of the deleted resource",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/DeleteResult"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Rights missing or access denied",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Recurring invoice not found",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "Deletion failed",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/restplus/v1/orders": {
+            "get": {
+                "summary": "List orders with paging, filtering, sorting and on demand embeds",
+                "description": "A zero match list answers 200 with an empty data array. Lines stay out of the list unless include=lines is requested.",
+                "operationId": "c2592128a35a00808739f04cc1f10876",
+                "parameters": [
+                    {
+                        "name": "page",
+                        "in": "query",
+                        "description": "Page index, default 0",
+                        "schema": {
+                            "type": "integer",
+                            "minimum": 0
+                        }
+                    },
+                    {
+                        "name": "pageSize",
+                        "in": "query",
+                        "description": "Page size, default 100, max 1000",
+                        "schema": {
+                            "type": "integer",
+                            "maximum": 1000,
+                            "minimum": 1
+                        }
+                    },
+                    {
+                        "name": "status",
+                        "in": "query",
+                        "description": "Mapped on the core constants 0, 1, 3 and -1",
+                        "schema": {
+                            "type": "string",
+                            "enum": [
+                                "draft",
+                                "validated",
+                                "closed",
+                                "cancelled"
+                            ]
+                        }
+                    },
+                    {
+                        "name": "thirdparty_id",
+                        "in": "query",
+                        "schema": {
+                            "type": "integer"
+                        }
+                    },
+                    {
+                        "name": "sortfield",
+                        "in": "query",
+                        "schema": {
+                            "type": "string",
+                            "enum": [
+                                "rowid",
+                                "ref",
+                                "ref_client",
+                                "date",
+                                "total_ht",
+                                "total_ttc"
+                            ]
+                        }
+                    },
+                    {
+                        "name": "sortorder",
+                        "in": "query",
+                        "schema": {
+                            "type": "string",
+                            "enum": [
+                                "ASC",
+                                "DESC"
+                            ]
+                        }
+                    },
+                    {
+                        "name": "include",
+                        "in": "query",
+                        "description": "Comma separated embeds: lines, thirdparty",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Paged order list",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/components/schemas/Order"
+                                            }
+                                        },
+                                        "meta": {
+                                            "properties": {
+                                                "paging": {
+                                                    "$ref": "#/components/schemas/Paging"
+                                                }
+                                            },
+                                            "type": "object"
+                                        }
+                                    },
+                                    "type": "object"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Bad value for parameter status, sortfield, sortorder or include",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Rights missing",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "503": {
+                        "description": "Database error when retrieving the list",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            "post": {
+                "summary": "Create an order with its lines in one call",
+                "description": "Core POST /orders ignores the lines array and returns only the rowid. This endpoint creates header plus lines inside one transaction through the core Commande methods, so ORDER_CREATE fires normally and a failing line rolls back all. Honors the Idempotency-Key header like the invoice create.",
+                "operationId": "4cd48144ff21150b74765ceb52bd9dcc",
+                "parameters": [
+                    {
+                        "name": "Idempotency-Key",
+                        "in": "header",
+                        "description": "Makes the create safe to retry. Same key + same payload replays the stored response, same key + different payload answers 422, concurrent same key answers 409.",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/OrderInput"
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "201": {
+                        "description": "Full serialized order, lines included",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Order"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Validation failed, unknown field, or rejected line",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Authentication required",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Rights missing or thirdparty access denied",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Thirdparty not found",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "409": {
+                        "description": "Idempotency key already being processed",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "422": {
+                        "description": "Idempotency key reused with a different payload",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "Creation failed",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/restplus/v1/orders/{id}": {
+            "get": {
+                "summary": "Get one order with on demand embeds",
+                "description": "Get one order with on demand embeds.",
+                "operationId": "73170301e98a1ebb0360ccc3fe0b526b",
+                "parameters": [
+                    {
+                        "name": "id",
+                        "in": "path",
+                        "description": "Order rowid",
+                        "required": true,
+                        "schema": {
+                            "type": "integer"
+                        }
+                    },
+                    {
+                        "name": "include",
+                        "in": "query",
+                        "description": "Comma separated embeds: lines, thirdparty",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Serialized order",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Order"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Bad value for parameter include",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Rights missing or access denied on the order",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Order not found",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            "put": {
+                "summary": "Update an order header and optionally replace its lines",
+                "description": "Only the provided fields change. A provided lines array replaces the existing lines wholesale inside the same transaction (draft orders only, like the core card). ORDER_MODIFY fires once after every change, so one update produces one webhook event.",
+                "operationId": "12003a6a3fed5358cdca5fa23f7d15cc",
+                "parameters": [
+                    {
+                        "name": "id",
+                        "in": "path",
+                        "description": "Order rowid",
+                        "required": true,
+                        "schema": {
+                            "type": "integer"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/OrderInput"
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "description": "Full serialized order",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Order"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Validation failed, unknown field, or rejected line",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Rights missing or access denied",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Order or thirdparty not found",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "Update failed",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "summary": "Delete an order with its lines",
+                "description": "Core Commande::delete is reused, so ORDER_DELETE fires normally.",
+                "operationId": "01d1fd007fe2aa0ad06f4efa4f7563a6",
+                "parameters": [
+                    {
+                        "name": "id",
+                        "in": "path",
+                        "description": "Order rowid",
+                        "required": true,
+                        "schema": {
+                            "type": "integer"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Identity of the deleted resource",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/DeleteResult"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Rights missing or access denied",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Order not found",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "Deletion failed",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/restplus/v1/orders/{id}/validate": {
+            "post": {
+                "summary": "Validate an order",
+                "description": "Core Commande::valid fires ORDER_VALIDATE and renumbers a provisional ref. Validating an already validated order answers the current resource, so the call is safe to retry.",
+                "operationId": "3275d87a4952e852cf9982a69081499e",
+                "parameters": [
+                    {
+                        "name": "id",
+                        "in": "path",
+                        "description": "Order rowid",
+                        "required": true,
+                        "schema": {
+                            "type": "integer"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Full serialized order",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Order"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Validation refused by the business rules",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Rights missing or access denied",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Order not found",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "Validation failed",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/restplus/v1/orders/{id}/close": {
+            "post": {
+                "summary": "Close an order",
+                "description": "Core Commande::cloture fires ORDER_CLOSE. Closing an already closed order answers the current resource, so the call is safe to retry.",
+                "operationId": "fc6fccd38011e1d99ca9dd033402ee75",
+                "parameters": [
+                    {
+                        "name": "id",
+                        "in": "path",
+                        "description": "Order rowid",
+                        "required": true,
+                        "schema": {
+                            "type": "integer"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Full serialized order",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Order"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Rights missing or access denied",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Order not found",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "Closure failed",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    },
+    "components": {
+        "schemas": {
+            "Error": {
+                "description": "Restler error envelope, the core Dolibarr API error format",
+                "properties": {
+                    "error": {
+                        "properties": {
+                            "code": {
+                                "description": "API class for the Restplus bridge endpoints.\n\nCore discovery maps the first URL segment to this class through the file\nname, so api_restplus.class.php becomes the /restplus route root.\nEach method carries its own @url annotation with the /v1/ prefix.\nAuthentication and error serialization are the core ones, inherited from\nDolibarrApi and Restler. Errors are thrown as RestException only.\nThe @param tags of routed methods stay plain (array, int). Restler\nparses them at runtime and crashes on union or generic syntax, so the\ndetailed shapes live in the description text instead.",
+                                "type": "integer",
+                                "example": 404
+                            },
+                            "message": {
+                                "type": "string",
+                                "example": "Invoice with id=123 not found"
+                            },
+                            "errors": {
+                                "description": "Validation detail, present on 400 when several fields are invalid",
+                                "type": "array",
+                                "items": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "type": "object"
+                    }
+                },
+                "type": "object"
+            },
+            "Paging": {
+                "description": "Paging block carried by every list response. Navigation URLs are absolute and preserve the active query params. previousUrl and nextUrl are null at the edges.",
+                "properties": {
+                    "page": {
+                        "type": "integer"
+                    },
+                    "pageSize": {
+                        "type": "integer"
+                    },
+                    "total": {
+                        "type": "integer"
+                    },
+                    "pageCount": {
+                        "type": "integer"
+                    },
+                    "firstUrl": {
+                        "type": "string",
+                        "format": "uri"
+                    },
+                    "previousUrl": {
+                        "type": [
+                            "string",
+                            "null"
+                        ],
+                        "format": "uri"
+                    },
+                    "nextUrl": {
+                        "type": [
+                            "string",
+                            "null"
+                        ],
+                        "format": "uri"
+                    },
+                    "lastUrl": {
+                        "type": "string",
+                        "format": "uri"
+                    }
+                },
+                "type": "object"
+            },
+            "DeleteResult": {
+                "description": "Identity of a deleted resource",
+                "properties": {
+                    "id": {
+                        "type": "integer"
+                    },
+                    "ref": {
+                        "type": "string"
+                    },
+                    "deleted": {
+                        "type": "boolean",
+                        "example": true
+                    }
+                },
+                "type": "object"
+            },
+            "InvoiceLine": {
+                "description": "Serialized invoice line. Money fields are integer minor units.",
+                "properties": {
+                    "id": {
+                        "type": "integer"
+                    },
+                    "fk_product": {
+                        "type": "integer"
+                    },
+                    "label": {
+                        "type": "string"
+                    },
+                    "desc": {
+                        "type": "string"
+                    },
+                    "product_type": {
+                        "type": "integer"
+                    },
+                    "qty": {
+                        "type": "number",
+                        "format": "float"
+                    },
+                    "subprice": {
+                        "description": "Minor units",
+                        "type": "integer"
+                    },
+                    "remise_percent": {
+                        "type": "number",
+                        "format": "float"
+                    },
+                    "tva_tx": {
+                        "type": "number",
+                        "format": "float"
+                    },
+                    "localtax1_tx": {
+                        "type": "number",
+                        "format": "float"
+                    },
+                    "localtax2_tx": {
+                        "type": "number",
+                        "format": "float"
+                    },
+                    "total_ht": {
+                        "description": "Minor units",
+                        "type": "integer"
+                    },
+                    "total_tva": {
+                        "description": "Minor units",
+                        "type": "integer"
+                    },
+                    "total_ttc": {
+                        "description": "Minor units",
+                        "type": "integer"
+                    },
+                    "rang": {
+                        "type": "integer"
+                    },
+                    "date_start": {
+                        "type": "string",
+                        "format": "date-time"
+                    },
+                    "date_end": {
+                        "type": "string",
+                        "format": "date-time"
+                    },
+                    "fk_parent_line": {
+                        "type": "integer"
+                    },
+                    "situation_percent": {
+                        "type": "number",
+                        "format": "float"
+                    },
+                    "ref_ext": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "Invoice": {
+                "description": "Serialized invoice. Money fields are integer minor units, dates ISO 8601 UTC. lines and thirdparty appear only when requested or when the endpoint returns them nested.",
+                "properties": {
+                    "id": {
+                        "type": "integer"
+                    },
+                    "ref": {
+                        "type": "string"
+                    },
+                    "ref_ext": {
+                        "type": "string"
+                    },
+                    "socid": {
+                        "type": "integer"
+                    },
+                    "statut": {
+                        "type": "integer"
+                    },
+                    "date": {
+                        "type": "string",
+                        "format": "date-time"
+                    },
+                    "date_lim_reglement": {
+                        "type": "string",
+                        "format": "date-time"
+                    },
+                    "total_ht": {
+                        "description": "Minor units",
+                        "type": "integer"
+                    },
+                    "total_tva": {
+                        "description": "Minor units",
+                        "type": "integer"
+                    },
+                    "total_ttc": {
+                        "description": "Minor units",
+                        "type": "integer"
+                    },
+                    "lines": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/InvoiceLine"
+                        }
+                    },
+                    "thirdparty": {
+                        "$ref": "#/components/schemas/Thirdparty"
+                    }
+                },
+                "type": "object"
+            },
+            "Thirdparty": {
+                "description": "Serialized thirdparty. contacts appears only on the single read with include=contacts.",
+                "properties": {
+                    "id": {
+                        "type": "integer"
+                    },
+                    "nom": {
+                        "type": "string"
+                    },
+                    "name_alias": {
+                        "type": "string"
+                    },
+                    "email": {
+                        "type": "string"
+                    },
+                    "phone": {
+                        "type": "string"
+                    },
+                    "client": {
+                        "type": "integer"
+                    },
+                    "fournisseur": {
+                        "type": "integer"
+                    },
+                    "datec": {
+                        "type": "string",
+                        "format": "date-time"
+                    },
+                    "contacts": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/Contact"
+                        }
+                    }
+                },
+                "type": "object"
+            },
+            "Contact": {
+                "properties": {
+                    "id": {
+                        "type": "integer"
+                    },
+                    "lastname": {
+                        "type": "string"
+                    },
+                    "firstname": {
+                        "type": "string"
+                    },
+                    "email": {
+                        "type": "string"
+                    },
+                    "phone_pro": {
+                        "type": "string"
+                    },
+                    "phone_perso": {
+                        "type": "string"
+                    },
+                    "phone_mobile": {
+                        "type": "string"
+                    },
+                    "socid": {
+                        "type": "integer"
+                    },
+                    "datec": {
+                        "type": "string",
+                        "format": "date-time"
+                    }
+                },
+                "type": "object"
+            },
+            "RecurringInvoiceLine": {
+                "description": "Serialized recurring invoice line. Money fields are integer minor units.",
+                "properties": {
+                    "id": {
+                        "type": "integer"
+                    },
+                    "fk_product": {
+                        "type": "integer"
+                    },
+                    "label": {
+                        "type": "string"
+                    },
+                    "desc": {
+                        "type": "string"
+                    },
+                    "product_type": {
+                        "type": "integer"
+                    },
+                    "qty": {
+                        "type": "number",
+                        "format": "float"
+                    },
+                    "subprice": {
+                        "description": "Minor units",
+                        "type": "integer"
+                    },
+                    "remise_percent": {
+                        "type": "number",
+                        "format": "float"
+                    },
+                    "tva_tx": {
+                        "type": "number",
+                        "format": "float"
+                    },
+                    "localtax1_tx": {
+                        "type": "number",
+                        "format": "float"
+                    },
+                    "localtax2_tx": {
+                        "type": "number",
+                        "format": "float"
+                    },
+                    "total_ht": {
+                        "description": "Minor units",
+                        "type": "integer"
+                    },
+                    "total_tva": {
+                        "description": "Minor units",
+                        "type": "integer"
+                    },
+                    "total_ttc": {
+                        "description": "Minor units",
+                        "type": "integer"
+                    },
+                    "rang": {
+                        "type": "integer"
+                    },
+                    "info_bits": {
+                        "type": "integer"
+                    },
+                    "special_code": {
+                        "type": "integer"
+                    },
+                    "fk_parent_line": {
+                        "type": "integer"
+                    },
+                    "fk_unit": {
+                        "type": "integer"
+                    },
+                    "date_start_fill": {
+                        "type": "integer"
+                    },
+                    "date_end_fill": {
+                        "type": "integer"
+                    },
+                    "pa_ht": {
+                        "description": "Minor units",
+                        "type": "integer"
+                    },
+                    "fk_fournprice": {
+                        "type": "integer"
+                    },
+                    "vat_src_code": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "RecurringInvoice": {
+                "description": "Serialized recurring invoice (template). Money fields are integer minor units, dates ISO 8601 UTC. lines travel nested.",
+                "properties": {
+                    "id": {
+                        "type": "integer"
+                    },
+                    "ref": {
+                        "type": "string"
+                    },
+                    "title": {
+                        "type": "string"
+                    },
+                    "socid": {
+                        "type": "integer"
+                    },
+                    "suspended": {
+                        "type": "integer"
+                    },
+                    "subtype": {
+                        "type": "integer"
+                    },
+                    "frequency": {
+                        "type": "integer"
+                    },
+                    "unit_frequency": {
+                        "type": "string",
+                        "enum": [
+                            "d",
+                            "m",
+                            "y"
+                        ]
+                    },
+                    "date_when": {
+                        "type": "string",
+                        "format": "date-time"
+                    },
+                    "date_last_gen": {
+                        "type": "string",
+                        "format": "date-time"
+                    },
+                    "nb_gen_done": {
+                        "type": "integer"
+                    },
+                    "nb_gen_max": {
+                        "type": "integer"
+                    },
+                    "auto_validate": {
+                        "type": "integer"
+                    },
+                    "generate_pdf": {
+                        "type": "integer"
+                    },
+                    "usenewprice": {
+                        "type": "integer"
+                    },
+                    "total_ht": {
+                        "description": "Minor units",
+                        "type": "integer"
+                    },
+                    "total_tva": {
+                        "description": "Minor units",
+                        "type": "integer"
+                    },
+                    "total_ttc": {
+                        "description": "Minor units",
+                        "type": "integer"
+                    },
+                    "total_localtax1": {
+                        "description": "Minor units",
+                        "type": "integer"
+                    },
+                    "total_localtax2": {
+                        "description": "Minor units",
+                        "type": "integer"
+                    },
+                    "fk_project": {
+                        "type": "integer"
+                    },
+                    "cond_reglement_id": {
+                        "type": "integer"
+                    },
+                    "mode_reglement_id": {
+                        "type": "integer"
+                    },
+                    "date_lim_reglement": {
+                        "type": "string",
+                        "format": "date-time"
+                    },
+                    "model_pdf": {
+                        "type": "string"
+                    },
+                    "rule_for_lines_dates": {
+                        "type": "string"
+                    },
+                    "multicurrency_code": {
+                        "type": "string"
+                    },
+                    "multicurrency_tx": {
+                        "type": "number",
+                        "format": "float"
+                    },
+                    "lines": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/RecurringInvoiceLine"
+                        }
+                    }
+                },
+                "type": "object"
+            },
+            "OrderLine": {
+                "description": "Serialized order line. Money fields are integer minor units.",
+                "properties": {
+                    "id": {
+                        "type": "integer"
+                    },
+                    "fk_product": {
+                        "type": "integer"
+                    },
+                    "label": {
+                        "type": "string"
+                    },
+                    "desc": {
+                        "type": "string"
+                    },
+                    "product_type": {
+                        "type": "integer"
+                    },
+                    "qty": {
+                        "type": "number",
+                        "format": "float"
+                    },
+                    "subprice": {
+                        "description": "Minor units",
+                        "type": "integer"
+                    },
+                    "remise_percent": {
+                        "type": "number",
+                        "format": "float"
+                    },
+                    "tva_tx": {
+                        "type": "number",
+                        "format": "float"
+                    },
+                    "localtax1_tx": {
+                        "type": "number",
+                        "format": "float"
+                    },
+                    "localtax2_tx": {
+                        "type": "number",
+                        "format": "float"
+                    },
+                    "total_ht": {
+                        "description": "Minor units",
+                        "type": "integer"
+                    },
+                    "total_tva": {
+                        "description": "Minor units",
+                        "type": "integer"
+                    },
+                    "total_ttc": {
+                        "description": "Minor units",
+                        "type": "integer"
+                    },
+                    "rang": {
+                        "type": "integer"
+                    },
+                    "date_start": {
+                        "type": "string",
+                        "format": "date-time"
+                    },
+                    "date_end": {
+                        "type": "string",
+                        "format": "date-time"
+                    },
+                    "fk_parent_line": {
+                        "type": "integer"
+                    },
+                    "info_bits": {
+                        "type": "integer"
+                    },
+                    "special_code": {
+                        "type": "integer"
+                    },
+                    "fk_unit": {
+                        "type": "integer"
+                    },
+                    "vat_src_code": {
+                        "type": "string"
+                    },
+                    "ref_ext": {
+                        "type": "string"
+                    },
+                    "pa_ht": {
+                        "description": "Minor units",
+                        "type": "integer"
+                    },
+                    "fk_fournprice": {
+                        "type": "integer"
+                    }
+                },
+                "type": "object"
+            },
+            "Order": {
+                "description": "Serialized order. Money fields are integer minor units, dates ISO 8601 UTC. lines and thirdparty appear only when requested or when the endpoint returns them nested.",
+                "properties": {
+                    "id": {
+                        "type": "integer"
+                    },
+                    "ref": {
+                        "type": "string"
+                    },
+                    "ref_client": {
+                        "type": "string"
+                    },
+                    "ref_ext": {
+                        "type": "string"
+                    },
+                    "socid": {
+                        "type": "integer"
+                    },
+                    "status": {
+                        "type": "integer"
+                    },
+                    "date_commande": {
+                        "type": "string",
+                        "format": "date-time"
+                    },
+                    "date_validation": {
+                        "type": "string",
+                        "format": "date-time"
+                    },
+                    "delivery_date": {
+                        "type": "string",
+                        "format": "date-time"
+                    },
+                    "date_creation": {
+                        "type": "string",
+                        "format": "date-time"
+                    },
+                    "date_modification": {
+                        "type": "string",
+                        "format": "date-time"
+                    },
+                    "total_ht": {
+                        "description": "Minor units",
+                        "type": "integer"
+                    },
+                    "total_tva": {
+                        "description": "Minor units",
+                        "type": "integer"
+                    },
+                    "total_ttc": {
+                        "description": "Minor units",
+                        "type": "integer"
+                    },
+                    "total_localtax1": {
+                        "description": "Minor units",
+                        "type": "integer"
+                    },
+                    "total_localtax2": {
+                        "description": "Minor units",
+                        "type": "integer"
+                    },
+                    "fk_project": {
+                        "type": "integer"
+                    },
+                    "cond_reglement_id": {
+                        "type": "integer"
+                    },
+                    "mode_reglement_id": {
+                        "type": "integer"
+                    },
+                    "availability_id": {
+                        "type": "integer"
+                    },
+                    "demand_reason_id": {
+                        "type": "integer"
+                    },
+                    "fk_account": {
+                        "type": "integer"
+                    },
+                    "deposit_percent": {
+                        "type": "number",
+                        "format": "float"
+                    },
+                    "note_private": {
+                        "type": "string"
+                    },
+                    "note_public": {
+                        "type": "string"
+                    },
+                    "model_pdf": {
+                        "type": "string"
+                    },
+                    "fk_incoterms": {
+                        "type": "integer"
+                    },
+                    "location_incoterms": {
+                        "type": "string"
+                    },
+                    "shipping_method_id": {
+                        "type": "integer"
+                    },
+                    "warehouse_id": {
+                        "type": "integer"
+                    },
+                    "fk_delivery_address": {
+                        "type": "integer"
+                    },
+                    "source": {
+                        "type": "integer"
+                    },
+                    "billed": {
+                        "type": "integer"
+                    },
+                    "multicurrency_code": {
+                        "type": "string"
+                    },
+                    "multicurrency_tx": {
+                        "type": "number",
+                        "format": "float"
+                    },
+                    "multicurrency_total_ht": {
+                        "description": "Minor units",
+                        "type": "integer"
+                    },
+                    "multicurrency_total_tva": {
+                        "description": "Minor units",
+                        "type": "integer"
+                    },
+                    "multicurrency_total_ttc": {
+                        "description": "Minor units",
+                        "type": "integer"
+                    },
+                    "lines": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/OrderLine"
+                        }
+                    },
+                    "thirdparty": {
+                        "$ref": "#/components/schemas/Thirdparty"
+                    }
+                },
+                "type": "object"
+            },
+            "InvoiceLineInput": {
+                "description": "Invoice line input. Field names mirror the core POST /invoices/{id}/lines contract. Money fields are integer minor units. Unknown fields are rejected with 400.",
+                "properties": {
+                    "desc": {
+                        "type": "string"
+                    },
+                    "label": {
+                        "type": "string"
+                    },
+                    "subprice": {
+                        "description": "Minor units",
+                        "type": "integer"
+                    },
+                    "qty": {
+                        "type": "number",
+                        "format": "float"
+                    },
+                    "tva_tx": {
+                        "type": "number",
+                        "format": "float"
+                    },
+                    "fk_product": {
+                        "type": "integer"
+                    },
+                    "remise_percent": {
+                        "type": "number",
+                        "format": "float"
+                    },
+                    "date_start": {
+                        "description": "Epoch, Y-m-d H:i:s or ISO 8601",
+                        "type": "string"
+                    },
+                    "date_end": {
+                        "description": "Epoch, Y-m-d H:i:s or ISO 8601",
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "InvoiceInput": {
+                "description": "Invoice create input. Header field names mirror the core POST /invoices contract; every core header field name is accepted. Unknown fields are rejected with 400, and every validation error is collected into a single 400 response.",
+                "required": [
+                    "socid"
+                ],
+                "properties": {
+                    "socid": {
+                        "description": "Thirdparty rowid",
+                        "type": "integer"
+                    },
+                    "date": {
+                        "description": "Epoch, Y-m-d H:i:s or ISO 8601",
+                        "type": "string"
+                    },
+                    "ref_client": {
+                        "type": "string"
+                    },
+                    "ref_ext": {
+                        "type": "string"
+                    },
+                    "note_private": {
+                        "type": "string"
+                    },
+                    "note_public": {
+                        "type": "string"
+                    },
+                    "model_pdf": {
+                        "type": "string"
+                    },
+                    "lines": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/InvoiceLineInput"
+                        }
+                    }
+                },
+                "type": "object"
+            },
+            "RecurringInvoiceLineInput": {
+                "description": "Recurring invoice line input. Money fields are integer minor units. Unknown fields are rejected with 400.",
+                "properties": {
+                    "desc": {
+                        "type": "string"
+                    },
+                    "label": {
+                        "type": "string"
+                    },
+                    "subprice": {
+                        "description": "Minor units",
+                        "type": "integer"
+                    },
+                    "qty": {
+                        "type": "number",
+                        "format": "float"
+                    },
+                    "tva_tx": {
+                        "type": "number",
+                        "format": "float"
+                    },
+                    "fk_product": {
+                        "type": "integer"
+                    },
+                    "date_start_fill": {
+                        "type": "integer"
+                    },
+                    "date_end_fill": {
+                        "type": "integer"
+                    }
+                },
+                "type": "object"
+            },
+            "RecurringInvoiceInput": {
+                "description": "Recurring invoice create or update input. Unknown fields are rejected with 400. On update, only the provided fields change and a provided lines array replaces the existing lines wholesale.",
+                "required": [
+                    "socid",
+                    "title"
+                ],
+                "properties": {
+                    "socid": {
+                        "description": "Thirdparty rowid",
+                        "type": "integer"
+                    },
+                    "title": {
+                        "type": "string"
+                    },
+                    "frequency": {
+                        "type": "integer"
+                    },
+                    "unit_frequency": {
+                        "description": "Mandatory when frequency is set",
+                        "type": "string",
+                        "enum": [
+                            "d",
+                            "m",
+                            "y"
+                        ]
+                    },
+                    "date_when": {
+                        "description": "Epoch, Y-m-d H:i:s or ISO 8601",
+                        "type": "string"
+                    },
+                    "nb_gen_max": {
+                        "type": "integer"
+                    },
+                    "auto_validate": {
+                        "type": "integer"
+                    },
+                    "generate_pdf": {
+                        "type": "integer"
+                    },
+                    "suspended": {
+                        "type": "integer"
+                    },
+                    "usenewprice": {
+                        "type": "integer"
+                    },
+                    "subtype": {
+                        "type": "integer"
+                    },
+                    "note_private": {
+                        "type": "string"
+                    },
+                    "note_public": {
+                        "type": "string"
+                    },
+                    "model_pdf": {
+                        "type": "string"
+                    },
+                    "fk_projet": {
+                        "type": "integer"
+                    },
+                    "lines": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/RecurringInvoiceLineInput"
+                        }
+                    }
+                },
+                "type": "object"
+            },
+            "OrderLineInput": {
+                "description": "Order line input. Field names mirror the core POST /orders/{id}/lines contract. Money fields are integer minor units. Unknown fields are rejected with 400.",
+                "properties": {
+                    "desc": {
+                        "type": "string"
+                    },
+                    "label": {
+                        "type": "string"
+                    },
+                    "subprice": {
+                        "description": "Minor units",
+                        "type": "integer"
+                    },
+                    "qty": {
+                        "type": "number",
+                        "format": "float"
+                    },
+                    "tva_tx": {
+                        "type": "number",
+                        "format": "float"
+                    },
+                    "fk_product": {
+                        "type": "integer"
+                    },
+                    "remise_percent": {
+                        "type": "number",
+                        "format": "float"
+                    },
+                    "date_start": {
+                        "description": "Epoch, Y-m-d H:i:s or ISO 8601",
+                        "type": "string"
+                    },
+                    "date_end": {
+                        "description": "Epoch, Y-m-d H:i:s or ISO 8601",
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "OrderInput": {
+                "description": "Order create or update input. Header field names mirror the core POST /orders contract; every core header field name is accepted. Unknown fields are rejected with 400. On update, only the provided fields change and a provided lines array replaces the existing lines wholesale (draft orders only).",
+                "required": [
+                    "socid"
+                ],
+                "properties": {
+                    "socid": {
+                        "description": "Thirdparty rowid",
+                        "type": "integer"
+                    },
+                    "date_commande": {
+                        "description": "Epoch, Y-m-d H:i:s or ISO 8601",
+                        "type": "string"
+                    },
+                    "delivery_date": {
+                        "description": "Epoch, Y-m-d H:i:s or ISO 8601",
+                        "type": "string"
+                    },
+                    "ref_client": {
+                        "type": "string"
+                    },
+                    "ref_ext": {
+                        "type": "string"
+                    },
+                    "fk_project": {
+                        "type": "integer"
+                    },
+                    "source": {
+                        "type": "integer"
+                    },
+                    "note_private": {
+                        "type": "string"
+                    },
+                    "note_public": {
+                        "type": "string"
+                    },
+                    "model_pdf": {
+                        "type": "string"
+                    },
+                    "cond_reglement_id": {
+                        "type": "integer"
+                    },
+                    "mode_reglement_id": {
+                        "type": "integer"
+                    },
+                    "multicurrency_code": {
+                        "type": "string"
+                    },
+                    "lines": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/OrderLineInput"
+                        }
+                    }
+                },
+                "type": "object"
+            },
+            "WebhookEvent": {
+                "description": "Stripe-style webhook envelope. Delivery is at-least-once and ordering is not guaranteed: deduplicate on id, also carried in the X-Restplus-Event-Id header. Every delivery is signed with X-Restplus-Signature (HMAC-SHA256 of <timestamp>.<raw body>). data.object uses the same whitelist serializer as the REST responses; deleted events shrink to identity fields.",
+                "properties": {
+                    "id": {
+                        "type": "string",
+                        "example": "evt_9f2c7a41-b6d8-4c3e-8a1f-5d2e7c9a0b41"
+                    },
+                    "type": {
+                        "description": "One of the 29 trigger-derived event types (invoice.*, thirdparty.*, contact.*, recurringinvoice.*, order.*), or ping",
+                        "type": "string",
+                        "example": "invoice.created"
+                    },
+                    "created": {
+                        "type": "string",
+                        "format": "date-time"
+                    },
+                    "data": {
+                        "properties": {
+                            "object": {
+                                "description": "Serialized resource, same shape as the REST response schemas",
+                                "type": "object"
+                            }
+                        },
+                        "type": "object"
+                    }
+                },
+                "type": "object"
+            }
+        },
+        "securitySchemes": {
+            "dolapikey": {
+                "type": "apiKey",
+                "description": "Standard Dolibarr API key. Rights are the core rights of the mirrored operation.",
+                "name": "DOLAPIKEY",
+                "in": "header"
+            }
+        }
+    },
+    "security": [
+        {
+            "dolapikey": []
+        }
+    ]
+}

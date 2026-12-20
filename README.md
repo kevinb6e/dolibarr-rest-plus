@@ -95,6 +95,8 @@ curl -X POST https://example.com/api/index.php/restplus/v1/invoices \
 ## Endpoint reference
 
 All endpoints live under `https://example.com/api/index.php/restplus/v1/`.
+A machine-readable OpenAPI 3.1 specification of every endpoint is committed as
+[`openapi.yaml`](openapi.yaml) and [`openapi.json`](openapi.json).
 
 ### POST /restplus/v1/invoices
 
@@ -463,6 +465,11 @@ answers 404.
 
 ## Docs
 
+- [`openapi.yaml`](openapi.yaml) / [`openapi.json`](openapi.json) — OpenAPI 3.1 specification,
+  generated from the `@OA` docblock annotations by `composer openapi`. The generator pins
+  swagger-php 4 and its token analyser because the API class extends `DolibarrApi`, which only
+  exists inside a Dolibarr install; the token analyser reads the docblocks without loading the
+  class. Regenerate after touching the annotations — CI fails when the committed spec drifts.
 - [`AGENTS.md`](AGENTS.md) — development conventions and invariants
 - [`docs/SPEC.md`](docs/SPEC.md) — the approved spec
 - [`docs/adr/`](docs/adr/) — settled decisions

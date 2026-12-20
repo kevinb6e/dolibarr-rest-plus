@@ -18,6 +18,9 @@
 declare(strict_types=1);
 
 use Luracast\Restler\RestException;
+// Docblock alias only. swagger-php is a dev dependency, so the class never
+// loads in production and the use statement stays inert there.
+use OpenApi\Annotations as OA;
 
 require_once DOL_DOCUMENT_ROOT.'/core/lib/files.lib.php';
 
@@ -27,6 +30,7 @@ require_once __DIR__.'/recurringinvoiceinput.class.php';
 require_once __DIR__.'/orderinput.class.php';
 require_once __DIR__.'/documentdownload.class.php';
 require_once __DIR__.'/idempotency.class.php';
+require_once __DIR__.'/ratelimit.class.php';
 require_once __DIR__.'/listquery.class.php';
 require_once __DIR__.'/compat.class.php';
 
@@ -44,6 +48,344 @@ require_once __DIR__.'/compat.class.php';
  *
  * @access protected
  * @class DolibarrApiAccess {@requires user,external}
+ *
+ * @OA\Info(
+ *     title="Dolibarr Restplus API",
+ *     version="1.0.0",
+ *     description="Signed webhooks, create-with-lines, idempotency keys and raw document download for Dolibarr. Money fields are integer minor units (cents) in both directions. Response dates are ISO 8601 UTC; input dates accept epoch, Y-m-d H:i:s or ISO 8601. Null means omitted."
+ * )
+ * @OA\Server(url="https://example.com/api/index.php", description="Dolibarr API entry point. Paths below are relative to it.")
+ * @OA\SecurityScheme(securityScheme="dolapikey", type="apiKey", in="header", name="DOLAPIKEY", description="Standard Dolibarr API key. Rights are the core rights of the mirrored operation.")
+ * @OA\OpenApi(security={{"dolapikey": {}}})
+ *
+ * @OA\Schema(
+ *     schema="Error",
+ *     description="Restler error envelope, the core Dolibarr API error format",
+ *     @OA\Property(property="error", type="object",
+ *         @OA\Property(property="code", type="integer", example=404),
+ *         @OA\Property(property="message", type="string", example="Invoice with id=123 not found"),
+ *         @OA\Property(property="errors", type="array", description="Validation detail, present on 400 when several fields are invalid", @OA\Items(type="string"))
+ *     )
+ * )
+ * @OA\Schema(
+ *     schema="Paging",
+ *     description="Paging block carried by every list response. Navigation URLs are absolute and preserve the active query params. previousUrl and nextUrl are null at the edges.",
+ *     @OA\Property(property="page", type="integer"),
+ *     @OA\Property(property="pageSize", type="integer"),
+ *     @OA\Property(property="total", type="integer"),
+ *     @OA\Property(property="pageCount", type="integer"),
+ *     @OA\Property(property="firstUrl", type="string", format="uri"),
+ *     @OA\Property(property="previousUrl", type="string", format="uri", nullable=true),
+ *     @OA\Property(property="nextUrl", type="string", format="uri", nullable=true),
+ *     @OA\Property(property="lastUrl", type="string", format="uri")
+ * )
+ * @OA\Schema(
+ *     schema="DeleteResult",
+ *     description="Identity of a deleted resource",
+ *     @OA\Property(property="id", type="integer"),
+ *     @OA\Property(property="ref", type="string"),
+ *     @OA\Property(property="deleted", type="boolean", example=true)
+ * )
+ * @OA\Schema(
+ *     schema="InvoiceLine",
+ *     description="Serialized invoice line. Money fields are integer minor units.",
+ *     @OA\Property(property="id", type="integer"),
+ *     @OA\Property(property="fk_product", type="integer"),
+ *     @OA\Property(property="label", type="string"),
+ *     @OA\Property(property="desc", type="string"),
+ *     @OA\Property(property="product_type", type="integer"),
+ *     @OA\Property(property="qty", type="number", format="float"),
+ *     @OA\Property(property="subprice", type="integer", description="Minor units"),
+ *     @OA\Property(property="remise_percent", type="number", format="float"),
+ *     @OA\Property(property="tva_tx", type="number", format="float"),
+ *     @OA\Property(property="localtax1_tx", type="number", format="float"),
+ *     @OA\Property(property="localtax2_tx", type="number", format="float"),
+ *     @OA\Property(property="total_ht", type="integer", description="Minor units"),
+ *     @OA\Property(property="total_tva", type="integer", description="Minor units"),
+ *     @OA\Property(property="total_ttc", type="integer", description="Minor units"),
+ *     @OA\Property(property="rang", type="integer"),
+ *     @OA\Property(property="date_start", type="string", format="date-time"),
+ *     @OA\Property(property="date_end", type="string", format="date-time"),
+ *     @OA\Property(property="fk_parent_line", type="integer"),
+ *     @OA\Property(property="situation_percent", type="number", format="float"),
+ *     @OA\Property(property="ref_ext", type="string")
+ * )
+ * @OA\Schema(
+ *     schema="Invoice",
+ *     description="Serialized invoice. Money fields are integer minor units, dates ISO 8601 UTC. lines and thirdparty appear only when requested or when the endpoint returns them nested.",
+ *     @OA\Property(property="id", type="integer"),
+ *     @OA\Property(property="ref", type="string"),
+ *     @OA\Property(property="ref_ext", type="string"),
+ *     @OA\Property(property="socid", type="integer"),
+ *     @OA\Property(property="statut", type="integer"),
+ *     @OA\Property(property="date", type="string", format="date-time"),
+ *     @OA\Property(property="date_lim_reglement", type="string", format="date-time"),
+ *     @OA\Property(property="total_ht", type="integer", description="Minor units"),
+ *     @OA\Property(property="total_tva", type="integer", description="Minor units"),
+ *     @OA\Property(property="total_ttc", type="integer", description="Minor units"),
+ *     @OA\Property(property="lines", type="array", @OA\Items(ref="#/components/schemas/InvoiceLine")),
+ *     @OA\Property(property="thirdparty", ref="#/components/schemas/Thirdparty")
+ * )
+ * @OA\Schema(
+ *     schema="Thirdparty",
+ *     description="Serialized thirdparty. contacts appears only on the single read with include=contacts.",
+ *     @OA\Property(property="id", type="integer"),
+ *     @OA\Property(property="nom", type="string"),
+ *     @OA\Property(property="name_alias", type="string"),
+ *     @OA\Property(property="email", type="string"),
+ *     @OA\Property(property="phone", type="string"),
+ *     @OA\Property(property="client", type="integer"),
+ *     @OA\Property(property="fournisseur", type="integer"),
+ *     @OA\Property(property="datec", type="string", format="date-time"),
+ *     @OA\Property(property="contacts", type="array", @OA\Items(ref="#/components/schemas/Contact"))
+ * )
+ * @OA\Schema(
+ *     schema="Contact",
+ *     @OA\Property(property="id", type="integer"),
+ *     @OA\Property(property="lastname", type="string"),
+ *     @OA\Property(property="firstname", type="string"),
+ *     @OA\Property(property="email", type="string"),
+ *     @OA\Property(property="phone_pro", type="string"),
+ *     @OA\Property(property="phone_perso", type="string"),
+ *     @OA\Property(property="phone_mobile", type="string"),
+ *     @OA\Property(property="socid", type="integer"),
+ *     @OA\Property(property="datec", type="string", format="date-time")
+ * )
+ * @OA\Schema(
+ *     schema="RecurringInvoiceLine",
+ *     description="Serialized recurring invoice line. Money fields are integer minor units.",
+ *     @OA\Property(property="id", type="integer"),
+ *     @OA\Property(property="fk_product", type="integer"),
+ *     @OA\Property(property="label", type="string"),
+ *     @OA\Property(property="desc", type="string"),
+ *     @OA\Property(property="product_type", type="integer"),
+ *     @OA\Property(property="qty", type="number", format="float"),
+ *     @OA\Property(property="subprice", type="integer", description="Minor units"),
+ *     @OA\Property(property="remise_percent", type="number", format="float"),
+ *     @OA\Property(property="tva_tx", type="number", format="float"),
+ *     @OA\Property(property="localtax1_tx", type="number", format="float"),
+ *     @OA\Property(property="localtax2_tx", type="number", format="float"),
+ *     @OA\Property(property="total_ht", type="integer", description="Minor units"),
+ *     @OA\Property(property="total_tva", type="integer", description="Minor units"),
+ *     @OA\Property(property="total_ttc", type="integer", description="Minor units"),
+ *     @OA\Property(property="rang", type="integer"),
+ *     @OA\Property(property="info_bits", type="integer"),
+ *     @OA\Property(property="special_code", type="integer"),
+ *     @OA\Property(property="fk_parent_line", type="integer"),
+ *     @OA\Property(property="fk_unit", type="integer"),
+ *     @OA\Property(property="date_start_fill", type="integer"),
+ *     @OA\Property(property="date_end_fill", type="integer"),
+ *     @OA\Property(property="pa_ht", type="integer", description="Minor units"),
+ *     @OA\Property(property="fk_fournprice", type="integer"),
+ *     @OA\Property(property="vat_src_code", type="string")
+ * )
+ * @OA\Schema(
+ *     schema="RecurringInvoice",
+ *     description="Serialized recurring invoice (template). Money fields are integer minor units, dates ISO 8601 UTC. lines travel nested.",
+ *     @OA\Property(property="id", type="integer"),
+ *     @OA\Property(property="ref", type="string"),
+ *     @OA\Property(property="title", type="string"),
+ *     @OA\Property(property="socid", type="integer"),
+ *     @OA\Property(property="suspended", type="integer"),
+ *     @OA\Property(property="subtype", type="integer"),
+ *     @OA\Property(property="frequency", type="integer"),
+ *     @OA\Property(property="unit_frequency", type="string", enum={"d","m","y"}),
+ *     @OA\Property(property="date_when", type="string", format="date-time"),
+ *     @OA\Property(property="date_last_gen", type="string", format="date-time"),
+ *     @OA\Property(property="nb_gen_done", type="integer"),
+ *     @OA\Property(property="nb_gen_max", type="integer"),
+ *     @OA\Property(property="auto_validate", type="integer"),
+ *     @OA\Property(property="generate_pdf", type="integer"),
+ *     @OA\Property(property="usenewprice", type="integer"),
+ *     @OA\Property(property="total_ht", type="integer", description="Minor units"),
+ *     @OA\Property(property="total_tva", type="integer", description="Minor units"),
+ *     @OA\Property(property="total_ttc", type="integer", description="Minor units"),
+ *     @OA\Property(property="total_localtax1", type="integer", description="Minor units"),
+ *     @OA\Property(property="total_localtax2", type="integer", description="Minor units"),
+ *     @OA\Property(property="fk_project", type="integer"),
+ *     @OA\Property(property="cond_reglement_id", type="integer"),
+ *     @OA\Property(property="mode_reglement_id", type="integer"),
+ *     @OA\Property(property="date_lim_reglement", type="string", format="date-time"),
+ *     @OA\Property(property="model_pdf", type="string"),
+ *     @OA\Property(property="rule_for_lines_dates", type="string"),
+ *     @OA\Property(property="multicurrency_code", type="string"),
+ *     @OA\Property(property="multicurrency_tx", type="number", format="float"),
+ *     @OA\Property(property="lines", type="array", @OA\Items(ref="#/components/schemas/RecurringInvoiceLine"))
+ * )
+ * @OA\Schema(
+ *     schema="OrderLine",
+ *     description="Serialized order line. Money fields are integer minor units.",
+ *     @OA\Property(property="id", type="integer"),
+ *     @OA\Property(property="fk_product", type="integer"),
+ *     @OA\Property(property="label", type="string"),
+ *     @OA\Property(property="desc", type="string"),
+ *     @OA\Property(property="product_type", type="integer"),
+ *     @OA\Property(property="qty", type="number", format="float"),
+ *     @OA\Property(property="subprice", type="integer", description="Minor units"),
+ *     @OA\Property(property="remise_percent", type="number", format="float"),
+ *     @OA\Property(property="tva_tx", type="number", format="float"),
+ *     @OA\Property(property="localtax1_tx", type="number", format="float"),
+ *     @OA\Property(property="localtax2_tx", type="number", format="float"),
+ *     @OA\Property(property="total_ht", type="integer", description="Minor units"),
+ *     @OA\Property(property="total_tva", type="integer", description="Minor units"),
+ *     @OA\Property(property="total_ttc", type="integer", description="Minor units"),
+ *     @OA\Property(property="rang", type="integer"),
+ *     @OA\Property(property="date_start", type="string", format="date-time"),
+ *     @OA\Property(property="date_end", type="string", format="date-time"),
+ *     @OA\Property(property="fk_parent_line", type="integer"),
+ *     @OA\Property(property="info_bits", type="integer"),
+ *     @OA\Property(property="special_code", type="integer"),
+ *     @OA\Property(property="fk_unit", type="integer"),
+ *     @OA\Property(property="vat_src_code", type="string"),
+ *     @OA\Property(property="ref_ext", type="string"),
+ *     @OA\Property(property="pa_ht", type="integer", description="Minor units"),
+ *     @OA\Property(property="fk_fournprice", type="integer")
+ * )
+ * @OA\Schema(
+ *     schema="Order",
+ *     description="Serialized order. Money fields are integer minor units, dates ISO 8601 UTC. lines and thirdparty appear only when requested or when the endpoint returns them nested.",
+ *     @OA\Property(property="id", type="integer"),
+ *     @OA\Property(property="ref", type="string"),
+ *     @OA\Property(property="ref_client", type="string"),
+ *     @OA\Property(property="ref_ext", type="string"),
+ *     @OA\Property(property="socid", type="integer"),
+ *     @OA\Property(property="status", type="integer"),
+ *     @OA\Property(property="date_commande", type="string", format="date-time"),
+ *     @OA\Property(property="date_validation", type="string", format="date-time"),
+ *     @OA\Property(property="delivery_date", type="string", format="date-time"),
+ *     @OA\Property(property="date_creation", type="string", format="date-time"),
+ *     @OA\Property(property="date_modification", type="string", format="date-time"),
+ *     @OA\Property(property="total_ht", type="integer", description="Minor units"),
+ *     @OA\Property(property="total_tva", type="integer", description="Minor units"),
+ *     @OA\Property(property="total_ttc", type="integer", description="Minor units"),
+ *     @OA\Property(property="total_localtax1", type="integer", description="Minor units"),
+ *     @OA\Property(property="total_localtax2", type="integer", description="Minor units"),
+ *     @OA\Property(property="fk_project", type="integer"),
+ *     @OA\Property(property="cond_reglement_id", type="integer"),
+ *     @OA\Property(property="mode_reglement_id", type="integer"),
+ *     @OA\Property(property="availability_id", type="integer"),
+ *     @OA\Property(property="demand_reason_id", type="integer"),
+ *     @OA\Property(property="fk_account", type="integer"),
+ *     @OA\Property(property="deposit_percent", type="number", format="float"),
+ *     @OA\Property(property="note_private", type="string"),
+ *     @OA\Property(property="note_public", type="string"),
+ *     @OA\Property(property="model_pdf", type="string"),
+ *     @OA\Property(property="fk_incoterms", type="integer"),
+ *     @OA\Property(property="location_incoterms", type="string"),
+ *     @OA\Property(property="shipping_method_id", type="integer"),
+ *     @OA\Property(property="warehouse_id", type="integer"),
+ *     @OA\Property(property="fk_delivery_address", type="integer"),
+ *     @OA\Property(property="source", type="integer"),
+ *     @OA\Property(property="billed", type="integer"),
+ *     @OA\Property(property="multicurrency_code", type="string"),
+ *     @OA\Property(property="multicurrency_tx", type="number", format="float"),
+ *     @OA\Property(property="multicurrency_total_ht", type="integer", description="Minor units"),
+ *     @OA\Property(property="multicurrency_total_tva", type="integer", description="Minor units"),
+ *     @OA\Property(property="multicurrency_total_ttc", type="integer", description="Minor units"),
+ *     @OA\Property(property="lines", type="array", @OA\Items(ref="#/components/schemas/OrderLine")),
+ *     @OA\Property(property="thirdparty", ref="#/components/schemas/Thirdparty")
+ * )
+ * @OA\Schema(
+ *     schema="InvoiceLineInput",
+ *     description="Invoice line input. Field names mirror the core POST /invoices/{id}/lines contract. Money fields are integer minor units. Unknown fields are rejected with 400.",
+ *     @OA\Property(property="desc", type="string"),
+ *     @OA\Property(property="label", type="string"),
+ *     @OA\Property(property="subprice", type="integer", description="Minor units"),
+ *     @OA\Property(property="qty", type="number", format="float"),
+ *     @OA\Property(property="tva_tx", type="number", format="float"),
+ *     @OA\Property(property="fk_product", type="integer"),
+ *     @OA\Property(property="remise_percent", type="number", format="float"),
+ *     @OA\Property(property="date_start", type="string", description="Epoch, Y-m-d H:i:s or ISO 8601"),
+ *     @OA\Property(property="date_end", type="string", description="Epoch, Y-m-d H:i:s or ISO 8601")
+ * )
+ * @OA\Schema(
+ *     schema="InvoiceInput",
+ *     description="Invoice create input. Header field names mirror the core POST /invoices contract; every core header field name is accepted. Unknown fields are rejected with 400, and every validation error is collected into a single 400 response.",
+ *     required={"socid"},
+ *     @OA\Property(property="socid", type="integer", description="Thirdparty rowid"),
+ *     @OA\Property(property="date", type="string", description="Epoch, Y-m-d H:i:s or ISO 8601"),
+ *     @OA\Property(property="ref_client", type="string"),
+ *     @OA\Property(property="ref_ext", type="string"),
+ *     @OA\Property(property="note_private", type="string"),
+ *     @OA\Property(property="note_public", type="string"),
+ *     @OA\Property(property="model_pdf", type="string"),
+ *     @OA\Property(property="lines", type="array", @OA\Items(ref="#/components/schemas/InvoiceLineInput"))
+ * )
+ * @OA\Schema(
+ *     schema="RecurringInvoiceLineInput",
+ *     description="Recurring invoice line input. Money fields are integer minor units. Unknown fields are rejected with 400.",
+ *     @OA\Property(property="desc", type="string"),
+ *     @OA\Property(property="label", type="string"),
+ *     @OA\Property(property="subprice", type="integer", description="Minor units"),
+ *     @OA\Property(property="qty", type="number", format="float"),
+ *     @OA\Property(property="tva_tx", type="number", format="float"),
+ *     @OA\Property(property="fk_product", type="integer"),
+ *     @OA\Property(property="date_start_fill", type="integer"),
+ *     @OA\Property(property="date_end_fill", type="integer")
+ * )
+ * @OA\Schema(
+ *     schema="RecurringInvoiceInput",
+ *     description="Recurring invoice create or update input. Unknown fields are rejected with 400. On update, only the provided fields change and a provided lines array replaces the existing lines wholesale.",
+ *     required={"socid","title"},
+ *     @OA\Property(property="socid", type="integer", description="Thirdparty rowid"),
+ *     @OA\Property(property="title", type="string"),
+ *     @OA\Property(property="frequency", type="integer"),
+ *     @OA\Property(property="unit_frequency", type="string", enum={"d","m","y"}, description="Mandatory when frequency is set"),
+ *     @OA\Property(property="date_when", type="string", description="Epoch, Y-m-d H:i:s or ISO 8601"),
+ *     @OA\Property(property="nb_gen_max", type="integer"),
+ *     @OA\Property(property="auto_validate", type="integer"),
+ *     @OA\Property(property="generate_pdf", type="integer"),
+ *     @OA\Property(property="suspended", type="integer"),
+ *     @OA\Property(property="usenewprice", type="integer"),
+ *     @OA\Property(property="subtype", type="integer"),
+ *     @OA\Property(property="note_private", type="string"),
+ *     @OA\Property(property="note_public", type="string"),
+ *     @OA\Property(property="model_pdf", type="string"),
+ *     @OA\Property(property="fk_projet", type="integer"),
+ *     @OA\Property(property="lines", type="array", @OA\Items(ref="#/components/schemas/RecurringInvoiceLineInput"))
+ * )
+ * @OA\Schema(
+ *     schema="OrderLineInput",
+ *     description="Order line input. Field names mirror the core POST /orders/{id}/lines contract. Money fields are integer minor units. Unknown fields are rejected with 400.",
+ *     @OA\Property(property="desc", type="string"),
+ *     @OA\Property(property="label", type="string"),
+ *     @OA\Property(property="subprice", type="integer", description="Minor units"),
+ *     @OA\Property(property="qty", type="number", format="float"),
+ *     @OA\Property(property="tva_tx", type="number", format="float"),
+ *     @OA\Property(property="fk_product", type="integer"),
+ *     @OA\Property(property="remise_percent", type="number", format="float"),
+ *     @OA\Property(property="date_start", type="string", description="Epoch, Y-m-d H:i:s or ISO 8601"),
+ *     @OA\Property(property="date_end", type="string", description="Epoch, Y-m-d H:i:s or ISO 8601")
+ * )
+ * @OA\Schema(
+ *     schema="OrderInput",
+ *     description="Order create or update input. Header field names mirror the core POST /orders contract; every core header field name is accepted. Unknown fields are rejected with 400. On update, only the provided fields change and a provided lines array replaces the existing lines wholesale (draft orders only).",
+ *     required={"socid"},
+ *     @OA\Property(property="socid", type="integer", description="Thirdparty rowid"),
+ *     @OA\Property(property="date_commande", type="string", description="Epoch, Y-m-d H:i:s or ISO 8601"),
+ *     @OA\Property(property="delivery_date", type="string", description="Epoch, Y-m-d H:i:s or ISO 8601"),
+ *     @OA\Property(property="ref_client", type="string"),
+ *     @OA\Property(property="ref_ext", type="string"),
+ *     @OA\Property(property="fk_project", type="integer"),
+ *     @OA\Property(property="source", type="integer"),
+ *     @OA\Property(property="note_private", type="string"),
+ *     @OA\Property(property="note_public", type="string"),
+ *     @OA\Property(property="model_pdf", type="string"),
+ *     @OA\Property(property="cond_reglement_id", type="integer"),
+ *     @OA\Property(property="mode_reglement_id", type="integer"),
+ *     @OA\Property(property="multicurrency_code", type="string"),
+ *     @OA\Property(property="lines", type="array", @OA\Items(ref="#/components/schemas/OrderLineInput"))
+ * )
+ * @OA\Schema(
+ *     schema="WebhookEvent",
+ *     description="Stripe-style webhook envelope. Delivery is at-least-once and ordering is not guaranteed: deduplicate on id, also carried in the X-Restplus-Event-Id header. Every delivery is signed with X-Restplus-Signature (HMAC-SHA256 of <timestamp>.<raw body>). data.object uses the same whitelist serializer as the REST responses; deleted events shrink to identity fields.",
+ *     @OA\Property(property="id", type="string", example="evt_9f2c7a41-b6d8-4c3e-8a1f-5d2e7c9a0b41"),
+ *     @OA\Property(property="type", type="string", example="invoice.created", description="One of the 29 trigger-derived event types (invoice.*, thirdparty.*, contact.*, recurringinvoice.*, order.*), or ping"),
+ *     @OA\Property(property="created", type="string", format="date-time"),
+ *     @OA\Property(property="data", type="object",
+ *         @OA\Property(property="object", type="object", description="Serialized resource, same shape as the REST response schemas")
+ *     )
+ * )
  */
 class Restplus extends DolibarrApi
 {
@@ -124,6 +466,21 @@ class Restplus extends DolibarrApi
 	 * @throws RestException 400 Bad value for parameter modulepart or original_file
 	 * @throws RestException 403 Access denied
 	 * @throws RestException 404 File not found
+	 *
+	 * @OA\Get(
+	 *     path="/restplus/v1/documents/download",
+	 *     summary="Download a document as raw bytes with proper headers",
+	 *     description="Drop-in replacement for the core download endpoint, which returns a base64 JSON envelope. Parameters and access checks mirror core.",
+	 *     @OA\Parameter(name="modulepart", in="query", required=true, description="Module part, e.g. facture", @OA\Schema(type="string")),
+	 *     @OA\Parameter(name="original_file", in="query", required=true, description="Relative file path, e.g. FA2412-0001/FA2412-0001.pdf", @OA\Schema(type="string")),
+	 *     @OA\Parameter(name="subdir", in="query", description="Optional subdirectory joined ahead of original_file", @OA\Schema(type="string")),
+	 *     @OA\Response(response=200, description="Raw file bytes with Content-Type, Content-Disposition and Content-Length headers",
+	 *         @OA\MediaType(mediaType="application/octet-stream", @OA\Schema(type="string", format="binary"))
+	 *     ),
+	 *     @OA\Response(response=400, description="Bad value for parameter modulepart or original_file", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=403, description="Access denied, including path traversal attempts", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=404, description="File not found", @OA\JsonContent(ref="#/components/schemas/Error"))
+	 * )
 	 */
 	public function getDocumentDownload()
 	{
@@ -221,6 +578,28 @@ class Restplus extends DolibarrApi
 	 * @throws RestException 400 Bad value for parameter status, sortfield, sortorder or include
 	 * @throws RestException 403 Rights missing
 	 * @throws RestException 503 Database error when retrieving the list
+	 *
+	 * @OA\Get(
+	 *     path="/restplus/v1/invoices",
+	 *     summary="List invoices with paging, filtering, sorting and on demand embeds",
+	 *     description="A zero match list answers 200 with an empty data array. External users only see their own thirdparty.",
+	 *     @OA\Parameter(name="page", in="query", description="Page index, default 0", @OA\Schema(type="integer", minimum=0)),
+	 *     @OA\Parameter(name="pageSize", in="query", description="Page size, default 100, max 1000", @OA\Schema(type="integer", minimum=1, maximum=1000)),
+	 *     @OA\Parameter(name="status", in="query", @OA\Schema(type="string", enum={"draft","validated","paid","cancelled"})),
+	 *     @OA\Parameter(name="thirdparty_id", in="query", @OA\Schema(type="integer")),
+	 *     @OA\Parameter(name="sortfield", in="query", @OA\Schema(type="string", enum={"rowid","ref","date","total_ht","total_ttc"})),
+	 *     @OA\Parameter(name="sortorder", in="query", @OA\Schema(type="string", enum={"ASC","DESC"})),
+	 *     @OA\Parameter(name="include", in="query", description="Comma separated embeds: lines, thirdparty", @OA\Schema(type="string")),
+	 *     @OA\Response(response=200, description="Paged invoice list",
+	 *         @OA\JsonContent(type="object",
+	 *             @OA\Property(property="data", type="array", @OA\Items(ref="#/components/schemas/Invoice")),
+	 *             @OA\Property(property="meta", type="object", @OA\Property(property="paging", ref="#/components/schemas/Paging"))
+	 *         )
+	 *     ),
+	 *     @OA\Response(response=400, description="Bad value for parameter status, sortfield, sortorder or include", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=403, description="Rights missing", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=503, description="Database error when retrieving the list", @OA\JsonContent(ref="#/components/schemas/Error"))
+	 * )
 	 */
 	public function getInvoiceList()
 	{
@@ -319,6 +698,17 @@ class Restplus extends DolibarrApi
 	 * @throws RestException 400 Bad value for parameter include
 	 * @throws RestException 403 Rights missing or access denied on the invoice
 	 * @throws RestException 404 Invoice not found
+	 *
+	 * @OA\Get(
+	 *     path="/restplus/v1/invoices/{id}",
+	 *     summary="Get one invoice with on demand embeds",
+	 *     @OA\Parameter(name="id", in="path", required=true, description="Invoice rowid", @OA\Schema(type="integer")),
+	 *     @OA\Parameter(name="include", in="query", description="Comma separated embeds: lines, thirdparty", @OA\Schema(type="string")),
+	 *     @OA\Response(response=200, description="Serialized invoice", @OA\JsonContent(ref="#/components/schemas/Invoice")),
+	 *     @OA\Response(response=400, description="Bad value for parameter include", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=403, description="Rights missing or access denied on the invoice", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=404, description="Invoice not found", @OA\JsonContent(ref="#/components/schemas/Error"))
+	 * )
 	 */
 	public function getInvoice($id)
 	{
@@ -365,6 +755,26 @@ class Restplus extends DolibarrApi
 	 * @throws RestException 400 Bad value for parameter status, sortfield, sortorder or include
 	 * @throws RestException 403 Rights missing
 	 * @throws RestException 503 Database error when retrieving the list
+	 *
+	 * @OA\Get(
+	 *     path="/restplus/v1/thirdparties",
+	 *     summary="List thirdparties with paging, filtering and sorting",
+	 *     description="No include parameter on the list: embedding contacts would cost one query per row. Use the single read below.",
+	 *     @OA\Parameter(name="page", in="query", description="Page index, default 0", @OA\Schema(type="integer", minimum=0)),
+	 *     @OA\Parameter(name="pageSize", in="query", description="Page size, default 100, max 1000", @OA\Schema(type="integer", minimum=1, maximum=1000)),
+	 *     @OA\Parameter(name="status", in="query", @OA\Schema(type="string", enum={"active","inactive"})),
+	 *     @OA\Parameter(name="sortfield", in="query", @OA\Schema(type="string", enum={"rowid","nom","name_alias","email","datec"})),
+	 *     @OA\Parameter(name="sortorder", in="query", @OA\Schema(type="string", enum={"ASC","DESC"})),
+	 *     @OA\Response(response=200, description="Paged thirdparty list",
+	 *         @OA\JsonContent(type="object",
+	 *             @OA\Property(property="data", type="array", @OA\Items(ref="#/components/schemas/Thirdparty")),
+	 *             @OA\Property(property="meta", type="object", @OA\Property(property="paging", ref="#/components/schemas/Paging"))
+	 *         )
+	 *     ),
+	 *     @OA\Response(response=400, description="Bad value for parameter status, sortfield, sortorder or include", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=403, description="Rights missing", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=503, description="Database error when retrieving the list", @OA\JsonContent(ref="#/components/schemas/Error"))
+	 * )
 	 */
 	public function getThirdpartyList()
 	{
@@ -445,6 +855,17 @@ class Restplus extends DolibarrApi
 	 * @throws RestException 400 Bad value for parameter include
 	 * @throws RestException 403 Rights missing or access denied on the thirdparty
 	 * @throws RestException 404 Thirdparty not found
+	 *
+	 * @OA\Get(
+	 *     path="/restplus/v1/thirdparties/{id}",
+	 *     summary="Get one thirdparty with on demand embeds",
+	 *     @OA\Parameter(name="id", in="path", required=true, description="Thirdparty rowid", @OA\Schema(type="integer")),
+	 *     @OA\Parameter(name="include", in="query", description="Comma separated embeds: contacts", @OA\Schema(type="string")),
+	 *     @OA\Response(response=200, description="Serialized thirdparty", @OA\JsonContent(ref="#/components/schemas/Thirdparty")),
+	 *     @OA\Response(response=400, description="Bad value for parameter include", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=403, description="Rights missing or access denied on the thirdparty", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=404, description="Thirdparty not found", @OA\JsonContent(ref="#/components/schemas/Error"))
+	 * )
 	 */
 	public function getThirdparty($id)
 	{
@@ -500,9 +921,27 @@ class Restplus extends DolibarrApi
 	 * @throws RestException 409 Idempotency key already being processed
 	 * @throws RestException 422 Idempotency key reused with a different payload
 	 * @throws RestException 500 Creation failed
+	 *
+	 * @OA\Post(
+	 *     path="/restplus/v1/invoices",
+	 *     summary="Create an invoice with its lines in one call",
+	 *     description="Atomic header plus lines inside one database transaction. Core triggers like BILL_CREATE fire normally. A failing line rolls back the whole invoice. Honors the Idempotency-Key header: a replayed request returns the stored response with X-Restplus-Idempotent-Replay set to true.",
+	 *     @OA\Parameter(name="Idempotency-Key", in="header", description="Makes the create safe to retry. Same key + same payload replays the stored response, same key + different payload answers 422, concurrent same key answers 409.", @OA\Schema(type="string")),
+	 *     @OA\RequestBody(required=true, @OA\JsonContent(ref="#/components/schemas/InvoiceInput")),
+	 *     @OA\Response(response=201, description="Full serialized invoice, lines included", @OA\JsonContent(ref="#/components/schemas/Invoice")),
+	 *     @OA\Response(response=400, description="Validation failed, unknown field, or rejected line. Every validation error is collected in the errors detail array.", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=401, description="Authentication required", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=403, description="Rights missing or thirdparty access denied", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=404, description="Thirdparty not found", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=409, description="Idempotency key already being processed", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=422, description="Idempotency key reused with a different payload", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=500, description="Creation failed", @OA\JsonContent(ref="#/components/schemas/Error"))
+	 * )
 	 */
 	public function postInvoice($request_data = null)
 	{
+		$this->checkRateLimit();
+
 		if (!DolibarrApiAccess::$user->hasRight('facture', 'creer')) {
 			throw new RestException(403, 'Insufficient rights');
 		}
@@ -833,6 +1272,28 @@ class Restplus extends DolibarrApi
 	 * @throws RestException 400 Bad value for parameter status, sortfield, sortorder or include
 	 * @throws RestException 403 Rights missing
 	 * @throws RestException 503 Database error when retrieving the list
+	 *
+	 * @OA\Get(
+	 *     path="/restplus/v1/recurring-invoices",
+	 *     summary="List recurring invoices with paging, filtering and sorting",
+	 *     description="Lines stay out of the list unless include=lines is requested. Status names mirror the core template list: a draft has no frequency, a suspended template keeps one.",
+	 *     @OA\Parameter(name="page", in="query", description="Page index, default 0", @OA\Schema(type="integer", minimum=0)),
+	 *     @OA\Parameter(name="pageSize", in="query", description="Page size, default 100, max 1000", @OA\Schema(type="integer", minimum=1, maximum=1000)),
+	 *     @OA\Parameter(name="status", in="query", @OA\Schema(type="string", enum={"draft","active","suspended"})),
+	 *     @OA\Parameter(name="thirdparty_id", in="query", @OA\Schema(type="integer")),
+	 *     @OA\Parameter(name="sortfield", in="query", @OA\Schema(type="string", enum={"rowid","title","date_when","total_ttc"})),
+	 *     @OA\Parameter(name="sortorder", in="query", @OA\Schema(type="string", enum={"ASC","DESC"})),
+	 *     @OA\Parameter(name="include", in="query", description="Comma separated embeds: lines", @OA\Schema(type="string")),
+	 *     @OA\Response(response=200, description="Paged recurring invoice list",
+	 *         @OA\JsonContent(type="object",
+	 *             @OA\Property(property="data", type="array", @OA\Items(ref="#/components/schemas/RecurringInvoice")),
+	 *             @OA\Property(property="meta", type="object", @OA\Property(property="paging", ref="#/components/schemas/Paging"))
+	 *         )
+	 *     ),
+	 *     @OA\Response(response=400, description="Bad value for parameter status, sortfield, sortorder or include", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=403, description="Rights missing", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=503, description="Database error when retrieving the list", @OA\JsonContent(ref="#/components/schemas/Error"))
+	 * )
 	 */
 	public function getRecurringInvoiceList()
 	{
@@ -921,6 +1382,16 @@ class Restplus extends DolibarrApi
 	 *
 	 * @throws RestException 403 Rights missing or access denied on the recurring invoice
 	 * @throws RestException 404 Recurring invoice not found
+	 *
+	 * @OA\Get(
+	 *     path="/restplus/v1/recurring-invoices/{id}",
+	 *     summary="Get one recurring invoice with its lines",
+	 *     description="Lines travel with the resource by default here, because a template is mostly its lines.",
+	 *     @OA\Parameter(name="id", in="path", required=true, description="Recurring invoice rowid", @OA\Schema(type="integer")),
+	 *     @OA\Response(response=200, description="Serialized recurring invoice", @OA\JsonContent(ref="#/components/schemas/RecurringInvoice")),
+	 *     @OA\Response(response=403, description="Rights missing or access denied on the recurring invoice", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=404, description="Recurring invoice not found", @OA\JsonContent(ref="#/components/schemas/Error"))
+	 * )
 	 */
 	public function getRecurringInvoice($id)
 	{
@@ -967,9 +1438,27 @@ class Restplus extends DolibarrApi
 	 * @throws RestException 409 Idempotency key already being processed
 	 * @throws RestException 422 Idempotency key reused with a different payload
 	 * @throws RestException 500 Creation failed
+	 *
+	 * @OA\Post(
+	 *     path="/restplus/v1/recurring-invoices",
+	 *     summary="Create a recurring invoice with its lines in one call",
+	 *     description="Core only creates a template from an existing invoice; this endpoint creates one from scratch, atomically. BILLREC_CREATE fires inside the transaction. Honors the Idempotency-Key header like the invoice create.",
+	 *     @OA\Parameter(name="Idempotency-Key", in="header", description="Makes the create safe to retry. Same key + same payload replays the stored response, same key + different payload answers 422, concurrent same key answers 409.", @OA\Schema(type="string")),
+	 *     @OA\RequestBody(required=true, @OA\JsonContent(ref="#/components/schemas/RecurringInvoiceInput")),
+	 *     @OA\Response(response=201, description="Full serialized recurring invoice, lines included", @OA\JsonContent(ref="#/components/schemas/RecurringInvoice")),
+	 *     @OA\Response(response=400, description="Validation failed, unknown field, or rejected line", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=401, description="Authentication required", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=403, description="Rights missing or thirdparty access denied", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=404, description="Thirdparty not found", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=409, description="Idempotency key already being processed", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=422, description="Idempotency key reused with a different payload", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=500, description="Creation failed", @OA\JsonContent(ref="#/components/schemas/Error"))
+	 * )
 	 */
 	public function postRecurringInvoice($request_data = null)
 	{
+		$this->checkRateLimit();
+
 		if (!DolibarrApiAccess::$user->hasRight('facture', 'creer')) {
 			throw new RestException(403, 'Insufficient rights');
 		}
@@ -1037,10 +1526,25 @@ class Restplus extends DolibarrApi
 	 * @throws RestException 403 Rights missing or access denied
 	 * @throws RestException 404 Recurring invoice or thirdparty not found
 	 * @throws RestException 500 Update failed
+	 *
+	 * @OA\Put(
+	 *     path="/restplus/v1/recurring-invoices/{id}",
+	 *     summary="Update a recurring invoice header and optionally replace its lines",
+	 *     description="Only the provided fields change. A provided lines array replaces the existing lines wholesale inside the same transaction. BILLREC_MODIFY fires once after every change, so one update produces one webhook event.",
+	 *     @OA\Parameter(name="id", in="path", required=true, description="Recurring invoice rowid", @OA\Schema(type="integer")),
+	 *     @OA\RequestBody(required=true, @OA\JsonContent(ref="#/components/schemas/RecurringInvoiceInput")),
+	 *     @OA\Response(response=200, description="Full serialized recurring invoice", @OA\JsonContent(ref="#/components/schemas/RecurringInvoice")),
+	 *     @OA\Response(response=400, description="Validation failed, unknown field, or rejected line", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=403, description="Rights missing or access denied", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=404, description="Recurring invoice or thirdparty not found", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=500, description="Update failed", @OA\JsonContent(ref="#/components/schemas/Error"))
+	 * )
 	 */
 	public function putRecurringInvoice($id, $request_data = null)
 	{
 		global $conf;
+
+		$this->checkRateLimit();
 
 		if (!DolibarrApiAccess::$user->hasRight('facture', 'creer')) {
 			throw new RestException(403, 'Insufficient rights');
@@ -1131,9 +1635,22 @@ class Restplus extends DolibarrApi
 	 * @throws RestException 403 Rights missing or access denied
 	 * @throws RestException 404 Recurring invoice not found
 	 * @throws RestException 500 Deletion failed
+	 *
+	 * @OA\Delete(
+	 *     path="/restplus/v1/recurring-invoices/{id}",
+	 *     summary="Delete a recurring invoice with its lines",
+	 *     description="Core FactureRec::delete is reused, so BILLREC_DELETE fires normally.",
+	 *     @OA\Parameter(name="id", in="path", required=true, description="Recurring invoice rowid", @OA\Schema(type="integer")),
+	 *     @OA\Response(response=200, description="Identity of the deleted resource", @OA\JsonContent(ref="#/components/schemas/DeleteResult")),
+	 *     @OA\Response(response=403, description="Rights missing or access denied", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=404, description="Recurring invoice not found", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=500, description="Deletion failed", @OA\JsonContent(ref="#/components/schemas/Error"))
+	 * )
 	 */
 	public function deleteRecurringInvoice($id)
 	{
+		$this->checkRateLimit();
+
 		if (!DolibarrApiAccess::$user->hasRight('facture', 'supprimer')) {
 			throw new RestException(403, 'Insufficient rights');
 		}
@@ -1573,6 +2090,28 @@ class Restplus extends DolibarrApi
 	 * @throws RestException 400 Bad value for parameter status, sortfield, sortorder or include
 	 * @throws RestException 403 Rights missing
 	 * @throws RestException 503 Database error when retrieving the list
+	 *
+	 * @OA\Get(
+	 *     path="/restplus/v1/orders",
+	 *     summary="List orders with paging, filtering, sorting and on demand embeds",
+	 *     description="A zero match list answers 200 with an empty data array. Lines stay out of the list unless include=lines is requested.",
+	 *     @OA\Parameter(name="page", in="query", description="Page index, default 0", @OA\Schema(type="integer", minimum=0)),
+	 *     @OA\Parameter(name="pageSize", in="query", description="Page size, default 100, max 1000", @OA\Schema(type="integer", minimum=1, maximum=1000)),
+	 *     @OA\Parameter(name="status", in="query", description="Mapped on the core constants 0, 1, 3 and -1", @OA\Schema(type="string", enum={"draft","validated","closed","cancelled"})),
+	 *     @OA\Parameter(name="thirdparty_id", in="query", @OA\Schema(type="integer")),
+	 *     @OA\Parameter(name="sortfield", in="query", @OA\Schema(type="string", enum={"rowid","ref","ref_client","date","total_ht","total_ttc"})),
+	 *     @OA\Parameter(name="sortorder", in="query", @OA\Schema(type="string", enum={"ASC","DESC"})),
+	 *     @OA\Parameter(name="include", in="query", description="Comma separated embeds: lines, thirdparty", @OA\Schema(type="string")),
+	 *     @OA\Response(response=200, description="Paged order list",
+	 *         @OA\JsonContent(type="object",
+	 *             @OA\Property(property="data", type="array", @OA\Items(ref="#/components/schemas/Order")),
+	 *             @OA\Property(property="meta", type="object", @OA\Property(property="paging", ref="#/components/schemas/Paging"))
+	 *         )
+	 *     ),
+	 *     @OA\Response(response=400, description="Bad value for parameter status, sortfield, sortorder or include", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=403, description="Rights missing", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=503, description="Database error when retrieving the list", @OA\JsonContent(ref="#/components/schemas/Error"))
+	 * )
 	 */
 	public function getOrderList()
 	{
@@ -1671,6 +2210,17 @@ class Restplus extends DolibarrApi
 	 * @throws RestException 400 Bad value for parameter include
 	 * @throws RestException 403 Rights missing or access denied on the order
 	 * @throws RestException 404 Order not found
+	 *
+	 * @OA\Get(
+	 *     path="/restplus/v1/orders/{id}",
+	 *     summary="Get one order with on demand embeds",
+	 *     @OA\Parameter(name="id", in="path", required=true, description="Order rowid", @OA\Schema(type="integer")),
+	 *     @OA\Parameter(name="include", in="query", description="Comma separated embeds: lines, thirdparty", @OA\Schema(type="string")),
+	 *     @OA\Response(response=200, description="Serialized order", @OA\JsonContent(ref="#/components/schemas/Order")),
+	 *     @OA\Response(response=400, description="Bad value for parameter include", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=403, description="Rights missing or access denied on the order", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=404, description="Order not found", @OA\JsonContent(ref="#/components/schemas/Error"))
+	 * )
 	 */
 	public function getOrder($id)
 	{
@@ -1729,9 +2279,27 @@ class Restplus extends DolibarrApi
 	 * @throws RestException 409 Idempotency key already being processed
 	 * @throws RestException 422 Idempotency key reused with a different payload
 	 * @throws RestException 500 Creation failed
+	 *
+	 * @OA\Post(
+	 *     path="/restplus/v1/orders",
+	 *     summary="Create an order with its lines in one call",
+	 *     description="Core POST /orders ignores the lines array and returns only the rowid. This endpoint creates header plus lines inside one transaction through the core Commande methods, so ORDER_CREATE fires normally and a failing line rolls back all. Honors the Idempotency-Key header like the invoice create.",
+	 *     @OA\Parameter(name="Idempotency-Key", in="header", description="Makes the create safe to retry. Same key + same payload replays the stored response, same key + different payload answers 422, concurrent same key answers 409.", @OA\Schema(type="string")),
+	 *     @OA\RequestBody(required=true, @OA\JsonContent(ref="#/components/schemas/OrderInput")),
+	 *     @OA\Response(response=201, description="Full serialized order, lines included", @OA\JsonContent(ref="#/components/schemas/Order")),
+	 *     @OA\Response(response=400, description="Validation failed, unknown field, or rejected line", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=401, description="Authentication required", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=403, description="Rights missing or thirdparty access denied", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=404, description="Thirdparty not found", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=409, description="Idempotency key already being processed", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=422, description="Idempotency key reused with a different payload", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=500, description="Creation failed", @OA\JsonContent(ref="#/components/schemas/Error"))
+	 * )
 	 */
 	public function postOrder($request_data = null)
 	{
+		$this->checkRateLimit();
+
 		if (!DolibarrApiAccess::$user->hasRight('commande', 'creer')) {
 			throw new RestException(403, 'Insufficient rights');
 		}
@@ -1945,10 +2513,25 @@ class Restplus extends DolibarrApi
 	 * @throws RestException 403 Rights missing or access denied
 	 * @throws RestException 404 Order or thirdparty not found
 	 * @throws RestException 500 Update failed
+	 *
+	 * @OA\Put(
+	 *     path="/restplus/v1/orders/{id}",
+	 *     summary="Update an order header and optionally replace its lines",
+	 *     description="Only the provided fields change. A provided lines array replaces the existing lines wholesale inside the same transaction (draft orders only, like the core card). ORDER_MODIFY fires once after every change, so one update produces one webhook event.",
+	 *     @OA\Parameter(name="id", in="path", required=true, description="Order rowid", @OA\Schema(type="integer")),
+	 *     @OA\RequestBody(required=true, @OA\JsonContent(ref="#/components/schemas/OrderInput")),
+	 *     @OA\Response(response=200, description="Full serialized order", @OA\JsonContent(ref="#/components/schemas/Order")),
+	 *     @OA\Response(response=400, description="Validation failed, unknown field, or rejected line", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=403, description="Rights missing or access denied", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=404, description="Order or thirdparty not found", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=500, description="Update failed", @OA\JsonContent(ref="#/components/schemas/Error"))
+	 * )
 	 */
 	public function putOrder($id, $request_data = null)
 	{
 		global $conf;
+
+		$this->checkRateLimit();
 
 		if (!DolibarrApiAccess::$user->hasRight('commande', 'creer')) {
 			throw new RestException(403, 'Insufficient rights');
@@ -2147,9 +2730,22 @@ class Restplus extends DolibarrApi
 	 * @throws RestException 403 Rights missing or access denied
 	 * @throws RestException 404 Order not found
 	 * @throws RestException 500 Deletion failed
+	 *
+	 * @OA\Delete(
+	 *     path="/restplus/v1/orders/{id}",
+	 *     summary="Delete an order with its lines",
+	 *     description="Core Commande::delete is reused, so ORDER_DELETE fires normally.",
+	 *     @OA\Parameter(name="id", in="path", required=true, description="Order rowid", @OA\Schema(type="integer")),
+	 *     @OA\Response(response=200, description="Identity of the deleted resource", @OA\JsonContent(ref="#/components/schemas/DeleteResult")),
+	 *     @OA\Response(response=403, description="Rights missing or access denied", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=404, description="Order not found", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=500, description="Deletion failed", @OA\JsonContent(ref="#/components/schemas/Error"))
+	 * )
 	 */
 	public function deleteOrder($id)
 	{
+		$this->checkRateLimit();
+
 		if (!DolibarrApiAccess::$user->hasRight('commande', 'supprimer')) {
 			throw new RestException(403, 'Insufficient rights');
 		}
@@ -2189,9 +2785,23 @@ class Restplus extends DolibarrApi
 	 * @throws RestException 404 Order not found
 	 * @throws RestException 400 Validation refused by the business rules
 	 * @throws RestException 500 Validation failed
+	 *
+	 * @OA\Post(
+	 *     path="/restplus/v1/orders/{id}/validate",
+	 *     summary="Validate an order",
+	 *     description="Core Commande::valid fires ORDER_VALIDATE and renumbers a provisional ref. Validating an already validated order answers the current resource, so the call is safe to retry.",
+	 *     @OA\Parameter(name="id", in="path", required=true, description="Order rowid", @OA\Schema(type="integer")),
+	 *     @OA\Response(response=200, description="Full serialized order", @OA\JsonContent(ref="#/components/schemas/Order")),
+	 *     @OA\Response(response=400, description="Validation refused by the business rules", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=403, description="Rights missing or access denied", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=404, description="Order not found", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=500, description="Validation failed", @OA\JsonContent(ref="#/components/schemas/Error"))
+	 * )
 	 */
 	public function postOrderValidate($id)
 	{
+		$this->checkRateLimit();
+
 		if (!DolibarrApiAccess::$user->hasRight('commande', 'creer')) {
 			throw new RestException(403, 'Insufficient rights');
 		}
@@ -2232,9 +2842,22 @@ class Restplus extends DolibarrApi
 	 * @throws RestException 403 Rights missing or access denied
 	 * @throws RestException 404 Order not found
 	 * @throws RestException 500 Closure failed
+	 *
+	 * @OA\Post(
+	 *     path="/restplus/v1/orders/{id}/close",
+	 *     summary="Close an order",
+	 *     description="Core Commande::cloture fires ORDER_CLOSE. Closing an already closed order answers the current resource, so the call is safe to retry.",
+	 *     @OA\Parameter(name="id", in="path", required=true, description="Order rowid", @OA\Schema(type="integer")),
+	 *     @OA\Response(response=200, description="Full serialized order", @OA\JsonContent(ref="#/components/schemas/Order")),
+	 *     @OA\Response(response=403, description="Rights missing or access denied", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=404, description="Order not found", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=500, description="Closure failed", @OA\JsonContent(ref="#/components/schemas/Error"))
+	 * )
 	 */
 	public function postOrderClose($id)
 	{
+		$this->checkRateLimit();
+
 		if (!DolibarrApiAccess::$user->hasRight('commande', 'creer')) {
 			throw new RestException(403, 'Insufficient rights');
 		}
@@ -2287,5 +2910,53 @@ class Restplus extends DolibarrApi
 		} else {
 			unset($order->lines);
 		}
+	}
+
+	/**
+	 * Enforce the per API key token bucket on a write endpoint.
+	 *
+	 * Read endpoints stay unlimited because they carry a lower abuse risk.
+	 * The limit headers go out on every write response, the Retry-After
+	 * header only when the bucket refused the request.
+	 *
+	 * @return void
+	 * @throws RestException 429 When the bucket is empty
+	 */
+	private function checkRateLimit(): void
+	{
+		$rateLimit = new RestplusRateLimit($this->db);
+		$decision = $rateLimit->check($this->rateLimitKey());
+
+		header('X-RateLimit-Limit: '.((int) $decision['limit']));
+		header('X-RateLimit-Remaining: '.((int) $decision['remaining']));
+		if (!$decision['allowed']) {
+			header('Retry-After: '.((int) $decision['retry_after']));
+			throw new RestException(429, 'Rate limit exceeded, retry later');
+		}
+	}
+
+	/**
+	 * Resolve the bucket identity of the calling client.
+	 *
+	 * Core accepts the API key from the DOLAPIKEY header, a Bearer token,
+	 * or the URL, so the bucket follows the same sources to keep one key
+	 * in one bucket. A session authenticated call carries no key, and the
+	 * user id becomes the bucket identity there.
+	 *
+	 * @return string Raw key material, hashed before it reaches the table
+	 */
+	private function rateLimitKey(): string
+	{
+		$key = isset($_SERVER['HTTP_DOLAPIKEY']) ? trim((string) $_SERVER['HTTP_DOLAPIKEY']) : '';
+		if ($key === '' && !empty($_SERVER['HTTP_AUTHORIZATION'])) {
+			$key = trim((string) preg_replace('/^Bearer\s+/i', '', (string) $_SERVER['HTTP_AUTHORIZATION']));
+		}
+		if ($key === '') {
+			$key = GETPOST('DOLAPIKEY', 'alphanohtml') ?: GETPOST('api_key', 'alphanohtml');
+		}
+		if ($key === '') {
+			$key = 'user#'.((int) DolibarrApiAccess::$user->id);
+		}
+		return $key;
 	}
 }

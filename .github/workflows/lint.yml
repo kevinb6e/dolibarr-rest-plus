@@ -44,3 +44,24 @@ jobs:
 
       - name: Run PHPUnit
         run: vendor/bin/phpunit
+
+  openapi:
+    name: OpenAPI spec matches the annotations
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          tools: composer
+
+      - name: Install dependencies
+        run: composer install --no-interaction --prefer-dist
+
+      - name: Regenerate the spec from the annotations
+        run: composer openapi
+
+      - name: Fail when the committed spec drifted
+        run: git diff --exit-code -- openapi.json openapi.yaml

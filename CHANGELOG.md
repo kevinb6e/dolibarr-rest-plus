@@ -7,6 +7,7 @@ TAG: `NEW`, `FIX`, `CHANGE`, `PERF`, `SEC`, `DEPRECATE`, `REMOVE`.
 
 ## Unreleased
 
+- [NEW] Docs: OpenAPI 3.1 specification (openapi.json + openapi.yaml) generated from @OA annotations on every endpoint by `composer openapi`, with a CI step that fails when the committed spec drifts from the code. #18
 - [FIX] API: recurring invoice create and update skip the llx_facture_rec columns the running schema lacks, because rule_for_lines_dates and fk_societe_rib only exist from Dolibarr 22.0 and 21.0 and the insert failed with a 500 on 20.0. #16
 - [NEW] Tests: hurl pins for the recurring invoice lifecycle (201 create with lines, read back, update, delete) run on the 20.0 and 24.0 docker matrix. #16
 
