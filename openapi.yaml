@@ -5103,6 +5103,9 @@ components:
         amount:
           description: 'Minor units'
           type: integer
+        multicurrency_amount:
+          description: 'Minor units (2 decimals; precision loss for >2 decimal currencies, see issue #43)'
+          type: integer
         num_payment:
           type: string
         type_code:

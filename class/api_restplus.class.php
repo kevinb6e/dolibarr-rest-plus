@@ -463,6 +463,7 @@ require_once __DIR__.'/accounting.class.php';
  *     @OA\Property(property="ref", type="string"),
  *     @OA\Property(property="datepaye", type="string", format="date-time"),
  *     @OA\Property(property="amount", type="integer", description="Minor units"),
+ *     @OA\Property(property="multicurrency_amount", type="integer", description="Minor units (2 decimals; precision loss for >2 decimal currencies, see issue #43)"),
  *     @OA\Property(property="num_payment", type="string"),
  *     @OA\Property(property="type_code", type="string"),
  *     @OA\Property(property="invoice", ref="#/components/schemas/Invoice"),
