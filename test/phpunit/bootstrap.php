@@ -19,5 +19,7 @@ declare(strict_types=1);
 
 // The unit suite runs without a Dolibarr install and without a database.
 // Only the pure logic classes load here, so a bootstrap that pulls main.inc.php would defeat the purpose.
+require_once __DIR__.'/stubs/RestException.php';
 require_once __DIR__.'/../../class/datenormalizer.class.php';
 require_once __DIR__.'/../../class/serializer.class.php';
+require_once __DIR__.'/../../class/documentdownload.class.php';
