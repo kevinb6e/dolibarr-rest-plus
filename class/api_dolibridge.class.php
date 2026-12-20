@@ -22,6 +22,7 @@ use Luracast\Restler\RestException;
 require_once DOL_DOCUMENT_ROOT.'/core/lib/files.lib.php';
 
 require_once __DIR__.'/serializer.class.php';
+require_once __DIR__.'/invoiceinput.class.php';
 require_once __DIR__.'/documentdownload.class.php';
 
 /**
@@ -143,5 +144,167 @@ class Dolibridge extends DolibarrApi
 		header('Content-Length: '.((int) dol_filesize($original_file)));
 		readfileLowMemory($original_file_osencoded);
 		exit;
+	}
+
+	/**
+	 * Create an invoice with its lines in one call.
+	 *
+	 * Core drops nested lines and returns only the rowid, which forces N+1
+	 * round trips and leaves partial invoices behind on failure. This endpoint
+	 * validates strictly, collects every error, and creates header plus lines
+	 * inside one database transaction. The core business methods do the work,
+	 * so core triggers like BILL_CREATE fire normally.
+	 *
+	 * @param array<string,mixed>|null $request_data Core header field names plus an optional lines array
+	 * @return array<string,mixed> Full serialized invoice resource, money in integer minor units
+	 *
+	 * @url POST v1/invoices
+	 * @status 201
+	 *
+	 * @throws RestException 400 Validation failed, unknown field, or rejected line
+	 * @throws RestException 401 Authentication required
+	 * @throws RestException 403 Rights missing or thirdparty access denied
+	 * @throws RestException 404 Thirdparty not found
+	 * @throws RestException 500 Creation failed
+	 */
+	public function postInvoice($request_data = null)
+	{
+		global $conf;
+
+		if (!DolibarrApiAccess::$user->hasRight('facture', 'creer')) {
+			throw new RestException(403, 'Insufficient rights');
+		}
+
+		require_once DOL_DOCUMENT_ROOT.'/compta/facture/class/facture.class.php';
+		require_once DOL_DOCUMENT_ROOT.'/societe/class/societe.class.php';
+
+		$input = new DolibridgeInvoiceInput();
+		$data = is_array($request_data) ? $request_data : array();
+
+		$errors = $input->collectErrors($data);
+		if (!empty($errors)) {
+			// One response lists every error so the consumer fixes the payload in a single iteration.
+			throw new RestException(400, 'Validation failed', array('errors' => $errors));
+		}
+
+		$socid = (int) $data['socid'];
+		$thirdparty = new Societe($this->db);
+		if ($thirdparty->fetch($socid) <= 0) {
+			throw new RestException(404, 'Thirdparty with id='.$socid.' not found');
+		}
+		if (!DolibarrApi::_checkAccessToResource('societe', $thirdparty->id)) {
+			throw new RestException(403, 'Access not allowed on thirdparty for login '.DolibarrApiAccess::$user->login);
+		}
+
+		if (isset($data['entity']) && ((int) $data['entity']) !== ((int) $conf->entity)) {
+			throw new RestException(403, 'Creating with entity='.((int) $data['entity']).' MUST match the entity of your API user');
+		}
+
+		$invoice = new Facture($this->db);
+		foreach ($input->normalizeHeader($data) as $field => $value) {
+			if ($field === 'caller') {
+				// Trigger code filters on this mention to avoid sync loops, same as core create.
+				$invoice->context['caller'] = sanitizeVal((string) $value, 'aZ09');
+				continue;
+			}
+			if ($field === 'entity') {
+				continue; // Already checked against the API user entity above.
+			}
+			if ($input->headerType($field) === DolibridgeInvoiceInput::TYPE_STRING) {
+				// Core sanitization remains the reference for text fields.
+				$value = $this->_checkValForAPI($field, $value, $invoice);
+			}
+			$invoice->$field = $value;
+		}
+		if (empty($data['date'])) {
+			$invoice->date = dol_now();
+		}
+
+		// DoliDB counts nested begin() calls, so the core methods join this transaction
+		// instead of committing early. Any failure below reaches our own rollback.
+		$this->db->begin();
+
+		$forceduedate = empty($data['date_lim_reglement']) ? 0 : (int) DolibridgeDateNormalizer::fromInput($data['date_lim_reglement']);
+		$result = $invoice->create(DolibarrApiAccess::$user, 0, $forceduedate);
+		if ($result < 0) {
+			$this->db->rollback();
+			throw new RestException(500, 'Error creating invoice', array_merge(array($invoice->error), $invoice->errors));
+		}
+
+		$lines = isset($data['lines']) && is_array($data['lines']) ? $data['lines'] : array();
+		foreach ($lines as $index => $lineData) {
+			$result = $this->addInvoiceLine($invoice, $input->normalizeLine($lineData));
+			if ($result < 0) {
+				$this->db->rollback();
+				throw new RestException(400, 'Unable to insert line '.$index.'. '.$invoice->errorsToString());
+			}
+		}
+
+		$this->db->commit();
+
+		// Reload from the database so the response reflects what the lines actually computed.
+		$invoice->fetch($invoice->id);
+		$invoice->getLinesArray();
+
+		return $this->serializer->serializeInvoice($invoice);
+	}
+
+	/**
+	 * Add one validated line to a draft invoice.
+	 *
+	 * The argument order mirrors core postLine. The purchase price passes
+	 * through explicitly because the core margin computation depends on global
+	 * margin configuration, which would make the boundary unpredictable.
+	 *
+	 * @param Facture $invoice Draft invoice being built
+	 * @param array<string,mixed> $line Normalized line values
+	 * @return int Line id, or a negative value on failure
+	 */
+	private function addInvoiceLine(Facture $invoice, array $line): int
+	{
+		// Free text is sanitized before it reaches the database, like core postLine does.
+		$desc = sanitizeVal(isset($line['desc']) ? (string) $line['desc'] : '', 'restricthtml');
+		$label = sanitizeVal(isset($line['label']) ? (string) $line['label'] : '');
+		$productType = isset($line['product_type']) ? (int) $line['product_type'] : 0;
+		$fkParentLine = isset($line['fk_parent_line']) ? (int) $line['fk_parent_line'] : 0;
+		if (($productType != 9 && empty($fkParentLine)) || $productType == 9) {
+			$fkParentLine = 0; // Same reset as core postLine for child and title lines.
+		}
+		$subprice = isset($line['subprice']) ? $line['subprice'] : 0;
+
+		$result = $invoice->addline(
+			$desc,
+			$subprice,
+			isset($line['qty']) ? $line['qty'] : 0,
+			isset($line['tva_tx']) ? $line['tva_tx'] : 0,
+			isset($line['localtax1_tx']) ? $line['localtax1_tx'] : 0,
+			isset($line['localtax2_tx']) ? $line['localtax2_tx'] : 0,
+			isset($line['fk_product']) ? $line['fk_product'] : 0,
+			isset($line['remise_percent']) ? $line['remise_percent'] : 0,
+			isset($line['date_start']) ? $line['date_start'] : '',
+			isset($line['date_end']) ? $line['date_end'] : '',
+			isset($line['fk_code_ventilation']) ? $line['fk_code_ventilation'] : 0,
+			isset($line['info_bits']) ? $line['info_bits'] : 0,
+			isset($line['fk_remise_except']) ? $line['fk_remise_except'] : 0,
+			isset($line['price_base_type']) ? $line['price_base_type'] : 'HT',
+			$subprice, // Core postLine passes subprice as pu_ttc here too.
+			$productType,
+			isset($line['rang']) ? $line['rang'] : -1,
+			isset($line['special_code']) ? $line['special_code'] : 0,
+			isset($line['origin']) ? $line['origin'] : '',
+			isset($line['origin_id']) ? $line['origin_id'] : 0,
+			$fkParentLine,
+			empty($line['fk_fournprice']) ? null : $line['fk_fournprice'],
+			isset($line['pa_ht']) ? $line['pa_ht'] : 0,
+			$label,
+			isset($line['array_options']) ? $line['array_options'] : array(),
+			isset($line['situation_percent']) ? $line['situation_percent'] : 100,
+			isset($line['fk_prev_id']) ? $line['fk_prev_id'] : 0,
+			isset($line['fk_unit']) ? $line['fk_unit'] : null,
+			0,
+			isset($line['ref_ext']) ? $line['ref_ext'] : ''
+		);
+
+		return $result;
 	}
 }

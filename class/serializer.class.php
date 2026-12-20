@@ -41,8 +41,34 @@ class DolibridgeSerializer
 		'date' => 'date',
 		'date_lim_reglement' => 'date',
 		'total_ht' => 'money',
-		'total_vat' => 'money',
+		'total_tva' => 'money',
 		'total_ttc' => 'money',
+	];
+
+	/**
+	 * @var array<string,string> Map of source property to conversion type
+	 */
+	private const INVOICE_LINE_WHITELIST = [
+		'id' => 'int',
+		'fk_product' => 'int',
+		'label' => 'string',
+		'desc' => 'string',
+		'product_type' => 'int',
+		'qty' => 'float',
+		'subprice' => 'money',
+		'remise_percent' => 'float',
+		'tva_tx' => 'float',
+		'localtax1_tx' => 'float',
+		'localtax2_tx' => 'float',
+		'total_ht' => 'money',
+		'total_tva' => 'money',
+		'total_ttc' => 'money',
+		'rang' => 'int',
+		'date_start' => 'date',
+		'date_end' => 'date',
+		'fk_parent_line' => 'int',
+		'situation_percent' => 'float',
+		'ref_ext' => 'string',
 	];
 
 	/**
@@ -82,7 +108,26 @@ class DolibridgeSerializer
 	 */
 	public function serializeInvoice(object $invoice): array
 	{
-		return $this->serializeWithWhitelist($invoice, self::INVOICE_WHITELIST);
+		$result = $this->serializeWithWhitelist($invoice, self::INVOICE_WHITELIST);
+		// Lines travel nested so a create response needs no read-back GET.
+		if (isset($invoice->lines) && is_array($invoice->lines)) {
+			$result['lines'] = [];
+			foreach ($invoice->lines as $line) {
+				$result['lines'][] = $this->serializeInvoiceLine($line);
+			}
+		}
+		return $result;
+	}
+
+	/**
+	 * Serialize an invoice line business object.
+	 *
+	 * @param object $line FactureLigne instance, or a stdClass mock with the same properties in tests
+	 * @return array<string,mixed> Cleaned line, money in integer cents, dates in ISO 8601 UTC
+	 */
+	public function serializeInvoiceLine(object $line): array
+	{
+		return $this->serializeWithWhitelist($line, self::INVOICE_LINE_WHITELIST);
 	}
 
 	/**
@@ -131,7 +176,7 @@ class DolibridgeSerializer
 	 * Convert one property value according to its whitelist type.
 	 *
 	 * @param mixed $value Raw property value
-	 * @param string $type Conversion type: int, string, date, money
+	 * @param string $type Conversion type: int, string, float, date, money
 	 * @return mixed
 	 */
 	private function convert(mixed $value, string $type): mixed
@@ -142,6 +187,7 @@ class DolibridgeSerializer
 		return match ($type) {
 			'int' => (int) $value,
 			'string' => (string) $value,
+			'float' => (float) $value,
 			'date' => DolibridgeDateNormalizer::toIso8601($value),
 			'money' => (int) round(((float) $value) * 100),
 		};

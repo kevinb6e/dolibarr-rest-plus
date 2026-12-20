@@ -11,3 +11,5 @@ TAG: `NEW`, `FIX`, `CHANGE`, `PERF`, `SEC`, `DEPRECATE`, `REMOVE`.
 - [NEW] Skeleton: module descriptor (ID 145330), LICENSE, CHANGELOG, CONTRIBUTING, CI lint, ADRs. #1
 - [NEW] API foundation: Dolibridge API class shell, shared whitelist serializer, date normalizer, PHPUnit tests. #4
 - [NEW] API: raw document download endpoint GET /dolibridge/v1/documents/download, core access checks, no base64. #6
+- [NEW] API: POST /dolibridge/v1/invoices creates invoice with lines atomically, strict collected validation, 201 full resource. #5
+- [FIX] Serializer: invoice whitelist targets total_tva, the real Facture property, so the VAT total is no longer dropped. #5

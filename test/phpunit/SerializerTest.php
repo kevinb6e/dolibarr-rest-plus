@@ -59,7 +59,7 @@ final class SerializerTest extends TestCase
 			'date' => '2026-12-20 14:30:00',
 			'date_lim_reglement' => '2027-01-19 14:30:00',
 			'total_ht' => 1000.0,
-			'total_vat' => 200.0,
+			'total_tva' => 200.0,
 			'total_ttc' => 1200.0,
 			// Internal Dolibarr properties. None of these may ever appear in the output.
 			'db' => new stdClass(),
@@ -73,7 +73,7 @@ final class SerializerTest extends TestCase
 		$out = $this->serializer->serializeInvoice($invoice);
 
 		$this->assertSame(
-			['id', 'ref', 'ref_ext', 'socid', 'statut', 'date', 'date_lim_reglement', 'total_ht', 'total_vat', 'total_ttc'],
+			['id', 'ref', 'ref_ext', 'socid', 'statut', 'date', 'date_lim_reglement', 'total_ht', 'total_tva', 'total_ttc'],
 			array_keys($out)
 		);
 		foreach (['db', 'error', 'errors', 'lastquery', 'context', 'internal_note'] as $leaked) {
@@ -112,7 +112,7 @@ final class SerializerTest extends TestCase
 		$invoice = $this->mock([
 			'id' => 42,
 			'total_ht' => 1234.56,
-			'total_vat' => '200.5',
+			'total_tva' => '200.5',
 			'total_ttc' => 1435.06,
 		]);
 
@@ -120,7 +120,8 @@ final class SerializerTest extends TestCase
 
 		// assertSame checks the type. A float here would break consumers doing integer arithmetic.
 		$this->assertSame(123456, $out['total_ht']);
-		$this->assertSame(20050, $out['total_vat']);
+		// The business property is total_tva. A whitelist entry named total_vat would drop the VAT total silently.
+		$this->assertSame(20050, $out['total_tva']);
 		$this->assertSame(143506, $out['total_ttc']);
 	}
 
@@ -236,5 +237,67 @@ final class SerializerTest extends TestCase
 				$this->assertArrayNotHasKey($leaked, $out);
 			}
 		}
+	}
+
+	public function testInvoiceLinesAreSerializedNested(): void
+	{
+		// The create response carries its lines, so the consumer never needs a read-back GET.
+		$invoice = $this->mock([
+			'id' => 42,
+			'ref' => 'FA2612-0042',
+			'total_tva' => 4.0,
+			'lines' => [
+				$this->mock([
+					'id' => 1,
+					'fk_product' => 5,
+					'desc' => 'Line one',
+					'qty' => 2.0,
+					'subprice' => 10.0,
+					'tva_tx' => 20.0,
+					'total_ht' => 20.0,
+					'total_tva' => 4.0,
+					'total_ttc' => 24.0,
+					'rang' => 1,
+					'db' => new stdClass(),
+					'error' => 'DB_ERROR',
+				]),
+			],
+			'db' => new stdClass(),
+		]);
+
+		$out = $this->serializer->serializeInvoice($invoice);
+
+		$this->assertArrayHasKey('lines', $out);
+		$this->assertCount(1, $out['lines']);
+		$line = $out['lines'][0];
+		$this->assertSame(1, $line['id']);
+		$this->assertSame(5, $line['fk_product']);
+		$this->assertSame('Line one', $line['desc']);
+		$this->assertSame(2.0, $line['qty']);
+		$this->assertSame(1000, $line['subprice']);
+		$this->assertSame(2000, $line['total_ht']);
+		$this->assertSame(400, $line['total_tva']);
+		$this->assertSame(2400, $line['total_ttc']);
+		$this->assertSame(1, $line['rang']);
+		$this->assertArrayNotHasKey('db', $line);
+		$this->assertArrayNotHasKey('error', $line);
+		$this->assertArrayNotHasKey('db', $out);
+	}
+
+	public function testSerializeInvoiceLineOmitsMissingProperties(): void
+	{
+		$line = $this->mock(['id' => 7, 'desc' => 'Only desc']);
+
+		$out = $this->serializer->serializeInvoiceLine($line);
+
+		$this->assertSame(['id', 'desc'], array_keys($out));
+	}
+
+	public function testInvoiceWithoutLinesHasNoLinesKey(): void
+	{
+		// An absent lines property must not invent an empty key. Strict consumers read key presence.
+		$out = $this->serializer->serializeInvoice($this->mock(['id' => 1, 'ref' => 'FA1']));
+
+		$this->assertArrayNotHasKey('lines', $out);
 	}
 }

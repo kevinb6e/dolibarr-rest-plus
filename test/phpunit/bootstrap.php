@@ -22,4 +22,5 @@ declare(strict_types=1);
 require_once __DIR__.'/stubs/RestException.php';
 require_once __DIR__.'/../../class/datenormalizer.class.php';
 require_once __DIR__.'/../../class/serializer.class.php';
+require_once __DIR__.'/../../class/invoiceinput.class.php';
 require_once __DIR__.'/../../class/documentdownload.class.php';
