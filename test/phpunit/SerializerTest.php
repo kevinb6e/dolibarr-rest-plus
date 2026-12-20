@@ -1,0 +1,240 @@
+<?php
+/* Copyright (C) 2026		Kevin Bataille		<kevin.bataille@cyanet.fr>
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program. If not, see <https://www.gnu.org/licenses/>.
+ */
+
+declare(strict_types=1);
+
+use PHPUnit\Framework\TestCase;
+
+/**
+ * Unit tests for DolibridgeSerializer.
+ *
+ * No database. No Dolibarr. Business objects are replaced by stdClass mocks
+ * carrying the same property names, so the whitelist is tested against realistic shapes.
+ */
+final class SerializerTest extends TestCase
+{
+	private DolibridgeSerializer $serializer;
+
+	protected function setUp(): void
+	{
+		$this->serializer = new DolibridgeSerializer();
+	}
+
+	/**
+	 * Build a stdClass mock with the given properties.
+	 *
+	 * @param array<string,mixed> $properties
+	 */
+	private function mock(array $properties): stdClass
+	{
+		$object = new stdClass();
+		foreach ($properties as $name => $value) {
+			$object->$name = $value;
+		}
+		return $object;
+	}
+
+	public function testInvoiceOutputContainsOnlyWhitelistedFields(): void
+	{
+		$invoice = $this->mock([
+			'id' => 42,
+			'ref' => 'FA2612-0042',
+			'ref_ext' => 'EXT-42',
+			'socid' => 7,
+			'statut' => 1,
+			'date' => '2026-12-20 14:30:00',
+			'date_lim_reglement' => '2027-01-19 14:30:00',
+			'total_ht' => 1000.0,
+			'total_vat' => 200.0,
+			'total_ttc' => 1200.0,
+			// Internal Dolibarr properties. None of these may ever appear in the output.
+			'db' => new stdClass(),
+			'error' => 'DB_ERROR',
+			'errors' => ['first', 'second'],
+			'lastquery' => 'SELECT * FROM llx_facture',
+			'context' => ['inventory' => 1],
+			'internal_note' => 'secret',
+		]);
+
+		$out = $this->serializer->serializeInvoice($invoice);
+
+		$this->assertSame(
+			['id', 'ref', 'ref_ext', 'socid', 'statut', 'date', 'date_lim_reglement', 'total_ht', 'total_vat', 'total_ttc'],
+			array_keys($out)
+		);
+		foreach (['db', 'error', 'errors', 'lastquery', 'context', 'internal_note'] as $leaked) {
+			$this->assertArrayNotHasKey($leaked, $out);
+		}
+	}
+
+	public function testInvoiceDatesAreIso8601Utc(): void
+	{
+		$invoice = $this->mock([
+			'id' => 42,
+			'date' => '2026-12-20 14:30:00',
+			'date_lim_reglement' => 1797777000,
+		]);
+
+		$out = $this->serializer->serializeInvoice($invoice);
+
+		$this->assertSame('2026-12-20T14:30:00Z', $out['date']);
+		$this->assertSame('2026-12-20T14:30:00Z', $out['date_lim_reglement']);
+	}
+
+	public function testInvoiceDatesNormalizeOffsetsToUtc(): void
+	{
+		$invoice = $this->mock([
+			'id' => 42,
+			'date' => '2026-12-20T15:30:00+01:00',
+		]);
+
+		$out = $this->serializer->serializeInvoice($invoice);
+
+		$this->assertSame('2026-12-20T14:30:00Z', $out['date']);
+	}
+
+	public function testInvoiceMoneyIsIntegerCents(): void
+	{
+		$invoice = $this->mock([
+			'id' => 42,
+			'total_ht' => 1234.56,
+			'total_vat' => '200.5',
+			'total_ttc' => 1435.06,
+		]);
+
+		$out = $this->serializer->serializeInvoice($invoice);
+
+		// assertSame checks the type. A float here would break consumers doing integer arithmetic.
+		$this->assertSame(123456, $out['total_ht']);
+		$this->assertSame(20050, $out['total_vat']);
+		$this->assertSame(143506, $out['total_ttc']);
+	}
+
+	public function testInvoiceNullAndEmptyValuesStayNull(): void
+	{
+		$invoice = $this->mock([
+			'id' => 42,
+			'ref' => null,
+			'date' => '',
+			'date_lim_reglement' => null,
+			'total_ht' => null,
+		]);
+
+		$out = $this->serializer->serializeInvoice($invoice);
+
+		$this->assertNull($out['ref']);
+		$this->assertNull($out['date']);
+		$this->assertNull($out['date_lim_reglement']);
+		$this->assertNull($out['total_ht']);
+	}
+
+	public function testMissingPropertiesAreOmitted(): void
+	{
+		// A specimen object may not carry every property. Inventing keys would break strict consumers.
+		$invoice = $this->mock(['id' => 42, 'ref' => 'FA2612-0042']);
+
+		$out = $this->serializer->serializeInvoice($invoice);
+
+		$this->assertSame(['id', 'ref'], array_keys($out));
+	}
+
+	public function testThirdpartyOutputShape(): void
+	{
+		$thirdparty = $this->mock([
+			'id' => 7,
+			'nom' => 'ACME Corp',
+			'name_alias' => 'ACME',
+			'email' => 'contact@acme.example',
+			'phone' => '+33100000000',
+			'client' => 1,
+			'fournisseur' => 0,
+			'datec' => '2026-01-05 10:00:00',
+			'db' => new stdClass(),
+			'properties' => ['internal'],
+		]);
+
+		$out = $this->serializer->serializeThirdparty($thirdparty);
+
+		$this->assertSame(
+			['id', 'nom', 'name_alias', 'email', 'phone', 'client', 'fournisseur', 'datec'],
+			array_keys($out)
+		);
+		$this->assertSame(7, $out['id']);
+		$this->assertSame('ACME Corp', $out['nom']);
+		$this->assertSame(1, $out['client']);
+		$this->assertSame(0, $out['fournisseur']);
+		$this->assertSame('2026-01-05T10:00:00Z', $out['datec']);
+		$this->assertArrayNotHasKey('db', $out);
+		$this->assertArrayNotHasKey('properties', $out);
+	}
+
+	public function testContactOutputShape(): void
+	{
+		$contact = $this->mock([
+			'id' => 11,
+			'lastname' => 'Doe',
+			'firstname' => 'Jane',
+			'email' => 'jane@acme.example',
+			'phone_pro' => '+33100000001',
+			'phone_perso' => null,
+			'phone_mobile' => '+33600000001',
+			'socid' => 7,
+			'datec' => 1767607200,
+			'db' => new stdClass(),
+			'note_private' => 'internal',
+		]);
+
+		$out = $this->serializer->serializeContact($contact);
+
+		$this->assertSame(
+			['id', 'lastname', 'firstname', 'email', 'phone_pro', 'phone_perso', 'phone_mobile', 'socid', 'datec'],
+			array_keys($out)
+		);
+		$this->assertSame('Doe', $out['lastname']);
+		$this->assertSame(7, $out['socid']);
+		$this->assertNull($out['phone_perso']);
+		$this->assertSame(gmdate('Y-m-d\TH:i:s\Z', 1767607200), $out['datec']);
+		$this->assertArrayNotHasKey('db', $out);
+		$this->assertArrayNotHasKey('note_private', $out);
+	}
+
+	public function testInternalPropertiesNeverLeakOnAnyResource(): void
+	{
+		// One whitelist per resource. A leak on any surface is a breaking bug for consumers.
+		$internal = [
+			'db' => new stdClass(),
+			'conf' => new stdClass(),
+			'user' => new stdClass(),
+			'errors' => ['x'],
+			'lastquery' => 'SELECT 1',
+			'result' => new stdClass(),
+		];
+		$invoice = $this->mock(array_merge(['id' => 1, 'ref' => 'FA1'], $internal));
+		$thirdparty = $this->mock(array_merge(['id' => 2, 'nom' => 'ACME'], $internal));
+		$contact = $this->mock(array_merge(['id' => 3, 'lastname' => 'Doe'], $internal));
+
+		foreach ([
+			$this->serializer->serializeInvoice($invoice),
+			$this->serializer->serializeThirdparty($thirdparty),
+			$this->serializer->serializeContact($contact),
+		] as $out) {
+			foreach (array_keys($internal) as $leaked) {
+				$this->assertArrayNotHasKey($leaked, $out);
+			}
+		}
+	}
+}
