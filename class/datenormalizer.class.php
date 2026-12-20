@@ -58,7 +58,8 @@ class RestplusDateNormalizer
 			return $value;
 		}
 		if (is_float($value)) {
-			return (int) $value;
+			// The (int) cast truncates the fraction silently, so only integral floats pass.
+			return floor($value) === $value ? (int) $value : null;
 		}
 		if (!is_string($value)) {
 			return null;
@@ -66,6 +67,13 @@ class RestplusDateNormalizer
 		$value = trim($value);
 		if ($value === '') {
 			return null;
+		}
+		// An 8 digit string reads as a Ymd date first: as an epoch it would land in 1970.
+		if (preg_match('/^(\d{4})(\d{2})(\d{2})$/', $value, $matches) === 1) {
+			if (!checkdate((int) $matches[2], (int) $matches[3], (int) $matches[1])) {
+				return null;
+			}
+			return gmmktime(0, 0, 0, (int) $matches[2], (int) $matches[3], (int) $matches[1]);
 		}
 		if (preg_match('/^-?\d+$/', $value) === 1) {
 			return (int) $value;
@@ -85,6 +93,11 @@ class RestplusDateNormalizer
 	 */
 	private static function parseNaive(string $value): ?int
 	{
+		// createFromFormat accepts single digit months, days and hours, so the
+		// shape is guarded before the format loop runs.
+		if (preg_match('/^\d{4}-\d{2}-\d{2}(?:[ T]\d{2}:\d{2}:\d{2})?$/', $value) !== 1) {
+			return null;
+		}
 		foreach (['Y-m-d H:i:s', 'Y-m-d\TH:i:s', 'Y-m-d'] as $format) {
 			$date = DateTimeImmutable::createFromFormat('!'.$format, $value, new DateTimeZone('UTC'));
 			if ($date === false) {

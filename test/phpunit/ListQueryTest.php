@@ -128,10 +128,10 @@ final class ListQueryTest extends TestCase
 
 	public function testInvoiceStatusMapsToSqlFragment(): void
 	{
-		$this->assertSame(' AND t.fk_statut IN (0)', RestplusListQuery::invoiceStatusSql('draft'));
-		$this->assertSame(' AND t.fk_statut IN (1)', RestplusListQuery::invoiceStatusSql('validated'));
-		$this->assertSame(' AND t.fk_statut IN (2)', RestplusListQuery::invoiceStatusSql('paid'));
-		$this->assertSame(' AND t.fk_statut IN (3)', RestplusListQuery::invoiceStatusSql('cancelled'));
+		$this->assertSame(' AND t.fk_statut = 0', RestplusListQuery::invoiceStatusSql('draft'));
+		$this->assertSame(' AND t.fk_statut = 1', RestplusListQuery::invoiceStatusSql('validated'));
+		$this->assertSame(' AND t.fk_statut = 2', RestplusListQuery::invoiceStatusSql('paid'));
+		$this->assertSame(' AND t.fk_statut = 3', RestplusListQuery::invoiceStatusSql('cancelled'));
 		$this->assertSame('', RestplusListQuery::invoiceStatusSql(''));
 	}
 
@@ -234,5 +234,19 @@ final class ListQueryTest extends TestCase
 		);
 		$this->assertStringContainsString('status=paid', $paging['nextUrl']);
 		$this->assertStringContainsString('page=2', $paging['nextUrl']);
+	}
+
+	public function testPagingBeyondTheLastPageThrows400(): void
+	{
+		// The data query runs with the requested offset before this meta is built,
+		// so an out-of-range page is rejected rather than clamping the meta onto
+		// data the query never read.
+		try {
+			RestplusListQuery::buildPaging(5, 100, 250, 'https://example.com/x', []);
+			$this->fail('Expected RestException');
+		} catch (RestException $e) {
+			$this->assertSame(400, $e->getCode());
+			$this->assertStringContainsString('page', $e->getMessage());
+		}
 	}
 }

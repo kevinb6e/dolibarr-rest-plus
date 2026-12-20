@@ -163,7 +163,7 @@ class RestplusInvoiceInput
 			$errors[] = "Field 'socid' must be a positive integer";
 		}
 
-		if (isset($data['lines'])) {
+		if (array_key_exists('lines', $data)) {
 			foreach ($this->checkLines($data['lines']) as $error) {
 				$errors[] = $error;
 			}
@@ -273,12 +273,13 @@ class RestplusInvoiceInput
 				}
 				break;
 			case self::TYPE_DATE:
-				if (RestplusDateNormalizer::fromInput($value) === null) {
+				// A float epoch truncates on the cast, so the boundary refuses floats outright.
+				if (is_float($value) || RestplusDateNormalizer::fromInput($value) === null) {
 					return [$label.' must be a date (epoch, Y-m-d H:i:s, or ISO 8601)'];
 				}
 				break;
 			case self::TYPE_STRING:
-				if (!is_scalar($value)) {
+				if (!is_string($value)) {
 					return [$label.' must be a string'];
 				}
 				break;
@@ -331,9 +332,16 @@ class RestplusInvoiceInput
 		if (is_int($value)) {
 			return true;
 		}
-		if (is_string($value)) {
-			return preg_match('/^-?\d+$/', $value) === 1;
+		if (!is_string($value) || preg_match('/^-?\d+$/', $value) !== 1) {
+			return false;
 		}
-		return false;
+		// A numeric string beyond the int range would clamp silently on the (int) cast.
+		$negative = str_starts_with($value, '-');
+		$digits = ltrim($value, '-0');
+		$limit = $negative ? substr((string) PHP_INT_MIN, 1) : (string) PHP_INT_MAX;
+		if (strlen($digits) !== strlen($limit)) {
+			return strlen($digits) < strlen($limit);
+		}
+		return strcmp($digits, $limit) <= 0;
 	}
 }

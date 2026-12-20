@@ -246,4 +246,53 @@ final class InvoiceInputTest extends TestCase
 		$this->assertSame(3, $line['fk_product']);
 		$this->assertSame('Line one', $line['desc']);
 	}
+
+	public function testStringFieldsRejectNonStringScalars(): void
+	{
+		// A JSON int or bool on a string field is a client bug, not a coercion case.
+		foreach ([42, 1.5, true] as $value) {
+			$errors = $this->input->collectErrors(['socid' => 7, 'ref_client' => $value]);
+			$this->assertCount(1, $errors, 'Failed for '.var_export($value, true));
+			$this->assertStringContainsString('ref_client', $errors[0]);
+		}
+
+		$this->assertSame([], $this->input->collectErrors(['socid' => 7, 'ref_client' => 'CMD-42']));
+	}
+
+	public function testIntFieldsRejectValuesBeyondTheIntegerRange(): void
+	{
+		// An out-of-range numeric string would clamp silently on the (int) cast.
+		$overflow = ((string) PHP_INT_MAX).'0';
+		$errors = $this->input->collectErrors(['socid' => 7, 'fk_projet' => $overflow]);
+		$this->assertCount(1, $errors);
+		$this->assertStringContainsString('fk_projet', $errors[0]);
+
+		$errors = $this->input->collectErrors(['socid' => 7, 'fk_projet' => '-'.$overflow]);
+		$this->assertCount(1, $errors);
+		$this->assertStringContainsString('fk_projet', $errors[0]);
+
+		// The range edges themselves stay valid.
+		$this->assertSame([], $this->input->collectErrors(['socid' => 7, 'fk_projet' => (string) PHP_INT_MAX]));
+		$this->assertSame([], $this->input->collectErrors(['socid' => 7, 'fk_projet' => (string) PHP_INT_MIN]));
+	}
+
+	public function testLinesNullIsRejected(): void
+	{
+		// isset() reads null as absent, so lines:null used to skip the line
+		// validation entirely and create an invoice with no lines silently.
+		$errors = $this->input->collectErrors(['socid' => 7, 'lines' => null]);
+
+		$this->assertCount(1, $errors);
+		$this->assertStringContainsString('lines', $errors[0]);
+	}
+
+	public function testDateFieldsRejectFloatEpochs(): void
+	{
+		// A float epoch truncates on the cast, so the boundary refuses floats outright.
+		foreach ([1766000000.0, 1766000000.5] as $value) {
+			$errors = $this->input->collectErrors(['socid' => 7, 'date' => $value]);
+			$this->assertCount(1, $errors, 'Failed for '.var_export($value, true));
+			$this->assertStringContainsString('date', $errors[0]);
+		}
+	}
 }

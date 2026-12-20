@@ -267,12 +267,16 @@ final class RecurringInvoiceInputTest extends TestCase
 		$this->assertStringContainsString('subprice', $errors[0]);
 	}
 
-	public function testUpdateValidationDoesNotRequireUnitWithFrequency(): void
+	public function testUpdateValidationRequiresUnitWithFrequency(): void
 	{
-		// A partial update may change the frequency and keep the stored unit.
+		// The frequency cross-check runs in both modes: an update that sets a
+		// frequency without a unit would store a template core cannot schedule.
 		$errors = $this->input->collectUpdateErrors(['frequency' => 3]);
 
-		$this->assertSame([], $errors);
+		$this->assertCount(1, $errors);
+		$this->assertStringContainsString('unit_frequency', $errors[0]);
+
+		$this->assertSame([], $this->input->collectUpdateErrors(['frequency' => 3, 'unit_frequency' => 'm']));
 	}
 
 	public function testNormalizeHeaderConvertsDatesToEpoch(): void
@@ -316,5 +320,28 @@ final class RecurringInvoiceInputTest extends TestCase
 		$this->assertSame(3, $line['fk_product']);
 		$this->assertSame(1, $line['date_start_fill']);
 		$this->assertSame('Line one', $line['desc']);
+	}
+
+	public function testArrayTitleYieldsOnlyTheTypeError(): void
+	{
+		// A (string) cast on an array emits a warning, and failOnWarning turns it
+		// into a suite failure. The is_scalar guard keeps the single type error.
+		$errors = $this->input->collectErrors(['socid' => 7, 'title' => ['not-a-string']]);
+		$this->assertCount(1, $errors);
+		$this->assertStringContainsString('title', $errors[0]);
+
+		$errors = $this->input->collectUpdateErrors(['title' => ['not-a-string']]);
+		$this->assertCount(1, $errors);
+		$this->assertStringContainsString('title', $errors[0]);
+	}
+
+	public function testNotePrivateIsNotAccepted(): void
+	{
+		// The serializer never exposes note_private on this resource, so the
+		// boundary must not accept a value the client can never read back.
+		$errors = $this->input->collectErrors(['socid' => 7, 'title' => 'T', 'note_private' => 'secret']);
+
+		$this->assertCount(1, $errors);
+		$this->assertStringContainsString("Unknown field 'note_private'", $errors[0]);
 	}
 }

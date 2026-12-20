@@ -198,4 +198,19 @@ final class OrderSerializerTest extends TestCase
 
 		$this->assertSame(['id'], array_keys($out));
 	}
+
+	public function testOrderOutputNeverExposesNotePrivate(): void
+	{
+		// note_private is write-only: the input accepts it, no output surface may publish it.
+		$order = $this->mock([
+			'id' => 42,
+			'note_private' => 'secret',
+			'note_public' => 'Hello',
+		]);
+
+		$out = $this->serializer->serializeOrder($order);
+
+		$this->assertArrayNotHasKey('note_private', $out);
+		$this->assertSame('Hello', $out['note_public']);
+	}
 }

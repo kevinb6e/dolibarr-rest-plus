@@ -141,4 +141,34 @@ final class DateNormalizerTest extends TestCase
 		$this->assertSame('2026-12-20T14:30:00Z', $iso);
 		$this->assertSame($epoch, RestplusDateNormalizer::fromInput($iso));
 	}
+
+	public function testFromInputReadsEightDigitStringsAsYmdDates(): void
+	{
+		// As an epoch, 20260101 lands in August 1970. Read as a Ymd date it is 2026-01-01.
+		$expected = gmmktime(0, 0, 0, 1, 1, 2026);
+		$this->assertSame($expected, RestplusDateNormalizer::fromInput('20260101'));
+		$this->assertSame('2026-01-01T00:00:00Z', RestplusDateNormalizer::toIso8601('20260101'));
+	}
+
+	public function testFromInputRejectsInvalidEightDigitDates(): void
+	{
+		// An 8 digit string that fails as a date must not fall back to a 1970 epoch.
+		$this->assertNull(RestplusDateNormalizer::fromInput('20261301'));
+		$this->assertNull(RestplusDateNormalizer::fromInput('20260230'));
+	}
+
+	public function testFromInputRejectsFractionalFloatEpochs(): void
+	{
+		// The (int) cast truncates the fraction silently, so only integral floats pass.
+		$this->assertNull(RestplusDateNormalizer::fromInput(1797777000.7));
+		$this->assertSame(1797777000, RestplusDateNormalizer::fromInput(1797777000.0));
+	}
+
+	public function testFromInputRejectsLenientNaiveShapes(): void
+	{
+		// createFromFormat accepts single digit months, days and hours. The boundary does not.
+		$this->assertNull(RestplusDateNormalizer::fromInput('2026-1-5'));
+		$this->assertNull(RestplusDateNormalizer::fromInput('2026-12-2'));
+		$this->assertNull(RestplusDateNormalizer::fromInput('2026-12-20 4:03:02'));
+	}
 }

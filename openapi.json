@@ -1812,13 +1812,23 @@
                     "ref_ext": {
                         "type": "string"
                     },
+                    "ref_client": {
+                        "type": "string"
+                    },
                     "socid": {
                         "type": "integer"
                     },
                     "statut": {
                         "type": "integer"
                     },
+                    "type": {
+                        "type": "integer"
+                    },
                     "date": {
+                        "type": "string",
+                        "format": "date-time"
+                    },
+                    "date_pointoftax": {
                         "type": "string",
                         "format": "date-time"
                     },
@@ -1837,6 +1847,71 @@
                     "total_ttc": {
                         "description": "Minor units",
                         "type": "integer"
+                    },
+                    "total_localtax1": {
+                        "description": "Minor units",
+                        "type": "integer"
+                    },
+                    "total_localtax2": {
+                        "description": "Minor units",
+                        "type": "integer"
+                    },
+                    "revenuestamp": {
+                        "description": "Minor units",
+                        "type": "integer"
+                    },
+                    "retained_warranty": {
+                        "description": "Minor units",
+                        "type": "integer"
+                    },
+                    "fk_project": {
+                        "type": "integer"
+                    },
+                    "cond_reglement_id": {
+                        "type": "integer"
+                    },
+                    "mode_reglement_id": {
+                        "type": "integer"
+                    },
+                    "fk_account": {
+                        "type": "integer"
+                    },
+                    "fk_incoterms": {
+                        "type": "integer"
+                    },
+                    "location_incoterms": {
+                        "type": "string"
+                    },
+                    "fk_facture_source": {
+                        "type": "integer"
+                    },
+                    "note_public": {
+                        "type": "string"
+                    },
+                    "model_pdf": {
+                        "type": "string"
+                    },
+                    "multicurrency_code": {
+                        "type": "string"
+                    },
+                    "multicurrency_tx": {
+                        "type": "number",
+                        "format": "float"
+                    },
+                    "multicurrency_total_ht": {
+                        "description": "Minor units",
+                        "type": "integer"
+                    },
+                    "multicurrency_total_tva": {
+                        "description": "Minor units",
+                        "type": "integer"
+                    },
+                    "multicurrency_total_ttc": {
+                        "description": "Minor units",
+                        "type": "integer"
+                    },
+                    "import_key": {
+                        "type": "string"
                     },
                     "lines": {
                         "type": "array",
@@ -2294,9 +2369,6 @@
                         "type": "number",
                         "format": "float"
                     },
-                    "note_private": {
-                        "type": "string"
-                    },
                     "note_public": {
                         "type": "string"
                     },
@@ -2512,9 +2584,6 @@
                     },
                     "subtype": {
                         "type": "integer"
-                    },
-                    "note_private": {
-                        "type": "string"
                     },
                     "note_public": {
                         "type": "string"

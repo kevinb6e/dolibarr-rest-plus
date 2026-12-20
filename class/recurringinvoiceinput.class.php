@@ -39,7 +39,7 @@ class RestplusRecurringInvoiceInput extends RestplusInvoiceInput
 	/**
 	 * @var array<string,string> Accepted header fields, mapped to their boundary type
 	 */
-	private const HEADER_FIELD_TYPES = [
+	private const RECURRING_HEADER_FIELD_TYPES = [
 		'socid' => self::TYPE_INT,
 		'title' => self::TYPE_STRING,
 		'frequency' => self::TYPE_INT,
@@ -51,7 +51,6 @@ class RestplusRecurringInvoiceInput extends RestplusInvoiceInput
 		'suspended' => self::TYPE_INT,
 		'usenewprice' => self::TYPE_INT,
 		'subtype' => self::TYPE_INT,
-		'note_private' => self::TYPE_STRING,
 		'note_public' => self::TYPE_STRING,
 		'model_pdf' => self::TYPE_STRING,
 		'fk_projet' => self::TYPE_INT,
@@ -69,7 +68,7 @@ class RestplusRecurringInvoiceInput extends RestplusInvoiceInput
 	/**
 	 * @var array<string,string> Accepted line fields, mapped to their boundary type
 	 */
-	private const LINE_FIELD_TYPES = [
+	private const RECURRING_LINE_FIELD_TYPES = [
 		'desc' => self::TYPE_STRING,
 		'label' => self::TYPE_STRING,
 		'subprice' => self::TYPE_MONEY,
@@ -101,7 +100,7 @@ class RestplusRecurringInvoiceInput extends RestplusInvoiceInput
 	 */
 	public function headerType(string $field): string
 	{
-		return self::HEADER_FIELD_TYPES[$field] ?? self::TYPE_STRING;
+		return self::RECURRING_HEADER_FIELD_TYPES[$field] ?? self::TYPE_STRING;
 	}
 
 	/**
@@ -139,10 +138,10 @@ class RestplusRecurringInvoiceInput extends RestplusInvoiceInput
 	{
 		$header = [];
 		foreach ($data as $field => $value) {
-			if ($field === 'lines' || $value === null || !isset(self::HEADER_FIELD_TYPES[$field])) {
+			if ($field === 'lines' || $value === null || !isset(self::RECURRING_HEADER_FIELD_TYPES[$field])) {
 				continue;
 			}
-			$header[$field] = $this->convert($value, self::HEADER_FIELD_TYPES[$field]);
+			$header[$field] = $this->convert($value, self::RECURRING_HEADER_FIELD_TYPES[$field]);
 		}
 		return $header;
 	}
@@ -157,10 +156,10 @@ class RestplusRecurringInvoiceInput extends RestplusInvoiceInput
 	{
 		$normalized = [];
 		foreach ($line as $field => $value) {
-			if ($value === null || !isset(self::LINE_FIELD_TYPES[$field])) {
+			if ($value === null || !isset(self::RECURRING_LINE_FIELD_TYPES[$field])) {
 				continue;
 			}
-			$normalized[$field] = $this->convert($value, self::LINE_FIELD_TYPES[$field]);
+			$normalized[$field] = $this->convert($value, self::RECURRING_LINE_FIELD_TYPES[$field]);
 		}
 		return $normalized;
 	}
@@ -188,11 +187,11 @@ class RestplusRecurringInvoiceInput extends RestplusInvoiceInput
 			if ($field === 'lines') {
 				continue; // Checked separately below.
 			}
-			if (!isset(self::HEADER_FIELD_TYPES[$field])) {
+			if (!isset(self::RECURRING_HEADER_FIELD_TYPES[$field])) {
 				$errors[] = "Unknown field '".$field."'";
 				continue;
 			}
-			foreach ($this->checkType("Field '".$field."'", $value, self::HEADER_FIELD_TYPES[$field]) as $error) {
+			foreach ($this->checkType("Field '".$field."'", $value, self::RECURRING_HEADER_FIELD_TYPES[$field]) as $error) {
 				$errors[] = $error;
 			}
 		}
@@ -202,6 +201,11 @@ class RestplusRecurringInvoiceInput extends RestplusInvoiceInput
 			$errors[] = "Field 'unit_frequency' must be one of: d, m, y";
 		}
 
+		if (!empty($data['frequency']) && empty($data['unit_frequency'])) {
+			// Core setFrequencyAndUnit refuses the same combination, in create and update alike.
+			$errors[] = "Field 'unit_frequency' is mandatory when 'frequency' is set";
+		}
+
 		if ($creation) {
 			if (!isset($data['socid'])) {
 				// The fk_soc column is NOT NULL, so the boundary requires it.
@@ -209,19 +213,16 @@ class RestplusRecurringInvoiceInput extends RestplusInvoiceInput
 			} elseif (is_numeric($data['socid']) && ((int) $data['socid']) <= 0) {
 				$errors[] = "Field 'socid' must be a positive integer";
 			}
-			if (!isset($data['title']) || trim((string) $data['title']) === '') {
+			if (!isset($data['title']) || (is_scalar($data['title']) && trim((string) $data['title']) === '')) {
 				// The titre column is NOT NULL, so the boundary requires it.
+				// The is_scalar guard keeps an array title on its single type error.
 				$errors[] = "Field 'title' is mandatory";
-			}
-			if (!empty($data['frequency']) && empty($data['unit_frequency'])) {
-				// Core setFrequencyAndUnit refuses the same combination.
-				$errors[] = "Field 'unit_frequency' is mandatory when 'frequency' is set";
 			}
 		} else {
 			if (isset($data['socid']) && is_numeric($data['socid']) && ((int) $data['socid']) <= 0) {
 				$errors[] = "Field 'socid' must be a positive integer";
 			}
-			if (isset($data['title']) && trim((string) $data['title']) === '') {
+			if (isset($data['title']) && is_scalar($data['title']) && trim((string) $data['title']) === '') {
 				$errors[] = "Field 'title' must not be empty";
 			}
 		}
@@ -253,12 +254,12 @@ class RestplusRecurringInvoiceInput extends RestplusInvoiceInput
 				continue;
 			}
 			foreach ($line as $field => $value) {
-				if (!isset(self::LINE_FIELD_TYPES[$field])) {
+				if (!isset(self::RECURRING_LINE_FIELD_TYPES[$field])) {
 					$errors[] = "Unknown field '".$field."' on line ".$index;
 					continue;
 				}
 				$label = "Field '".$field."' on line ".$index;
-				foreach ($this->checkType($label, $value, self::LINE_FIELD_TYPES[$field]) as $error) {
+				foreach ($this->checkType($label, $value, self::RECURRING_LINE_FIELD_TYPES[$field]) as $error) {
 					$errors[] = $error;
 				}
 			}

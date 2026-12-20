@@ -36,13 +36,35 @@ class RestplusSerializer
 		'id' => 'int',
 		'ref' => 'string',
 		'ref_ext' => 'string',
+		'ref_client' => 'string',
 		'socid' => 'int',
 		'statut' => 'int',
+		'type' => 'int',
 		'date' => 'date',
+		'date_pointoftax' => 'date',
 		'date_lim_reglement' => 'date',
 		'total_ht' => 'money',
 		'total_tva' => 'money',
 		'total_ttc' => 'money',
+		'total_localtax1' => 'money',
+		'total_localtax2' => 'money',
+		'revenuestamp' => 'money',
+		'retained_warranty' => 'money',
+		'fk_project' => 'int',
+		'cond_reglement_id' => 'int',
+		'mode_reglement_id' => 'int',
+		'fk_account' => 'int',
+		'fk_incoterms' => 'int',
+		'location_incoterms' => 'string',
+		'fk_facture_source' => 'int',
+		'note_public' => 'string',
+		'model_pdf' => 'string',
+		'multicurrency_code' => 'string',
+		'multicurrency_tx' => 'float',
+		'multicurrency_total_ht' => 'money',
+		'multicurrency_total_tva' => 'money',
+		'multicurrency_total_ttc' => 'money',
+		'import_key' => 'string',
 	];
 
 	/**
@@ -191,7 +213,7 @@ class RestplusSerializer
 		'demand_reason_id' => 'int',
 		'fk_account' => 'int',
 		'deposit_percent' => 'float',
-		'note_private' => 'string',
+		// note_private stays out: the input accepts it, no output surface may publish it.
 		'note_public' => 'string',
 		'model_pdf' => 'string',
 		'fk_incoterms' => 'int',
@@ -465,12 +487,15 @@ class RestplusSerializer
 	private function serializeWithWhitelist(object $source, array $whitelist): array
 	{
 		$result = [];
+		// get_object_vars reads the public surface only, so a private property
+		// sharing a whitelist name is skipped instead of fataling on access.
+		$vars = get_object_vars($source);
 		foreach ($whitelist as $property => $type) {
 			// Absent properties are omitted. Inventing keys would break strict consumers.
-			if (!property_exists($source, $property)) {
+			if (!array_key_exists($property, $vars)) {
 				continue;
 			}
-			$result[$property] = $this->convert($source->$property, $type);
+			$result[$property] = $this->convert($vars[$property], $type);
 		}
 		return $result;
 	}
@@ -484,7 +509,12 @@ class RestplusSerializer
 	 */
 	private function convert(mixed $value, string $type): mixed
 	{
-		if ($value === null || $value === '') {
+		if ($value === null) {
+			return null;
+		}
+		if ($value === '' && $type !== 'string') {
+			// An empty string on a typed field usually hides a typo. On a string
+			// field it is a value, so it survives the conversion.
 			return null;
 		}
 		return match ($type) {
@@ -492,7 +522,9 @@ class RestplusSerializer
 			'string' => (string) $value,
 			'float' => (float) $value,
 			'date' => RestplusDateNormalizer::toIso8601($value),
-			'money' => (int) round(((float) $value) * 100),
+			// round($v * 100) drops half cents once the product exceeds the float
+			// precision. number_format rounds the decimal string instead.
+			'money' => (int) str_replace('.', '', number_format((float) $value, 2, '.', '')),
 		};
 	}
 }

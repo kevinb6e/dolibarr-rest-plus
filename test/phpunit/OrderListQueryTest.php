@@ -37,15 +37,15 @@ final class OrderListQueryTest extends TestCase
 
 	public function testStatusNamesMapToCoreConstants(): void
 	{
-		$this->assertSame(' AND t.fk_statut IN (0)', RestplusListQuery::orderStatusSql('draft'));
-		$this->assertSame(' AND t.fk_statut IN (1)', RestplusListQuery::orderStatusSql('validated'));
-		$this->assertSame(' AND t.fk_statut IN (3)', RestplusListQuery::orderStatusSql('closed'));
-		$this->assertSame(' AND t.fk_statut IN (-1)', RestplusListQuery::orderStatusSql('cancelled'));
+		$this->assertSame(' AND t.fk_statut = 0', RestplusListQuery::orderStatusSql('draft'));
+		$this->assertSame(' AND t.fk_statut = 1', RestplusListQuery::orderStatusSql('validated'));
+		$this->assertSame(' AND t.fk_statut = 3', RestplusListQuery::orderStatusSql('closed'));
+		$this->assertSame(' AND t.fk_statut = -1', RestplusListQuery::orderStatusSql('cancelled'));
 	}
 
 	public function testStatusNamesAreCaseInsensitive(): void
 	{
-		$this->assertSame(' AND t.fk_statut IN (1)', RestplusListQuery::orderStatusSql('Validated'));
+		$this->assertSame(' AND t.fk_statut = 1', RestplusListQuery::orderStatusSql('Validated'));
 	}
 
 	public function testUnknownStatusThrows400(): void

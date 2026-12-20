@@ -159,7 +159,7 @@ class RestplusListQuery
 		if (!isset($map[$name])) {
 			throw new RestException(400, 'Bad value for parameter status. Expected one of: '.implode(', ', array_keys($map)));
 		}
-		return ' AND t.fk_statut IN ('.$map[$name].')';
+		return ' AND t.fk_statut = '.$map[$name];
 	}
 
 	/**
@@ -239,7 +239,7 @@ class RestplusListQuery
 		if (!isset($map[$name])) {
 			throw new RestException(400, 'Bad value for parameter status. Expected one of: '.implode(', ', array_keys($map)));
 		}
-		return ' AND t.fk_statut IN ('.$map[$name].')';
+		return ' AND t.fk_statut = '.$map[$name];
 	}
 
 	/**
@@ -256,11 +256,17 @@ class RestplusListQuery
 	 * @param string               $baseUrl  Absolute URL of the endpoint, without query string
 	 * @param array<string,string> $params   Current query parameters except page
 	 * @return array{page: int, pageSize: int, total: int, pageCount: int, firstUrl: string, previousUrl: string|null, nextUrl: string|null, lastUrl: string}
+	 * @throws RestException 400 When the page is beyond the last page
 	 */
 	public static function buildPaging(int $page, int $pageSize, int $total, string $baseUrl, array $params): array
 	{
 		$pageCount = $pageSize > 0 ? (int) ceil($total / $pageSize) : 0;
 		$lastPage = max(0, $pageCount - 1);
+		if ($page > $lastPage) {
+			// The data query already ran with this page offset, so clamping the
+			// meta here would contradict the rows the query actually read.
+			throw new RestException(400, 'Bad value for parameter page. Expected a page between 0 and '.$lastPage);
+		}
 
 		return [
 			'page' => $page,

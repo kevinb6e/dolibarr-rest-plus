@@ -382,4 +382,108 @@ final class SerializerTest extends TestCase
 		$this->assertSame('Doe', $out['contacts'][0]['lastname']);
 		$this->assertArrayNotHasKey('db', $out['contacts'][0]);
 	}
+
+	public function testInvoiceMoneyRoundsHalfCentsOnTheDecimalString(): void
+	{
+		// round($v * 100) drops the half cent once the product exceeds the float
+		// precision, so the conversion rounds the decimal string instead.
+		$invoice = $this->mock([
+			'id' => 42,
+			'total_ht' => 75543.025,
+			'total_tva' => 2.675,
+			'total_ttc' => -75543.025,
+		]);
+
+		$out = $this->serializer->serializeInvoice($invoice);
+
+		$this->assertSame(7554303, $out['total_ht']);
+		$this->assertSame(268, $out['total_tva']);
+		$this->assertSame(-7554303, $out['total_ttc']);
+	}
+
+	public function testPrivatePropertiesAreSkippedWithoutError(): void
+	{
+		// property_exists sees private properties too, and reading one from this
+		// scope fatals. Only the public surface may feed the whitelist.
+		$probe = new class {
+			public $id = 42;
+			public $ref = 'FA1';
+			private $total_ht = 999.0;
+		};
+
+		$out = $this->serializer->serializeInvoice($probe);
+
+		$this->assertSame(['id', 'ref'], array_keys($out));
+	}
+
+	public function testEmptyStringStaysAValueOnStringFields(): void
+	{
+		// An empty string is a value on a string field, not an absent one.
+		// On typed fields it still reads as absent, because it usually hides a typo.
+		$invoice = $this->mock(['id' => 42, 'ref' => '', 'socid' => '']);
+
+		$out = $this->serializer->serializeInvoice($invoice);
+
+		$this->assertSame('', $out['ref']);
+		$this->assertNull($out['socid']);
+	}
+
+	public function testInvoiceOutputCoversTheFieldsTheInputAccepts(): void
+	{
+		// Every field the create boundary accepts must read back, under the
+		// property name Facture::fetch exposes, so a round trip loses nothing.
+		$invoice = $this->mock([
+			'id' => 42,
+			'ref_client' => 'CMD-42',
+			'type' => 0,
+			'date_pointoftax' => '2026-12-20 14:30:00',
+			'note_public' => 'Hello',
+			'note_private' => 'secret',
+			'model_pdf' => 'crabe',
+			'fk_project' => 5,
+			'cond_reglement_id' => 2,
+			'mode_reglement_id' => 3,
+			'fk_account' => 7,
+			'fk_incoterms' => 1,
+			'location_incoterms' => 'PARIS',
+			'fk_facture_source' => 9,
+			'multicurrency_code' => 'EUR',
+			'multicurrency_tx' => 1.5,
+			'multicurrency_total_ht' => 10.0,
+			'multicurrency_total_tva' => 2.0,
+			'multicurrency_total_ttc' => 12.0,
+			'total_localtax1' => 1.0,
+			'total_localtax2' => 0.5,
+			'revenuestamp' => 3.0,
+			'retained_warranty' => 4.0,
+			'import_key' => 'AB12',
+		]);
+
+		$out = $this->serializer->serializeInvoice($invoice);
+
+		$this->assertSame('CMD-42', $out['ref_client']);
+		$this->assertSame(0, $out['type']);
+		$this->assertSame('2026-12-20T14:30:00Z', $out['date_pointoftax']);
+		$this->assertSame('Hello', $out['note_public']);
+		$this->assertSame('crabe', $out['model_pdf']);
+		$this->assertSame(5, $out['fk_project']);
+		$this->assertSame(2, $out['cond_reglement_id']);
+		$this->assertSame(3, $out['mode_reglement_id']);
+		$this->assertSame(7, $out['fk_account']);
+		$this->assertSame(1, $out['fk_incoterms']);
+		$this->assertSame('PARIS', $out['location_incoterms']);
+		$this->assertSame(9, $out['fk_facture_source']);
+		$this->assertSame('EUR', $out['multicurrency_code']);
+		$this->assertSame(1.5, $out['multicurrency_tx']);
+		$this->assertSame(1000, $out['multicurrency_total_ht']);
+		$this->assertSame(200, $out['multicurrency_total_tva']);
+		$this->assertSame(1200, $out['multicurrency_total_ttc']);
+		$this->assertSame(100, $out['total_localtax1']);
+		$this->assertSame(50, $out['total_localtax2']);
+		$this->assertSame(300, $out['revenuestamp']);
+		$this->assertSame(400, $out['retained_warranty']);
+		$this->assertSame('AB12', $out['import_key']);
+		// note_private stays write-only: accepted on input, never exposed on output.
+		$this->assertArrayNotHasKey('note_private', $out);
+	}
 }
