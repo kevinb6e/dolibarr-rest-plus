@@ -526,6 +526,87 @@ final class SerializerTest extends TestCase
 		$this->assertNull($out['multicurrency_amount']);
 	}
 
+	public function testPaymentSerializesSingleInvoiceAllocation(): void
+	{
+		$payment = $this->mock(['id' => 5, 'amount' => 400]);
+		$payment->allocations = [
+			$this->mock(['fk_paiement' => 5, 'invoice_id' => 42, 'amount' => '400.00']),
+		];
+
+		$out = $this->serializer->serializePayment($payment);
+
+		$this->assertSame([['invoice_id' => 42, 'amount' => 40000]], $out['allocations']);
+		// The payment total stays available and unchanged.
+		$this->assertSame(40000, $out['amount']);
+	}
+
+	public function testPaymentSerializesSplitAllocations(): void
+	{
+		// A split payment allocates parts of its total to several invoices.
+		$payment = $this->mock(['id' => 5, 'amount' => 500]);
+		$payment->allocations = [
+			$this->mock(['fk_paiement' => 5, 'invoice_id' => 42, 'amount' => '400.00']),
+			$this->mock(['fk_paiement' => 5, 'invoice_id' => 43, 'amount' => '100.00']),
+		];
+
+		$out = $this->serializer->serializePayment($payment);
+
+		$this->assertSame(
+			[['invoice_id' => 42, 'amount' => 40000], ['invoice_id' => 43, 'amount' => 10000]],
+			$out['allocations']
+		);
+		$this->assertSame(50000, $out['amount']);
+	}
+
+	public function testPaymentAllocationLeaksNoInternalColumn(): void
+	{
+		$payment = $this->mock(['id' => 5, 'amount' => 400]);
+		$payment->allocations = [
+			$this->mock(['rowid' => 9, 'fk_paiement' => 5, 'invoice_id' => 42, 'amount' => '400.00']),
+		];
+
+		$out = $this->serializer->serializePayment($payment);
+
+		$this->assertSame(['invoice_id', 'amount'], array_keys($out['allocations'][0]));
+	}
+
+	public function testPaymentWithoutAllocationsPropertyOmitsTheKey(): void
+	{
+		$out = $this->serializer->serializePayment($this->mock(['id' => 5, 'amount' => 400]));
+
+		$this->assertArrayNotHasKey('allocations', $out);
+	}
+
+	public function testPaymentWithEmptyAllocationsEmitsAnEmptyArray(): void
+	{
+		$payment = $this->mock(['id' => 5, 'amount' => 400]);
+		$payment->allocations = [];
+
+		$out = $this->serializer->serializePayment($payment);
+
+		$this->assertSame([], $out['allocations']);
+	}
+
+	public function testInvoiceEmbedPaymentsCarryTheirAllocations(): void
+	{
+		// include=payments must make the amount belonging to the invoice
+		// unambiguous, also when the payment is split across invoices.
+		$invoice = $this->mock(['id' => 42, 'ref' => 'FA42']);
+		$payment = $this->mock(['id' => 5, 'ref' => 'PAY5', 'amount' => 500]);
+		$payment->allocations = [
+			$this->mock(['fk_paiement' => 5, 'invoice_id' => 42, 'amount' => '400.00']),
+			$this->mock(['fk_paiement' => 5, 'invoice_id' => 43, 'amount' => '100.00']),
+		];
+		$invoice->payments = [$payment];
+
+		$out = $this->serializer->serializeInvoice($invoice);
+
+		$this->assertSame(42, $out['payments'][0]['allocations'][0]['invoice_id']);
+		$this->assertSame(40000, $out['payments'][0]['allocations'][0]['amount']);
+		$this->assertSame(43, $out['payments'][0]['allocations'][1]['invoice_id']);
+		$this->assertSame(10000, $out['payments'][0]['allocations'][1]['amount']);
+	}
+
 	public function testInvoiceEmbedsPaymentsWhenSet(): void
 	{
 		$invoice = $this->mock(['id' => 1, 'ref' => 'FA1', 'total_ttc' => 1000]);

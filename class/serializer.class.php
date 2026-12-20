@@ -380,6 +380,14 @@ class RestplusSerializer
 	/**
 	 * @var array<string,string> Map of source property to conversion type
 	 */
+	private const PAYMENT_ALLOCATION_WHITELIST = [
+		'invoice_id' => 'int',
+		'amount' => 'money',
+	];
+
+	/**
+	 * @var array<string,string> Map of source property to conversion type
+	 */
 	private const PRODUCT_WHITELIST = [
 		'id' => 'int',
 		'ref' => 'string',
@@ -836,6 +844,15 @@ class RestplusSerializer
 	public function serializePayment(object $payment, ?object $invoice = null, ?object $thirdparty = null): array
 	{
 		$result = $this->serializeWithWhitelist($payment, self::PAYMENT_WHITELIST);
+		// Allocations travel as a dynamic property set by the API class and
+		// the webhook enqueue, the same way the invoice embeds do. A split
+		// payment is only reconcilable when each invoice share is visible.
+		if (isset($payment->allocations) && is_array($payment->allocations)) {
+			$result['allocations'] = [];
+			foreach ($payment->allocations as $allocation) {
+				$result['allocations'][] = $this->serializeWithWhitelist($allocation, self::PAYMENT_ALLOCATION_WHITELIST);
+			}
+		}
 		if ($invoice !== null) {
 			$result['invoice'] = $this->serializeInvoice($invoice);
 		}
