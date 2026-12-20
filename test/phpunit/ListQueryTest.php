@@ -352,4 +352,36 @@ final class ListQueryTest extends TestCase
 			$this->assertSame(400, $e->getCode());
 		}
 	}
+
+	public function testInvoiceRefExtSqlBuildsExactMatchFragment(): void
+	{
+		$escape = static fn (string $value): string => addslashes($value);
+		$this->assertSame(" AND t.ref_ext = 'EXT-42'", RestplusListQuery::invoiceRefExtSql('EXT-42', $escape));
+	}
+
+	public function testInvoiceRefExtSqlTrimsAndSkipsEmptyValues(): void
+	{
+		$escape = static fn (string $value): string => addslashes($value);
+		$this->assertSame(" AND t.ref_ext = 'EXT-42'", RestplusListQuery::invoiceRefExtSql('  EXT-42  ', $escape));
+		$this->assertSame('', RestplusListQuery::invoiceRefExtSql('', $escape));
+		$this->assertSame('', RestplusListQuery::invoiceRefExtSql('   ', $escape));
+	}
+
+	public function testInvoiceRefExtSqlEscapesTheValue(): void
+	{
+		$escape = static fn (string $value): string => addslashes($value);
+		$fragment = RestplusListQuery::invoiceRefExtSql("O'Brien", $escape);
+		$this->assertStringContainsString("O\\'Brien", $fragment);
+		$this->assertStringNotContainsString("O'Brien'", $fragment);
+	}
+
+	public function testInvoiceRefExtCombinesWithOtherFiltersUsingAnd(): void
+	{
+		// The list endpoint concatenates the fragments: each starts with AND.
+		$escape = static fn (string $value): string => $value;
+		$sql = ' WHERE 1 = 1';
+		$sql .= RestplusListQuery::invoiceStatusSql('validated');
+		$sql .= RestplusListQuery::invoiceRefExtSql('EXT-42', $escape);
+		$this->assertSame(" WHERE 1 = 1 AND t.fk_statut = 1 AND t.ref_ext = 'EXT-42'", $sql);
+	}
 }

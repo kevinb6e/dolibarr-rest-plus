@@ -1288,6 +1288,7 @@ class Restplus extends DolibarrApi
 	 *     @OA\Parameter(name="status", in="query", @OA\Schema(type="string", enum={"draft","validated","paid","cancelled"})),
 	 *     @OA\Parameter(name="thirdparty_id", in="query", @OA\Schema(type="integer")),
 	 *     @OA\Parameter(name="source_invoice_id", in="query", @OA\Schema(type="integer")),
+	 *     @OA\Parameter(name="ref_ext", in="query", description="Exact match on external reference after trim", @OA\Schema(type="string")),
 	 *     @OA\Parameter(name="sortfield", in="query", @OA\Schema(type="string", enum={"rowid","ref","date","total_ht","total_ttc"})),
 	 *     @OA\Parameter(name="sortorder", in="query", @OA\Schema(type="string", enum={"ASC","DESC"})),
 	 *     @OA\Parameter(name="include", in="query", description="Comma separated embeds: lines, thirdparty", @OA\Schema(type="string")),
@@ -1318,6 +1319,7 @@ class Restplus extends DolibarrApi
 		$status = $this->getSingleValueParam('status');
 		$thirdpartyId = GETPOSTINT('thirdparty_id');
 		$sourceId = GETPOSTINT('source_invoice_id');
+		$refExt = $this->getSingleValueParam('ref_ext');
 		$sortfield = RestplusListQuery::normalizeSortfield($this->getSingleValueParam('sortfield'), self::INVOICE_SORTFIELDS, 'rowid');
 		$sortorder = RestplusListQuery::normalizeSortorder($this->getSingleValueParam('sortorder'));
 		$include = RestplusListQuery::parseInclude($this->getSingleValueParam('include'), array('lines', 'thirdparty'));
@@ -1337,6 +1339,7 @@ class Restplus extends DolibarrApi
 			$sql .= ' AND '.getSalesRepresentativeSqlFilter('t.fk_soc', (int) DolibarrApiAccess::$user->id);
 		}
 		$sql .= RestplusListQuery::invoiceStatusSql($status);
+		$sql .= RestplusListQuery::invoiceRefExtSql($refExt, $this->db->escape(...));
 
 		$sqlTotals = str_replace('SELECT t.rowid', 'SELECT COUNT(t.rowid) as total', $sql);
 
@@ -1386,7 +1389,7 @@ class Restplus extends DolibarrApi
 					$pageSize,
 					$total,
 					$this->listBaseUrl('v1/credit-notes'),
-					$this->currentListParams(array('status', 'thirdparty_id', 'source_invoice_id', 'sortfield', 'sortorder', 'include', 'pageSize'))
+					$this->currentListParams(array('status', 'thirdparty_id', 'source_invoice_id', 'ref_ext', 'sortfield', 'sortorder', 'include', 'pageSize'))
 				),
 			),
 		);
@@ -1551,6 +1554,7 @@ class Restplus extends DolibarrApi
 	 *     @OA\Parameter(name="pageSize", in="query", description="Page size, default 100, max 1000", @OA\Schema(type="integer", minimum=1, maximum=1000)),
 	 *     @OA\Parameter(name="status", in="query", @OA\Schema(type="string", enum={"draft","validated","paid","cancelled"})),
 	 *     @OA\Parameter(name="thirdparty_id", in="query", @OA\Schema(type="integer")),
+	 *     @OA\Parameter(name="ref_ext", in="query", description="Exact match on external reference after trim", @OA\Schema(type="string")),
 	 *     @OA\Parameter(name="sortfield", in="query", @OA\Schema(type="string", enum={"rowid","ref","date","total_ht","total_ttc"})),
 	 *     @OA\Parameter(name="sortorder", in="query", @OA\Schema(type="string", enum={"ASC","DESC"})),
 	 *     @OA\Parameter(name="include", in="query", description="Comma separated embeds: lines, thirdparty", @OA\Schema(type="string")),
@@ -1579,6 +1583,7 @@ class Restplus extends DolibarrApi
 		$pageSize = RestplusListQuery::normalizePageSize(GETPOSTINT('pageSize'));
 		$status = $this->getSingleValueParam('status');
 		$thirdpartyId = GETPOSTINT('thirdparty_id');
+		$refExt = $this->getSingleValueParam('ref_ext');
 		$sortfield = RestplusListQuery::normalizeSortfield($this->getSingleValueParam('sortfield'), self::INVOICE_SORTFIELDS, 'rowid');
 		$sortorder = RestplusListQuery::normalizeSortorder($this->getSingleValueParam('sortorder'));
 		$include = RestplusListQuery::parseInclude($this->getSingleValueParam('include'), array('lines', 'thirdparty'));
@@ -1597,6 +1602,7 @@ class Restplus extends DolibarrApi
 			$sql .= ' AND '.getSalesRepresentativeSqlFilter('t.fk_soc', (int) DolibarrApiAccess::$user->id);
 		}
 		$sql .= RestplusListQuery::invoiceStatusSql($status);
+		$sql .= RestplusListQuery::invoiceRefExtSql($refExt, $this->db->escape(...));
 
 		$sqlTotals = str_replace('SELECT t.rowid', 'SELECT COUNT(t.rowid) as total', $sql);
 
@@ -1646,7 +1652,7 @@ class Restplus extends DolibarrApi
 					$pageSize,
 					$total,
 					$this->listBaseUrl('v1/invoices'),
-					$this->currentListParams(array('status', 'thirdparty_id', 'sortfield', 'sortorder', 'include', 'pageSize'))
+					$this->currentListParams(array('status', 'thirdparty_id', 'ref_ext', 'sortfield', 'sortorder', 'include', 'pageSize'))
 				),
 			),
 		);

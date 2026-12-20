@@ -272,6 +272,23 @@ class RestplusListQuery
 	}
 
 	/**
+	 * Build the exact match fragment for an invoice external reference.
+	 *
+	 * Consumers expect one ref_ext semantic on every list endpoint, so the
+	 * invoice lists reuse the thirdparty ref_ext rule instead of copying it.
+	 * The generated fragment stays valid on the invoice table: both queries
+	 * alias the table as t and both tables carry a ref_ext column.
+	 *
+	 * @param string   $value  Raw filter value, trimmed inside
+	 * @param callable $escape Escaper, usually the database handler escape method
+	 * @return string SQL fragment starting with AND, empty when no filter
+	 */
+	public static function invoiceRefExtSql(string $value, callable $escape): string
+	{
+		return self::thirdpartyFilterSql('ref_ext', $value, $escape);
+	}
+
+	/**
 	 * Map a recurring invoice status name to its SQL filter fragment.
 	 *
 	 * The names mirror the core template list, where a draft has no frequency
