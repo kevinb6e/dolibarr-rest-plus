@@ -31,9 +31,13 @@ final class RateLimitTest extends TestCase
 {
 	private const NOW = 1766000000;
 
-	public function testHashKeyIsSha256OfRawKey(): void
+	public function testHashKeyIsHmacWithInstallPepper(): void
 	{
-		$this->assertSame(hash('sha256', 'cf0b6e47-3d1a'), RestplusRateLimit::hashKey('cf0b6e47-3d1a'));
+		// A plain SHA-256 of the key is crackable from a database leak, the pepper never reaches the database.
+		$expected = hash_hmac('sha256', 'cf0b6e47-3d1a', RestplusPepper::get());
+
+		$this->assertSame($expected, RestplusRateLimit::hashKey('cf0b6e47-3d1a'));
+		$this->assertNotSame(hash('sha256', 'cf0b6e47-3d1a'), RestplusRateLimit::hashKey('cf0b6e47-3d1a'));
 		$this->assertSame(64, strlen(RestplusRateLimit::hashKey('cf0b6e47-3d1a')));
 	}
 
@@ -146,6 +150,32 @@ final class RateLimitTest extends TestCase
 		$this->assertTrue($decision['allowed']);
 		$this->assertSame(49.5, $decision['tokens']);
 		$this->assertSame(49, $decision['remaining']);
+	}
+
+	public function testDecideTreatsALimitBelowOneAsOne(): void
+	{
+		// A hand-edited constant must not divide by zero, the bucket degrades to one request per minute.
+		$zero = RestplusRateLimit::decide($this->row(0.0, self::NOW), self::NOW, 0);
+		$negative = RestplusRateLimit::decide($this->row(0.0, self::NOW), self::NOW, -5);
+
+		$this->assertFalse($zero['allowed']);
+		$this->assertSame(60, $zero['retry_after']);
+		$this->assertFalse($negative['allowed']);
+		$this->assertSame(60, $negative['retry_after']);
+	}
+
+	public function testCheckNeverMovesTheStoredRefillBackwards(): void
+	{
+		// Clock skew between nodes must not push the stored refill timestamp backwards and mint free tokens.
+		$db = new FakeDoliDB();
+		$db->fetchQueue = array((object) array('tokens' => 5.0, 'last_refill' => time()));
+		$rateLimit = new RestplusRateLimit($db);
+
+		$decision = $rateLimit->check('api-key-1');
+
+		$this->assertTrue($decision['allowed']);
+		$sql = (string) end($db->queries);
+		$this->assertStringContainsString('GREATEST(last_refill,', $sql);
 	}
 
 	/**

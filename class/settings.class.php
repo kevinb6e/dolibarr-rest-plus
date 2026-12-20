@@ -43,6 +43,9 @@ class RestplusSettings
 	public const DEFAULT_SIGNATURE_TOLERANCE = 300;
 	public const DEFAULT_RATE_LIMIT_PER_MINUTE = 100;
 
+	/** @var int Maximum delay of one retry schedule step, 30 days in seconds */
+	public const MAX_RETRY_DELAY = 2592000;
+
 	/**
 	 * @var DoliDB|null Database handler, null in the unit suite
 	 */
@@ -109,7 +112,7 @@ class RestplusSettings
 	 * Collect the positive integer parts of a schedule string.
 	 *
 	 * @param string $raw Raw comma separated value
-	 * @return array<int> Positive delays in seconds, possibly empty
+	 * @return array<int> Positive delays in seconds, clamped to MAX_RETRY_DELAY, possibly empty
 	 */
 	private static function collectSchedule(string $raw): array
 	{
@@ -123,7 +126,8 @@ class RestplusSettings
 			if ($seconds <= 0) {
 				continue;
 			}
-			$schedule[] = $seconds;
+			// An unbounded delay would park a delivery for years.
+			$schedule[] = min($seconds, self::MAX_RETRY_DELAY);
 		}
 		return $schedule;
 	}
@@ -280,6 +284,9 @@ class RestplusSettings
 	 */
 	public function applyCronFrequency(int $minutes, int $entity): void
 	{
+		if ($this->db === null) {
+			throw new RuntimeException('Cannot update the delivery cron frequency without a database handler');
+		}
 		$minutes = self::sanitizeCronFrequency($minutes);
 
 		$sql = 'UPDATE '.$this->db->prefix().'cronjob SET';
@@ -287,8 +294,13 @@ class RestplusSettings
 		$sql .= " WHERE classname LIKE '%restplus%deliveryworker%'";
 		$sql .= ' AND entity = '.((int) $entity);
 
-		if (!$this->db->query($sql)) {
+		$resql = $this->db->query($sql);
+		if (!$resql) {
 			throw new RuntimeException('Failed to update delivery cron frequency: '.$this->db->lasterror());
+		}
+		if ($this->db->affected_rows($resql) !== 1) {
+			// Zero rows means the cron row is missing, more than one means the match is too broad.
+			throw new RuntimeException('Delivery cron frequency update matched '.$this->db->affected_rows($resql).' rows instead of one');
 		}
 	}
 }

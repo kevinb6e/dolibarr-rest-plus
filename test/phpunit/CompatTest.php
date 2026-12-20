@@ -59,12 +59,19 @@ final class CompatTest extends TestCase
 		$this->assertTrue(RestplusCompat::factureRecSupportsColumn('fk_cond_reglement', '20.0.0'));
 	}
 
-	public function testUnknownVersionRefusesMappedColumns(): void
+	public function testUnreadableVersionRefusesEveryColumn(): void
 	{
-		// Without a version the safe answer is no, so an unreadable version
-		// never produces SQL against a column the schema may not have.
+		// Without a readable version the safe answer is no for every column, mapped or not.
 		$this->assertFalse(RestplusCompat::factureRecSupportsColumn('fk_societe_rib', ''));
 		$this->assertFalse(RestplusCompat::factureRecSupportsColumn('rule_for_lines_dates', ''));
-		$this->assertTrue(RestplusCompat::factureRecSupportsColumn('titre', ''));
+		$this->assertFalse(RestplusCompat::factureRecSupportsColumn('titre', ''));
+	}
+
+	public function testVersionBelowTheOldestSupportedRefusesEveryColumn(): void
+	{
+		// The module supports 20.0 and up, an older schema must never receive the insert.
+		$this->assertFalse(RestplusCompat::factureRecSupportsColumn('titre', '19.0.0'));
+		$this->assertFalse(RestplusCompat::factureRecSupportsColumn('fk_societe_rib', '19.0.0'));
+		$this->assertTrue(RestplusCompat::factureRecSupportsColumn('titre', '20.0.0'));
 	}
 }

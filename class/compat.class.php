@@ -43,8 +43,9 @@ final class RestplusCompat
 	 * Only the major and minor numbers decide. The mapped columns arrived with
 	 * minor version migrations, so any build of that minor version carries
 	 * them, beta included. A column absent from the map exists on every
-	 * supported version. An unreadable version refuses the mapped columns,
-	 * because writing blindly could target a column the schema does not have.
+	 * supported version. The version is parsed first and any version below
+	 * the oldest supported one, or unreadable, refuses every column, because
+	 * writing blindly could target a schema the module does not know.
 	 *
 	 * @param string      $column  Column name
 	 * @param string|null $version Dolibarr version string, defaults to DOL_VERSION. Injected in tests.
@@ -52,14 +53,20 @@ final class RestplusCompat
 	 */
 	public static function factureRecSupportsColumn(string $column, ?string $version = null): bool
 	{
-		if (!isset(self::FACTURE_REC_COLUMN_SINCE[$column])) {
-			return true;
-		}
 		$version = $version ?? (defined('DOL_VERSION') ? (string) DOL_VERSION : '');
 		$parts = preg_split('/[.\-]/', $version);
 		$major = (int) ($parts[0] ?? 0);
 		$minor = (int) ($parts[1] ?? 0);
+
+		// The module supports 20.0 and up, so an older or unreadable version refuses every column.
+		if ($major < 20) {
+			return false;
+		}
+		if (!isset(self::FACTURE_REC_COLUMN_SINCE[$column])) {
+			return true;
+		}
 		[$sinceMajor, $sinceMinor] = self::FACTURE_REC_COLUMN_SINCE[$column];
+
 		return $major > $sinceMajor || ($major === $sinceMajor && $minor >= $sinceMinor);
 	}
 }

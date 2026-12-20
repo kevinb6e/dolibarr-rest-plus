@@ -139,6 +139,47 @@ final class SettingsTest extends TestCase
 		$this->assertSame(86400, RestplusSettings::sanitizeSignatureTolerance(999999));
 	}
 
+	public function testParseRetryScheduleClampsDelaysToThirtyDays(): void
+	{
+		// An unbounded delay would park a delivery for years, 30 days is the ceiling.
+		$this->assertSame(array(300, 2592000), RestplusSettings::parseRetrySchedule('300,999999999'));
+		$this->assertSame('2592000', RestplusSettings::sanitizeRetryScheduleInput('999999999'));
+		$this->assertSame(2592000, RestplusSettings::MAX_RETRY_DELAY);
+	}
+
+	public function testApplyCronFrequencyRejectsAMissingDatabase(): void
+	{
+		$settings = new RestplusSettings(null);
+
+		$this->expectException(RuntimeException::class);
+		$settings->applyCronFrequency(5, 1);
+	}
+
+	public function testApplyCronFrequencyRequiresExactlyOneUpdatedRow(): void
+	{
+		// Zero rows means the cron row is missing, a silent success would leave the old frequency running.
+		$db = new FakeDoliDB();
+		$db->affectedRows = 0;
+		$settings = new RestplusSettings($db);
+
+		$this->expectException(RuntimeException::class);
+		$settings->applyCronFrequency(5, 1);
+	}
+
+	public function testApplyCronFrequencyUpdatesTheModuleCronRow(): void
+	{
+		$db = new FakeDoliDB();
+		$db->affectedRows = 1;
+		$settings = new RestplusSettings($db);
+
+		$settings->applyCronFrequency(5, 1);
+
+		$sql = (string) end($db->queries);
+		$this->assertStringContainsString('frequency = 5', $sql);
+		$this->assertStringContainsString("WHERE classname LIKE '%restplus%deliveryworker%'", $sql);
+		$this->assertStringContainsString('AND entity = 1', $sql);
+	}
+
 	public function testGlobalReadsFallBackToCodeDefaultsWithoutConf(): void
 	{
 		// The unit suite runs without $conf, so the code defaults must apply there.

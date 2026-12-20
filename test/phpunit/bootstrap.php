@@ -20,8 +20,18 @@ declare(strict_types=1);
 // The unit suite runs without a Dolibarr install and without a database.
 // Only the pure logic classes load here, so a bootstrap that pulls main.inc.php would defeat the purpose.
 require_once __DIR__.'/stubs/RestException.php';
+require_once __DIR__.'/stubs/FakeDoliDB.php';
+
+// The unit suite runs without Dolibarr, so the time wrapper is stubbed.
+if (!function_exists('dol_now')) {
+	function dol_now(): int
+	{
+		return time();
+	}
+}
 require_once __DIR__.'/../../class/datenormalizer.class.php';
 require_once __DIR__.'/../../class/settings.class.php';
+require_once __DIR__.'/../../class/pepper.class.php';
 require_once __DIR__.'/../../class/serializer.class.php';
 require_once __DIR__.'/../../class/invoiceinput.class.php';
 require_once __DIR__.'/../../class/recurringinvoiceinput.class.php';

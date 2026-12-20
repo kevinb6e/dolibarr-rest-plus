@@ -977,7 +977,7 @@ class Restplus extends DolibarrApi
 		} catch (\Throwable $e) {
 			// A failed request releases the claim so a retry can run again.
 			if ($idempotency !== null) {
-				$idempotency->release($idempotencyKey, self::IDEMPOTENCY_ENDPOINT_INVOICE, $userId);
+				$idempotency->release($idempotencyKey, self::IDEMPOTENCY_ENDPOINT_INVOICE, $userId, $requestHash);
 			}
 			throw $e;
 		}
@@ -1494,7 +1494,7 @@ class Restplus extends DolibarrApi
 		} catch (\Throwable $e) {
 			// A failed request releases the claim so a retry can run again.
 			if ($idempotency !== null) {
-				$idempotency->release($idempotencyKey, self::IDEMPOTENCY_ENDPOINT_RECURRING_INVOICE, $userId);
+				$idempotency->release($idempotencyKey, self::IDEMPOTENCY_ENDPOINT_RECURRING_INVOICE, $userId, $requestHash);
 			}
 			throw $e;
 		}
@@ -2335,7 +2335,7 @@ class Restplus extends DolibarrApi
 		} catch (\Throwable $e) {
 			// A failed request releases the claim so a retry can run again.
 			if ($idempotency !== null) {
-				$idempotency->release($idempotencyKey, self::IDEMPOTENCY_ENDPOINT_ORDER, $userId);
+				$idempotency->release($idempotencyKey, self::IDEMPOTENCY_ENDPOINT_ORDER, $userId, $requestHash);
 			}
 			throw $e;
 		}

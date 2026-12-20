@@ -18,6 +18,7 @@
 declare(strict_types=1);
 
 require_once __DIR__.'/settings.class.php';
+require_once __DIR__.'/pepper.class.php';
 
 use Luracast\Restler\RestException;
 
@@ -53,12 +54,15 @@ class RestplusRateLimit
 	/**
 	 * Hash a raw API key for storage.
 	 *
+	 * The HMAC pepper lives outside the database, so a database leak
+	 * exposes no crackable hash of a usable credential.
+	 *
 	 * @param string $apiKey Raw API key as sent by the client
 	 * @return string 64 lowercase hex characters
 	 */
 	public static function hashKey(string $apiKey): string
 	{
-		return hash('sha256', $apiKey);
+		return hash_hmac('sha256', $apiKey, RestplusPepper::get());
 	}
 
 	/**
@@ -89,6 +93,8 @@ class RestplusRateLimit
 	 */
 	public static function decide(?array $row, int $now, int $limit): array
 	{
+		// A hand-edited constant below 1 must not divide by zero, the bucket degrades to one request per minute.
+		$limit = max(1, $limit);
 		$capacity = (float) $limit;
 		$tokens = $capacity;
 		$lastRefill = $now;
@@ -217,7 +223,8 @@ class RestplusRateLimit
 	{
 		$sql = 'UPDATE '.$this->db->prefix().'restplus_ratelimit SET';
 		$sql .= ' tokens = '.((float) $tokens).',';
-		$sql .= ' last_refill = '.((int) $now);
+		// Clock skew between nodes must never push the stored refill backwards and mint free tokens.
+		$sql .= ' last_refill = GREATEST(last_refill, '.((int) $now).')';
 		$sql .= " WHERE api_key_hash = '".$this->db->escape($keyHash)."'";
 
 		return $this->db->query($sql) ? 1 : -1;

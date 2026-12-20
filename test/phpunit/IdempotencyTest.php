@@ -17,6 +17,7 @@
 
 declare(strict_types=1);
 
+use Luracast\Restler\RestException;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -36,9 +37,13 @@ final class IdempotencyTest extends TestCase
 		$this->assertSame(86400, RestplusIdempotency::TTL_SECONDS);
 	}
 
-	public function testHashKeyIsSha256OfRawKey(): void
+	public function testHashKeyIsHmacWithInstallPepper(): void
 	{
-		$this->assertSame(hash('sha256', 'cf0b6e47-3d1a'), RestplusIdempotency::hashKey('cf0b6e47-3d1a'));
+		// A plain SHA-256 of the key is crackable from a database leak, the pepper never reaches the database.
+		$expected = hash_hmac('sha256', 'cf0b6e47-3d1a', RestplusPepper::get());
+
+		$this->assertSame($expected, RestplusIdempotency::hashKey('cf0b6e47-3d1a'));
+		$this->assertNotSame(hash('sha256', 'cf0b6e47-3d1a'), RestplusIdempotency::hashKey('cf0b6e47-3d1a'));
 		$this->assertSame(64, strlen(RestplusIdempotency::hashKey('cf0b6e47-3d1a')));
 	}
 
@@ -47,11 +52,28 @@ final class IdempotencyTest extends TestCase
 		$this->assertNotSame(RestplusIdempotency::hashKey('key-a'), RestplusIdempotency::hashKey('key-b'));
 	}
 
-	public function testHashRequestIsSha256OfJsonPayload(): void
+	public function testHashRequestIsSha256OfCanonicalJson(): void
 	{
+		// Key order is canonicalized, so the hash matches however the client ordered its keys.
 		$data = ['socid' => 7, 'lines' => [['desc' => 'x', 'subprice' => 1999]]];
+		$canonical = '{"lines":[{"desc":"x","subprice":1999}],"socid":7}';
 
-		$this->assertSame(hash('sha256', json_encode($data)), RestplusIdempotency::hashRequest($data));
+		$this->assertSame(hash('sha256', $canonical), RestplusIdempotency::hashRequest($data));
+	}
+
+	public function testHashRequestIgnoresKeyOrder(): void
+	{
+		$first = ['socid' => 7, 'ref_client' => 'CMD-42', 'lines' => [['desc' => 'x', 'subprice' => 1999]]];
+		$retry = ['lines' => [['subprice' => 1999, 'desc' => 'x']], 'ref_client' => 'CMD-42', 'socid' => 7];
+
+		$this->assertSame(RestplusIdempotency::hashRequest($first), RestplusIdempotency::hashRequest($retry));
+	}
+
+	public function testHashRequestRejectsUnencodablePayload(): void
+	{
+		// json_encode fails on invalid UTF-8, and hashing the empty string would alias every broken payload together.
+		$this->expectException(RestException::class);
+		RestplusIdempotency::hashRequest(['bad' => "\xB1\x31"]);
 	}
 
 	public function testHashRequestMatchesIdenticalPayloads(): void
@@ -158,6 +180,92 @@ final class IdempotencyTest extends TestCase
 		$row = $this->row(['date_creation' => self::NOW - 90000]);
 
 		$this->assertSame(RestplusIdempotency::STATUS_NEW, RestplusIdempotency::decide($row, 'def', self::NOW));
+	}
+
+	public function testStoreOnlyUpdatesTheRowCarryingTheSameRequestHash(): void
+	{
+		// Compare-and-swap: a late store must not overwrite a claim another payload owns.
+		$GLOBALS['conf'] = (object) array('entity' => 1);
+		$db = new FakeDoliDB();
+		$idempotency = new RestplusIdempotency($db);
+
+		$this->assertSame(1, $idempotency->store('key-1', 'v1/invoices', 7, 'hash-abc', 201, '{}'));
+
+		$sql = (string) end($db->queries);
+		$this->assertStringContainsString("AND request_hash = 'hash-abc'", $sql);
+		$this->assertStringContainsString('AND response_code IS NULL', $sql);
+	}
+
+	public function testReleaseOnlyDeletesTheRowCarryingTheSameRequestHash(): void
+	{
+		// A release must not erase the claim of a request carrying another payload.
+		$GLOBALS['conf'] = (object) array('entity' => 1);
+		$db = new FakeDoliDB();
+		$idempotency = new RestplusIdempotency($db);
+
+		$this->assertTrue($idempotency->release('key-1', 'v1/invoices', 7, 'hash-abc'));
+
+		$sql = (string) end($db->queries);
+		$this->assertStringContainsString("AND request_hash = 'hash-abc'", $sql);
+		$this->assertStringContainsString('AND response_code IS NULL', $sql);
+	}
+
+	public function testCheckRetriesTheClaimWhenTheWinnerRowIsNotVisible(): void
+	{
+		// A lost race can re-read nothing while the winner row is still invisible, so the claim retries once.
+		$GLOBALS['conf'] = (object) array('entity' => 1);
+		$db = new FakeDoliDB();
+		// First select finds nothing, first insert loses the race, second select still sees nothing, second insert wins.
+		$db->queryResults = array(true, false, true, true);
+		$idempotency = new RestplusIdempotency($db);
+
+		$result = $idempotency->check('key-1', 'v1/invoices', 7, 'hash-abc');
+
+		$this->assertSame(RestplusIdempotency::STATUS_NEW, $result['status']);
+		$inserts = array_filter($db->queries, fn (string $sql) => str_starts_with($sql, 'INSERT'));
+		$this->assertCount(2, $inserts);
+	}
+
+	public function testCheckFailsWhenTheClaimKeepsLosing(): void
+	{
+		$GLOBALS['conf'] = (object) array('entity' => 1);
+		$db = new FakeDoliDB();
+		$db->queryResults = array(true, false, true, false);
+		$idempotency = new RestplusIdempotency($db);
+
+		try {
+			$idempotency->check('key-1', 'v1/invoices', 7, 'hash-abc');
+			$this->fail('Expected a RestException when the claim keeps losing');
+		} catch (RestException $e) {
+			$this->assertSame(500, $e->getCode());
+		}
+
+		$inserts = array_filter($db->queries, fn (string $sql) => str_starts_with($sql, 'INSERT'));
+		$this->assertCount(2, $inserts);
+	}
+
+	public function testCheckThrowsWhenTheExpiredRowDeleteFails(): void
+	{
+		// An expired row that cannot be deleted blocks the claim on the unique index, so the failure must surface.
+		$GLOBALS['conf'] = (object) array('entity' => 1);
+		$db = new FakeDoliDB();
+		$db->fetchQueue = array((object) array(
+			'rowid' => 5,
+			'request_hash' => 'hash-old',
+			'response_code' => null,
+			'response_body' => null,
+			'date_creation' => 1,
+		));
+		$db->queryResults = array(true, false);
+		$idempotency = new RestplusIdempotency($db);
+
+		$this->expectException(RestException::class);
+		$idempotency->check('key-1', 'v1/invoices', 7, 'hash-abc');
+	}
+
+	protected function tearDown(): void
+	{
+		unset($GLOBALS['conf']);
 	}
 
 	/**

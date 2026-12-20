@@ -18,6 +18,7 @@
 declare(strict_types=1);
 
 require_once __DIR__.'/settings.class.php';
+require_once __DIR__.'/pepper.class.php';
 
 use Luracast\Restler\RestException;
 
@@ -61,14 +62,15 @@ class RestplusIdempotency
 	 * Hash a raw idempotency key for storage.
 	 *
 	 * Only the hash reaches the table, so a database leak exposes no raw
-	 * client keys and no usable credential material.
+	 * client keys and no usable credential material. The HMAC pepper lives
+	 * outside the database, so the leaked hash is not crackable either.
 	 *
 	 * @param string $key Raw Idempotency-Key header value
 	 * @return string 64 lowercase hex characters
 	 */
 	public static function hashKey(string $key): string
 	{
-		return hash('sha256', $key);
+		return hash_hmac('sha256', $key, RestplusPepper::get());
 	}
 
 	/**
@@ -76,13 +78,41 @@ class RestplusIdempotency
 	 *
 	 * The hash covers the decoded payload rather than the raw body, so a
 	 * retry that reencodes the same data still matches the stored hash.
+	 * Array keys are sorted recursively first, because two clients can
+	 * send the same payload with a different key order.
 	 *
 	 * @param mixed $requestData Decoded request payload
 	 * @return string 64 lowercase hex characters
+	 * @throws RestException 400 When the payload cannot be encoded as JSON
 	 */
 	public static function hashRequest(mixed $requestData): string
 	{
-		return hash('sha256', (string) json_encode($requestData));
+		$json = json_encode(self::ksortRecursive($requestData));
+		if ($json === false) {
+			// Hashing the empty string would alias every unencodable payload together.
+			throw new RestException(400, 'Request payload cannot be encoded as JSON');
+		}
+
+		return hash('sha256', $json);
+	}
+
+	/**
+	 * Sort array keys recursively so the JSON encoding is canonical.
+	 *
+	 * @param mixed $data Decoded payload part
+	 * @return mixed The same data with sorted array keys
+	 */
+	private static function ksortRecursive(mixed $data): mixed
+	{
+		if (!is_array($data)) {
+			return $data;
+		}
+		foreach ($data as $key => $value) {
+			$data[$key] = self::ksortRecursive($value);
+		}
+		ksort($data);
+
+		return $data;
 	}
 
 	/**
@@ -142,8 +172,8 @@ class RestplusIdempotency
 	 *
 	 * A new key is claimed at once with a placeholder row that carries no
 	 * response yet. The unique index makes the claim atomic, so two
-	 * concurrent requests cannot both proceed. A lost race reads back as
-	 * concurrent, without sniffing driver specific error codes.
+	 * concurrent requests cannot both proceed. A lost race re-reads the
+	 * winner row, without sniffing driver specific error codes.
 	 *
 	 * @param string $key         Raw Idempotency-Key header value
 	 * @param string $endpoint    Route identifier like 'v1/invoices'
@@ -160,34 +190,34 @@ class RestplusIdempotency
 		$keyHash = self::hashKey($key);
 		$now = dol_now();
 
-		$row = $this->fetchRow($entity, $userId, $endpoint, $keyHash);
-		$status = self::decide($row, $requestHash, $now);
-		if ($status !== self::STATUS_NEW) {
-			return $this->result($status, $row);
-		}
-
-		// An expired row must leave before the claim, or the unique index blocks it.
-		if ($row !== null) {
-			$this->deleteRow((int) $row['rowid']);
-		}
-		if ($this->insertPlaceholder($entity, $userId, $endpoint, $keyHash, $requestHash, $now) < 0) {
-			// The unique index rejected the claim, so a concurrent request won the race.
+		// A lost race can re-read nothing while the winner row is still
+		// invisible, so the claim retries once before giving up.
+		for ($attempt = 0; $attempt < 2; $attempt++) {
 			$row = $this->fetchRow($entity, $userId, $endpoint, $keyHash);
 			$status = self::decide($row, $requestHash, $now);
-			if ($status === self::STATUS_NEW) {
-				throw new RestException(500, 'Idempotency claim failed: '.$this->db->lasterror());
+			if ($status !== self::STATUS_NEW) {
+				return $this->result($status, $row);
 			}
-			return $this->result($status, $row);
+
+			// An expired row must leave before the claim, or the unique index blocks it.
+			if ($row !== null) {
+				$this->deleteRow((int) $row['rowid']);
+			}
+			if ($this->insertPlaceholder($entity, $userId, $endpoint, $keyHash, $requestHash, $now) > 0) {
+				return $this->result(self::STATUS_NEW, null);
+			}
+			// The unique index rejected the claim, so a concurrent request won the race. Loop re-reads its row.
 		}
 
-		return $this->result(self::STATUS_NEW, null);
+		throw new RestException(500, 'Idempotency claim failed: '.$this->db->lasterror());
 	}
 
 	/**
 	 * Store the response on a claimed key.
 	 *
-	 * The update only touches rows still waiting for a response, so a late
-	 * store can never overwrite an answer another request already saved.
+	 * The update only touches rows still waiting for a response and
+	 * carrying the same request hash, so a late store can never overwrite
+	 * an answer another request already saved.
 	 *
 	 * @param string $key          Raw Idempotency-Key header value
 	 * @param string $endpoint     Route identifier like 'v1/invoices'
@@ -202,13 +232,14 @@ class RestplusIdempotency
 		global $conf;
 
 		$sql = 'UPDATE '.$this->db->prefix().'restplus_idempotencykey SET';
-		$sql .= " request_hash = '".$this->db->escape($requestHash)."',";
 		$sql .= ' response_code = '.((int) $responseCode).',';
 		$sql .= " response_body = '".$this->db->escape($responseBody)."'";
 		$sql .= ' WHERE entity = '.((int) $conf->entity);
 		$sql .= ' AND user_id = '.((int) $userId);
 		$sql .= " AND endpoint = '".$this->db->escape($endpoint)."'";
 		$sql .= " AND key_hash = '".$this->db->escape(self::hashKey($key))."'";
+		// Compare-and-swap on the request hash, so a store never lands on a claim another payload owns.
+		$sql .= " AND request_hash = '".$this->db->escape($requestHash)."'";
 		$sql .= ' AND response_code IS NULL';
 
 		$resql = $this->db->query($sql);
@@ -222,16 +253,18 @@ class RestplusIdempotency
 	/**
 	 * Release a claimed key after a failed processing.
 	 *
-	 * Only rows without a response are deleted, so a release never erases a
-	 * stored answer. Without this release, one failed request would answer
-	 * 409 to every retry until the TTL expires.
+	 * Only rows without a response and carrying the same request hash are
+	 * deleted, so a release never erases a stored answer or the claim of
+	 * a request carrying another payload. Without this release, one
+	 * failed request would answer 409 to every retry until the TTL expires.
 	 *
-	 * @param string $key      Raw Idempotency-Key header value
-	 * @param string $endpoint Route identifier like 'v1/invoices'
-	 * @param int    $userId   API user id
+	 * @param string $key         Raw Idempotency-Key header value
+	 * @param string $endpoint    Route identifier like 'v1/invoices'
+	 * @param int    $userId      API user id
+	 * @param string $requestHash Hash of the request payload
 	 * @return bool True when the delete ran
 	 */
-	public function release(string $key, string $endpoint, int $userId): bool
+	public function release(string $key, string $endpoint, int $userId, string $requestHash): bool
 	{
 		global $conf;
 
@@ -240,6 +273,7 @@ class RestplusIdempotency
 		$sql .= ' AND user_id = '.((int) $userId);
 		$sql .= " AND endpoint = '".$this->db->escape($endpoint)."'";
 		$sql .= " AND key_hash = '".$this->db->escape(self::hashKey($key))."'";
+		$sql .= " AND request_hash = '".$this->db->escape($requestHash)."'";
 		$sql .= ' AND response_code IS NULL';
 
 		return (bool) $this->db->query($sql);
@@ -312,13 +346,16 @@ class RestplusIdempotency
 	 *
 	 * @param int $rowid Row identifier
 	 * @return void
+	 * @throws RestException 500 When the delete fails, because the row would block the claim on the unique index
 	 */
 	private function deleteRow(int $rowid): void
 	{
 		$sql = 'DELETE FROM '.$this->db->prefix().'restplus_idempotencykey';
 		$sql .= ' WHERE rowid = '.((int) $rowid);
 
-		$this->db->query($sql);
+		if (!$this->db->query($sql)) {
+			throw new RestException(500, 'Idempotency cleanup failed: '.$this->db->lasterror());
+		}
 	}
 
 	/**
