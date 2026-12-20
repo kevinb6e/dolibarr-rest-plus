@@ -1,20 +1,23 @@
 # dolibarr-rest-plus
 
 Public Dolibarr module providing signed webhooks, fixed invoice create with nested lines,
-idempotency keys, and raw document download. Built for the Dolibarr community.
-v1 scope: webhooks, create-with-lines, idempotency, raw download. v1.1: unified payments, credit notes.
+idempotency keys, rate limiting, raw document download, and full CRUD for proposals,
+payments, products, expenses, tax rates, and thirdparties. Built for the Dolibarr community.
 
 PHP 8.1+ / Dolibarr 20.0+. Repo root **is** the module directory — deploy = copy into
 `htdocs/custom/restplus/` on the Dolibarr server.
 
 Technical root word: `restplus` (dir, descriptor `modRestplus`, API class `api_restplus`,
 URL root `/restplus/v1/`). Repo/brand name: `dolibarr-rest-plus`.
-Module numeric ID: **145330** (planned — wiki reservation pending, see issue #02).
+Module numeric ID: **145330** (wiki reservation pending, see issue #02).
 
 ## Repo state
 
-Work happens on `main`. The module is not yet written — only the plan exists.
-Implementation starts at the first ticket.
+v1.0+ implemented. 38 API paths covering: invoices (CRUD + actions), orders (CRUD + validate/close),
+proposals (CRUD + convert-to-invoice), payments (CRUD + send), products (CRUD), thirdparties
+(CRUD + stats), recurring-invoices (CRUD), expenses (CRUD + receipts), tax-rates (CRUD),
+documents/download. Signed webhooks with 40+ event types. OpenAPI 3.1 + Swagger UI at
+`/custom/restplus/api-doc.php`. 365 PHPUnit tests.
 
 ## Working relationship
 
@@ -73,6 +76,69 @@ serialization. Document specific statuses: 400, 404, 409, 422.
 version-conditional code; if unavoidable, isolate in one documented compat helper class covered
 by tests. CI matrix: oldest supported + latest stable.
 
+## Security patterns (learned from review)
+
+**Entity isolation — every query, every fetch.** All SQL queries MUST filter on entity:
+`$sql .= ' AND t.entity IN ('.getEntity('module').')'`. For single-row fetches by rowid,
+add `AND t.entity IN (0, '.((int) $conf->entity).')'` (the `0` covers shared reference data
+like tax rates). A missing entity clause on a fetch-by-id is a cross-entity data leak.
+Found in review: `fetchTaxRateRow()` lacked this — fixed.
+
+**Access control — two layers.** (1) Rights check: `$user->hasRight('module', 'perms')`.
+(2) Resource-level check: `DolibarrApi::_checkAccessToResource('module', $id)` — prevents
+external users (user->socid > 0) from accessing other thirdparties' resources. Both required
+on single-read, update, and delete endpoints. List endpoints filter via SQL instead.
+
+**Input validation — whitelist, not blacklist.** `RestplusResourceInput` defines allowed fields
+per resource with type maps. Unknown fields are rejected. Types checked at the boundary.
+Never accept raw `$_POST` arrays into business objects.
+
+**File uploads — sanitize, confine, limit.** `RestplusReceiptStore` pattern: `basename()` +
+regex to prevent traversal, store under `DOL_DATA_ROOT` (never web-accessible), enforce
+size limit, validate encoding (base64 strict mode).
+
+**Delete guards.** Before deleting, check for dependent records. Return 409 if in use.
+Pattern: thirdparty delete checks for invoices/orders; tax rate delete checks line tables.
+
+**SQL injection — escape everything.** `$db->escape()` for strings, `((int) $var)` for integers,
+`$db->order()` for sort fields (never raw interpolation). No exceptions.
+
+## Reverse proxy awareness
+
+Dolibarr often runs behind Traefik/nginx which terminates SSL. `$_SERVER['HTTPS']` is NOT set
+inside the container. When generating absolute URLs (OpenAPI servers, webhook callbacks):
+
+```php
+$protocol = 'http';
+if ((!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
+	|| (!empty($_SERVER['HTTP_X_FORWARDED_PROTO']) && $_SERVER['HTTP_X_FORWARDED_PROTO'] === 'https')
+	|| (!empty($_SERVER['HTTP_X_FORWARDED_SSL']) && $_SERVER['HTTP_X_FORWARDED_SSL'] === 'on')
+	|| (isset($_SERVER['SERVER_PORT']) && (int) $_SERVER['SERVER_PORT'] === 443)
+) {
+	$protocol = 'https';
+}
+```
+
+Same logic as Dolibarr's `isHTTPS()` in `blockedlog/lib/securitycore.lib.php`.
+For browser-side URL construction, prefer `window.location.origin` over server-detected URLs.
+
+## Module descriptor patterns
+
+**`getDescLong()` override.** The parent `DolibarrModules::getDescLong()` wraps README.md
+content in `<div class="moduledesclong">` and `admin/modulehelp.php` wraps it AGAIN.
+Double-wrapped nested HTML renders as escaped text in some contexts. Override to return
+plain text from `$this->descriptionlong` — let modulehelp.php provide the single wrapper.
+
+**`config_page_url` for external modules.** Use full path: `"/custom/restplus/admin/setup.php"`.
+The `'setup.php@restplus'` syntax resolves to `/restplus/admin/setup.php` which is wrong
+for modules under `custom/`.
+
+**Menu entries.** Set `'menus' => 1` in `$module_parts` and define `$this->menu[]` array.
+Requires module reactivation to register.
+
+**Admin page includes.** External module admin pages need 4 levels of `main.inc.php`
+include attempts (not 3 like core modules).
+
 ## Issue tracker
 
 GitHub is the tracker. Drive it with the `gh` CLI.
@@ -84,8 +150,7 @@ GitHub is the tracker. Drive it with the `gh` CLI.
 ## Spec-driven development
 
 The plan is produced with Matt Pocock's skills: `grilling` → `to-spec` → `to-tickets`.
-The spec lives at `docs/SPEC.md`. Tickets are staged as local files under `.scratch/api-bridge/issues/`
-and published as GitHub issues.
+The spec lives at `docs/SPEC.md`. Tickets are published as GitHub issues.
 
 Rules that keep it honest:
 
@@ -97,15 +162,19 @@ Rules that keep it honest:
 
 Three layers:
 
-1. **PHPUnit** (pure logic, no DB): HMAC signature computation, payload envelope builder,
-   event-type mapping, idempotency hashing, retry-schedule computation. Logic lives in small
-   testable classes, not inline in the API class.
+1. **PHPUnit** (pure logic, no DB): 365 tests covering HMAC signature computation, payload
+   envelope builder, event-type mapping, idempotency hashing, retry-schedule computation,
+   input validation (ResourceInput), receipt storage (ReceiptStore), serializers, list queries.
+   Logic lives in small testable classes, not inline in the API class.
 2. **REST integration tests**: against a real Dolibarr (core prior art: `AbstractRestAPITest`
    and/or hurl). Webhook delivery tested via a capture script.
 3. **CI (GitHub Actions)**: lint + phpstan + PHPUnit on PHP 8.1/8.2/8.3. Integration suite on
    Dolibarr docker matrix: minimum oldest (20.0) + latest stable (24.0).
 
 Work test-first (TDD): RED then GREEN. No implementation lands without a test that failed first.
+
+**OpenAPI spec**: run `composer openapi` after changing annotations. CI fails on drift.
+The spec is generated from `@OA` annotations on API methods — keep them in sync with code.
 
 ## Comments
 
@@ -156,3 +225,22 @@ Prose written *to files* (comments, docs, commits, issue/PR bodies) stays normal
 - Commit messages: short, intent only. No fluff.
 - Code comments: one line, why not what.
 - Reports: answer first, then facts. No greeting, no recap, no closer.
+
+## Code review checklist
+
+When reviewing implementations (own or subagent), verify:
+
+1. **Entity isolation**: every SQL query has `entity IN (getEntity(...))` or
+   `entity IN (0, current)`. Check single-row fetches by rowid — easy to miss.
+2. **Access control**: single-read/update/delete have both `hasRight()` AND
+   `_checkAccessToResource()`. List endpoints filter via SQL.
+3. **SQL injection**: no raw variable interpolation. `$db->escape()` for strings,
+   `((int))` for integers, `$db->order()` for sort.
+4. **Input validation**: whitelist pattern (ResourceInput), unknown fields rejected.
+5. **File handling**: basename sanitization, confined storage path, size limits.
+6. **Delete guards**: dependent record check before delete, 409 if in use.
+7. **Idempotency**: all POST endpoints use `idempotentPost()` wrapper.
+8. **Rate limiting**: all write endpoints call `checkRateLimit()` first.
+9. **Webhook events**: new resources have created/updated/deleted events registered.
+10. **OpenAPI**: annotations match code, `composer openapi` produces no drift.
+11. **Tests**: new logic has tests, full suite passes.
