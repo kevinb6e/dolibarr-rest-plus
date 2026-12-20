@@ -103,11 +103,11 @@ and the admin setup page). The page serves Swagger UI with the spec URL rewritte
 to the current Dolibarr instance, and prompts for your `DOLAPIKEY` to enable
 "Try it out" directly from the browser.
 
-**Resources:** invoices (with actions) · proposals · payments · products · thirdparties (with stats) · expenses (employee reports, with receipts) · business-expenses (simple tracking, with receipts) · tax-rates · recurring-invoices · orders · documents/download
+**Resources:** invoices (with actions) · proposals · payments · products · thirdparties (with stats) · expenses (employee reports, with receipts) · business-expenses (simple tracking, with receipts) · tax-rates · recurring-invoices · orders · accounting (read-only journal entries, chart of accounts, balances, trial balance) · documents/download
 
 **Conventions shared by all endpoints:**
 
-- **Auth:** `DOLAPIKEY` header. Core rights reused (`facture->creer`, `societe->lire`, ...). Module-owned business expenses use `restplus` rights (`read`, `create`, `update`, `delete`).
+- **Auth:** `DOLAPIKEY` header. Core rights reused (`facture->creer`, `societe->lire`, ...). Module-owned business expenses use `restplus` rights (`read`, `create`, `update`, `delete`). Accounting read endpoints require `accounting->mouvements->lire` and refuse external portal users (`socid > 0`).
 - **Money:** integer minor units (cents). Send `1999` for 19.99.
 - **Dates:** ISO 8601 UTC out. Input accepts epoch, `Y-m-d H:i:s`, or ISO 8601.
 - **Errors:** core `RestException` format via Restler.
@@ -134,10 +134,12 @@ curl -X POST https://example.com/api/index.php/restplus/v1/orders \
 
 ## Webhooks
 
-Dolibarr triggers → signed, retried webhook deliveries. 53 event types + `ping`.
+Dolibarr triggers → signed, retried webhook deliveries. 55 event types + `ping`.
 
 **Event types:** `invoice.*` (9) · `proposal.*` (7) · `payment.*` (4) · `product.*` (3) ·
-`expense.*` (6) · `businessexpense.*` (3) · `thirdparty.*` (5) · `contact.*` (4) · `recurringinvoice.*` (3) · `order.*` (9) · `ping`
+`expense.*` (6) · `businessexpense.*` (3) · `thirdparty.*` (5) · `contact.*` (4) · `recurringinvoice.*` (3) · `order.*` (9) · `bankline.*` (2 emitted) · `ping`
+
+**Bank lines:** `bankline.updated` and `bankline.deleted` are emitted. Core fires no trigger on bank line insert and fires `BANKACCOUNTLINE_MODIFY` for both edits and reconciliation, so no `bankline.created` or `bankline.reconciled` events exist (see `docs/upstream-issues.md`).
 
 **Envelope** (Stripe-style):
 

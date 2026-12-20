@@ -7,6 +7,11 @@ TAG: `NEW`, `FIX`, `CHANGE`, `PERF`, `SEC`, `DEPRECATE`, `REMOVE`.
 
 ## Unreleased
 
+- [NEW] API: read-only accounting endpoints for journal entries (filters, paging, single read), chart of accounts, per-account balance and trial balance; amounts are integer minor units, dates ISO 8601 UTC, core `accounting->mouvements->lire` right enforced and external users refused. #34 #35
+- [NEW] Webhooks: `bankline.updated` and `bankline.deleted` events from `BANKACCOUNTLINE_MODIFY` and `BANKACCOUNTLINE_DELETE` with whitelist bank line serializer. Core has no insert trigger and shares MODIFY with reconciliation, so no `bankline.created` or `bankline.reconciled` events exist. #36
+- [SEC] API: accounting endpoints (journal entries, accounts, balances, trial balance) scope on `entity = current`, not `entity IN (0, current)`; core never shares accountancy data across entities and the wider clause leaked entity-0 ledger rows and balance sums in multicompany. #34 #35
+- [FIX] API: accounting endpoints reject array query parameters with 400 instead of a 500 TypeError, and the accounts `active` filter rejects values other than 0/1. #34 #35
+- [FIX] Webhooks: bank line payload whitelist trimmed to the properties core `AccountLine::fetch()` actually loads; removed keys emitted silent nulls. #36
 - [NEW] API: simple business expenses CRUD with module-owned storage, categories listing, receipt upload and raw download, idempotency, rate limiting, and businessexpense.* webhook events; amounts stored as integer minor units and module-declared restplus rights. #33
 - [SEC] API: tax rate single-read, update and delete now filter on entity IN (0, current), because fetchTaxRateRow had no entity clause and allowed cross-entity read and admin cross-entity modify on llx_c_tva. #32
 - [NEW] API: proposals CRUD with nested lines, validate, close, convert-to-invoice and send actions, plus proposal.* webhook events. #26

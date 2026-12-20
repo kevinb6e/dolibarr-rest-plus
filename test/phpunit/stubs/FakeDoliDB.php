@@ -111,6 +111,19 @@ class FakeDoliDB
 		return 'fake database error';
 	}
 
+	public function order($sortfield = '', $sortorder = ''): string
+	{
+		if ($sortfield === '') {
+			return '';
+		}
+		return ' ORDER BY '.$sortfield.' '.(strtoupper((string) $sortorder) === 'DESC' ? 'DESC' : 'ASC');
+	}
+
+	public function plimit($limit = 0, $offset = 0): string
+	{
+		return $limit > 0 ? ' LIMIT '.((int) $limit).' OFFSET '.((int) $offset) : '';
+	}
+
 	public function begin(): void
 	{
 		$this->begins++;

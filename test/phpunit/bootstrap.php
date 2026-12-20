@@ -77,4 +77,6 @@ require_once __DIR__.'/../../class/idempotency.class.php';
 require_once __DIR__.'/../../class/ratelimit.class.php';
 require_once __DIR__.'/../../class/listquery.class.php';
 require_once __DIR__.'/../../class/webhookenqueue.class.php';
+require_once __DIR__.'/../../class/accounting.class.php';
+require_once __DIR__.'/../../class/targetadmin.class.php';
 require_once __DIR__.'/../../class/compat.class.php';

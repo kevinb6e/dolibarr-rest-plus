@@ -87,9 +87,11 @@ final class WebhookEnqueueTest extends TestCase
 			'ORDER_CLOSE' => 'order.closed',
 			'ORDER_CANCEL' => 'order.cancelled',
 			'ORDER_CLASSIFY_BILLED' => 'order.billed',
+			'BANKACCOUNTLINE_MODIFY' => 'bankline.updated',
+			'BANKACCOUNTLINE_DELETE' => 'bankline.deleted',
 		];
 
-		$this->assertCount(51, RestplusWebhookEnqueue::TRIGGER_EVENT_MAP);
+		$this->assertCount(53, RestplusWebhookEnqueue::TRIGGER_EVENT_MAP);
 		foreach ($expected as $code => $eventType) {
 			$this->assertSame($eventType, $this->enqueue->eventTypeForTrigger($code), 'Mapping for '.$code);
 		}

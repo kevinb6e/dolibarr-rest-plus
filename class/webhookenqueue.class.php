@@ -82,6 +82,8 @@ class RestplusWebhookEnqueue
 	public const EVENT_BUSINESS_EXPENSE_CREATED = 'businessexpense.created';
 	public const EVENT_BUSINESS_EXPENSE_UPDATED = 'businessexpense.updated';
 	public const EVENT_BUSINESS_EXPENSE_DELETED = 'businessexpense.deleted';
+	public const EVENT_BANKLINE_UPDATED = 'bankline.updated';
+	public const EVENT_BANKLINE_DELETED = 'bankline.deleted';
 
 	/**
 	 * @var string Test event sent by the admin ping button, not trigger-derived
@@ -147,6 +149,9 @@ class RestplusWebhookEnqueue
 		'EXPENSE_REPORT_APPROVE' => self::EVENT_EXPENSE_APPROVED,
 		'EXPENSE_REPORT_PAID' => self::EVENT_EXPENSE_PAID,
 		'BILL_SENTBYMAIL' => self::EVENT_INVOICE_SENT,
+		// Core fires no trigger on bank line insert and shares MODIFY for update and reconciliation.
+		'BANKACCOUNTLINE_MODIFY' => self::EVENT_BANKLINE_UPDATED,
+		'BANKACCOUNTLINE_DELETE' => self::EVENT_BANKLINE_DELETED,
 	];
 
 	/**
@@ -268,6 +273,7 @@ class RestplusWebhookEnqueue
 			'product' => $this->serializer->serializeProduct($object),
 			'expensereport' => $this->serializer->serializeExpense($object),
 			'businessexpense' => $this->serializer->serializeBusinessExpense($object),
+			'bank' => $this->serializer->serializeBankLine($object),
 			default => throw new InvalidArgumentException('No serializer for element '.$element),
 		};
 	}

@@ -6113,6 +6113,621 @@
                     }
                 }
             }
+        },
+        "/restplus/v1/accounting/journal-entries": {
+            "get": {
+                "summary": "List accounting journal entries",
+                "description": "List accounting journal entries with filters and paging.",
+                "operationId": "f6764021a6f15be76d171fa75d1da9ee",
+                "parameters": [
+                    {
+                        "name": "page",
+                        "in": "query",
+                        "schema": {
+                            "type": "integer",
+                            "minimum": 0
+                        }
+                    },
+                    {
+                        "name": "pageSize",
+                        "in": "query",
+                        "schema": {
+                            "type": "integer",
+                            "maximum": 1000,
+                            "minimum": 1
+                        }
+                    },
+                    {
+                        "name": "date_from",
+                        "in": "query",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "date_to",
+                        "in": "query",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "account",
+                        "in": "query",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "piece",
+                        "in": "query",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "thirdparty",
+                        "in": "query",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "sortfield",
+                        "in": "query",
+                        "schema": {
+                            "type": "string",
+                            "enum": [
+                                "rowid",
+                                "date",
+                                "piece_num",
+                                "doc_ref",
+                                "account",
+                                "debit",
+                                "credit"
+                            ]
+                        }
+                    },
+                    {
+                        "name": "sortorder",
+                        "in": "query",
+                        "schema": {
+                            "type": "string",
+                            "enum": [
+                                "ASC",
+                                "DESC"
+                            ]
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Paged journal entry list",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/components/schemas/JournalEntry"
+                                            }
+                                        },
+                                        "meta": {
+                                            "properties": {
+                                                "paging": {
+                                                    "$ref": "#/components/schemas/Paging"
+                                                }
+                                            },
+                                            "type": "object"
+                                        }
+                                    },
+                                    "type": "object"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Bad filter or paging parameter",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Missing accounting read right",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "503": {
+                        "description": "Database error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/restplus/v1/accounting/journal-entries/{id}": {
+            "get": {
+                "summary": "Get one accounting journal entry",
+                "description": "Get one accounting journal entry.",
+                "operationId": "d229766aba39388a1d1ec2d6098bed13",
+                "parameters": [
+                    {
+                        "name": "id",
+                        "in": "path",
+                        "description": "Journal entry rowid",
+                        "required": true,
+                        "schema": {
+                            "type": "integer"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Serialized journal entry",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/JournalEntry"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Missing accounting read right",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Journal entry not found",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "503": {
+                        "description": "Database error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/restplus/v1/accounting/accounts": {
+            "get": {
+                "summary": "List chart of accounts rows",
+                "description": "List chart of accounts rows with filters and paging.",
+                "operationId": "e55748bc6ff184b673f41a5da97c7a5d",
+                "parameters": [
+                    {
+                        "name": "page",
+                        "in": "query",
+                        "schema": {
+                            "type": "integer",
+                            "minimum": 0
+                        }
+                    },
+                    {
+                        "name": "pageSize",
+                        "in": "query",
+                        "schema": {
+                            "type": "integer",
+                            "maximum": 1000,
+                            "minimum": 1
+                        }
+                    },
+                    {
+                        "name": "account_number",
+                        "in": "query",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "label",
+                        "in": "query",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "pcg_type",
+                        "in": "query",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "active",
+                        "in": "query",
+                        "schema": {
+                            "type": "integer",
+                            "enum": [
+                                0,
+                                1
+                            ]
+                        }
+                    },
+                    {
+                        "name": "sortfield",
+                        "in": "query",
+                        "schema": {
+                            "type": "string",
+                            "enum": [
+                                "rowid",
+                                "account_number",
+                                "label",
+                                "pcg_type"
+                            ]
+                        }
+                    },
+                    {
+                        "name": "sortorder",
+                        "in": "query",
+                        "schema": {
+                            "type": "string",
+                            "enum": [
+                                "ASC",
+                                "DESC"
+                            ]
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Paged account list",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/components/schemas/AccountingAccount"
+                                            }
+                                        },
+                                        "meta": {
+                                            "properties": {
+                                                "paging": {
+                                                    "$ref": "#/components/schemas/Paging"
+                                                }
+                                            },
+                                            "type": "object"
+                                        }
+                                    },
+                                    "type": "object"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Bad paging or sort parameter",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Missing accounting read right",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "503": {
+                        "description": "Database error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/restplus/v1/accounting/accounts/{id}": {
+            "get": {
+                "summary": "Get one chart of accounts row",
+                "description": "Get one chart of accounts row.",
+                "operationId": "bd08f151edfad2d86d34b16b87159b31",
+                "parameters": [
+                    {
+                        "name": "id",
+                        "in": "path",
+                        "description": "Account rowid",
+                        "required": true,
+                        "schema": {
+                            "type": "integer"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Serialized account",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/AccountingAccount"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Missing accounting read right",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Account not found",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "503": {
+                        "description": "Database error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/restplus/v1/accounting/accounts/{id}/balance": {
+            "get": {
+                "summary": "Compute one account balance",
+                "description": "Compute one account balance over an optional date range.",
+                "operationId": "7940e9a3da95fbad8d769e45d1fbbacc",
+                "parameters": [
+                    {
+                        "name": "id",
+                        "in": "path",
+                        "description": "Account rowid",
+                        "required": true,
+                        "schema": {
+                            "type": "integer"
+                        }
+                    },
+                    {
+                        "name": "date_from",
+                        "in": "query",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "date_to",
+                        "in": "query",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Serialized account balance",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/AccountBalance"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Bad date filter",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Missing accounting read right",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Account not found",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "503": {
+                        "description": "Database error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/restplus/v1/accounting/trial-balance": {
+            "get": {
+                "summary": "Compute trial balance totals per account",
+                "description": "Compute trial balance totals per account over a period.",
+                "operationId": "de55802ff8b865ae4dbd90a3f5074f6f",
+                "parameters": [
+                    {
+                        "name": "page",
+                        "in": "query",
+                        "schema": {
+                            "type": "integer",
+                            "minimum": 0
+                        }
+                    },
+                    {
+                        "name": "pageSize",
+                        "in": "query",
+                        "schema": {
+                            "type": "integer",
+                            "maximum": 1000,
+                            "minimum": 1
+                        }
+                    },
+                    {
+                        "name": "date_from",
+                        "in": "query",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "date_to",
+                        "in": "query",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "sortfield",
+                        "in": "query",
+                        "schema": {
+                            "type": "string",
+                            "enum": [
+                                "account_number",
+                                "label",
+                                "debit",
+                                "credit"
+                            ]
+                        }
+                    },
+                    {
+                        "name": "sortorder",
+                        "in": "query",
+                        "schema": {
+                            "type": "string",
+                            "enum": [
+                                "ASC",
+                                "DESC"
+                            ]
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Paged trial balance",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "properties": {
+                                        "data": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/components/schemas/TrialBalanceRow"
+                                            }
+                                        },
+                                        "meta": {
+                                            "properties": {
+                                                "paging": {
+                                                    "$ref": "#/components/schemas/Paging"
+                                                },
+                                                "totals": {
+                                                    "$ref": "#/components/schemas/TrialBalanceTotals"
+                                                }
+                                            },
+                                            "type": "object"
+                                        }
+                                    },
+                                    "type": "object"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Bad date, paging or sort parameter",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Missing accounting read right",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    },
+                    "503": {
+                        "description": "Database error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Error"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
     },
     "components": {
@@ -7804,6 +8419,257 @@
                     },
                     "notes": {
                         "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "JournalEntry": {
+                "description": "Serialized accounting journal entry. Money fields are integer minor units, dates ISO 8601 UTC.",
+                "properties": {
+                    "id": {
+                        "type": "integer"
+                    },
+                    "ref": {
+                        "type": "string"
+                    },
+                    "piece_num": {
+                        "type": "integer"
+                    },
+                    "doc_date": {
+                        "type": "string",
+                        "format": "date-time"
+                    },
+                    "doc_date_hour": {
+                        "type": "string",
+                        "format": "date-time"
+                    },
+                    "doc_type": {
+                        "type": "string"
+                    },
+                    "doc_ref": {
+                        "type": "string"
+                    },
+                    "fk_doc": {
+                        "type": "integer"
+                    },
+                    "fk_docdet": {
+                        "type": "integer"
+                    },
+                    "thirdparty_code": {
+                        "type": "string"
+                    },
+                    "subledger_account": {
+                        "type": "string"
+                    },
+                    "subledger_label": {
+                        "type": "string"
+                    },
+                    "numero_compte": {
+                        "type": "string"
+                    },
+                    "label_compte": {
+                        "type": "string"
+                    },
+                    "label_operation": {
+                        "type": "string"
+                    },
+                    "debit": {
+                        "description": "Minor units",
+                        "type": "integer"
+                    },
+                    "credit": {
+                        "description": "Minor units",
+                        "type": "integer"
+                    },
+                    "montant": {
+                        "description": "Minor units",
+                        "type": "integer"
+                    },
+                    "sens": {
+                        "type": "string"
+                    },
+                    "multicurrency_amount": {
+                        "description": "Minor units",
+                        "type": "integer"
+                    },
+                    "multicurrency_code": {
+                        "type": "string"
+                    },
+                    "matching_general": {
+                        "type": "integer"
+                    },
+                    "lettering_code": {
+                        "type": "string"
+                    },
+                    "date_lettering": {
+                        "type": "string",
+                        "format": "date-time"
+                    },
+                    "date_lim_reglement": {
+                        "type": "string",
+                        "format": "date-time"
+                    },
+                    "fk_user_author": {
+                        "type": "integer"
+                    },
+                    "fk_user_modif": {
+                        "type": "integer"
+                    },
+                    "date_creation": {
+                        "type": "string",
+                        "format": "date-time"
+                    },
+                    "fk_user": {
+                        "type": "integer"
+                    },
+                    "code_journal": {
+                        "type": "string"
+                    },
+                    "journal_label": {
+                        "type": "string"
+                    },
+                    "date_validated": {
+                        "type": "string",
+                        "format": "date-time"
+                    },
+                    "date_export": {
+                        "type": "string",
+                        "format": "date-time"
+                    },
+                    "import_key": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "AccountingAccount": {
+                "description": "Serialized chart of accounts row. Dates are ISO 8601 UTC.",
+                "properties": {
+                    "id": {
+                        "type": "integer"
+                    },
+                    "datec": {
+                        "type": "string",
+                        "format": "date-time"
+                    },
+                    "fk_pcg_version": {
+                        "type": "string"
+                    },
+                    "pcg_type": {
+                        "type": "string"
+                    },
+                    "account_number": {
+                        "type": "string"
+                    },
+                    "account_parent": {
+                        "type": "integer"
+                    },
+                    "label": {
+                        "type": "string"
+                    },
+                    "labelshort": {
+                        "type": "string"
+                    },
+                    "fk_accounting_category": {
+                        "type": "integer"
+                    },
+                    "fk_user_author": {
+                        "type": "integer"
+                    },
+                    "fk_user_modif": {
+                        "type": "integer"
+                    },
+                    "active": {
+                        "type": "integer"
+                    },
+                    "centralized": {
+                        "type": "integer"
+                    },
+                    "reconcilable": {
+                        "type": "integer"
+                    },
+                    "import_key": {
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "AccountBalance": {
+                "description": "Computed balance for one account. Debit, credit and balance are integer minor units; balance is debit minus credit.",
+                "properties": {
+                    "account_id": {
+                        "type": "integer"
+                    },
+                    "account_number": {
+                        "type": "string"
+                    },
+                    "label": {
+                        "type": "string"
+                    },
+                    "date_from": {
+                        "type": [
+                            "string",
+                            "null"
+                        ],
+                        "format": "date-time"
+                    },
+                    "date_to": {
+                        "type": [
+                            "string",
+                            "null"
+                        ],
+                        "format": "date-time"
+                    },
+                    "debit": {
+                        "description": "Minor units",
+                        "type": "integer"
+                    },
+                    "credit": {
+                        "description": "Minor units",
+                        "type": "integer"
+                    },
+                    "balance": {
+                        "description": "Minor units, debit minus credit",
+                        "type": "integer"
+                    }
+                },
+                "type": "object"
+            },
+            "TrialBalanceRow": {
+                "description": "Trial balance totals per account. Money fields are integer minor units; balance is debit minus credit.",
+                "properties": {
+                    "account_number": {
+                        "type": "string"
+                    },
+                    "label": {
+                        "type": "string"
+                    },
+                    "debit": {
+                        "description": "Minor units",
+                        "type": "integer"
+                    },
+                    "credit": {
+                        "description": "Minor units",
+                        "type": "integer"
+                    },
+                    "balance": {
+                        "description": "Minor units, debit minus credit",
+                        "type": "integer"
+                    }
+                },
+                "type": "object"
+            },
+            "TrialBalanceTotals": {
+                "description": "Period totals across all accounts, integer minor units.",
+                "properties": {
+                    "debit": {
+                        "type": "integer"
+                    },
+                    "credit": {
+                        "type": "integer"
+                    },
+                    "balance": {
+                        "type": "integer"
                     }
                 },
                 "type": "object"

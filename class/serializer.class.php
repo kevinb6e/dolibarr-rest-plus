@@ -949,6 +949,230 @@ class RestplusSerializer
 	}
 
 	/**
+	 * @var array<string,string> Journal entry whitelist
+	 */
+	private const JOURNAL_ENTRY_WHITELIST = [
+		'id' => 'int',
+		'ref' => 'string',
+		'piece_num' => 'int',
+		'doc_date' => 'date',
+		'doc_date_hour' => 'date',
+		'doc_type' => 'string',
+		'doc_ref' => 'string',
+		'fk_doc' => 'int',
+		'fk_docdet' => 'int',
+		'thirdparty_code' => 'string',
+		'subledger_account' => 'string',
+		'subledger_label' => 'string',
+		'numero_compte' => 'string',
+		'label_compte' => 'string',
+		'label_operation' => 'string',
+		'debit' => 'money',
+		'credit' => 'money',
+		'montant' => 'money',
+		'sens' => 'string',
+		'multicurrency_amount' => 'money',
+		'multicurrency_code' => 'string',
+		'matching_general' => 'int',
+		'lettering_code' => 'string',
+		'date_lettering' => 'date',
+		'date_lim_reglement' => 'date',
+		'fk_user_author' => 'int',
+		'fk_user_modif' => 'int',
+		'date_creation' => 'date',
+		'fk_user' => 'int',
+		'code_journal' => 'string',
+		'journal_label' => 'string',
+		'date_validated' => 'date',
+		'date_export' => 'date',
+		'import_key' => 'string',
+	];
+
+	/**
+	 * @var array<string,string> Chart of accounts whitelist
+	 */
+	private const ACCOUNT_WHITELIST = [
+		'id' => 'int',
+		'datec' => 'date',
+		'fk_pcg_version' => 'string',
+		'pcg_type' => 'string',
+		'account_number' => 'string',
+		'account_parent' => 'int',
+		'label' => 'string',
+		'labelshort' => 'string',
+		'fk_accounting_category' => 'int',
+		'fk_user_author' => 'int',
+		'fk_user_modif' => 'int',
+		'active' => 'int',
+		'centralized' => 'int',
+		'reconcilable' => 'int',
+		'import_key' => 'string',
+	];
+
+	/**
+	 * @var array<string,string> Account balance whitelist, values already in minor units
+	 */
+	private const ACCOUNT_BALANCE_WHITELIST = [
+		'account_id' => 'int',
+		'account_number' => 'string',
+		'label' => 'string',
+		'date_from' => 'date',
+		'date_to' => 'date',
+		'debit' => 'minor',
+		'credit' => 'minor',
+		'balance' => 'minor',
+	];
+
+	/**
+	 * @var array<string,string> Trial balance row whitelist, values already in minor units
+	 */
+	private const TRIAL_BALANCE_ROW_WHITELIST = [
+		'account_number' => 'string',
+		'label' => 'string',
+		'debit' => 'minor',
+		'credit' => 'minor',
+		'balance' => 'minor',
+	];
+
+	/**
+	 * @var array<string,string> Bank transaction line whitelist
+	 *
+	 * Limited to the properties core AccountLine::fetch() actually loads
+	 * (account.class.php). Keys outside that set would emit silent nulls in
+	 * webhook payloads. Note: property bank_chq carries the SQL column banque.
+	 */
+	private const BANK_LINE_WHITELIST = [
+		'id' => 'int',
+		'datec' => 'date',
+		'dateo' => 'date',
+		'datev' => 'date',
+		'amount' => 'money',
+		'label' => 'string',
+		'fk_account' => 'int',
+		'fk_user_author' => 'int',
+		'fk_user_rappro' => 'int',
+		'fk_type' => 'string',
+		'num_releve' => 'string',
+		'num_chq' => 'string',
+		'rappro' => 'int',
+		'fk_bordereau' => 'int',
+		'emetteur' => 'string',
+		'bank_chq' => 'string',
+	];
+
+	/**
+	 * Convert a major-unit money value to integer minor units.
+	 *
+	 * One conversion formula serves the serializer and SQL aggregate readers.
+	 * number_format rounds the decimal string, avoiding float multiplication
+	 * that drops half cents beyond float precision.
+	 *
+	 * @param mixed $value Major-unit amount or null
+	 * @return int Integer minor units
+	 */
+	public static function toMinorUnits(mixed $value): int
+	{
+		if ($value === null || $value === '') {
+			return 0;
+		}
+		return (int) str_replace('.', '', number_format((float) $value, 2, '.', ''));
+	}
+
+	/**
+	 * Serialize a journal entry row.
+	 *
+	 * @param object $entry Row with id alias
+	 * @return array<string,mixed>
+	 */
+	public function serializeJournalEntry(object $entry): array
+	{
+		return $this->serializeWithWhitelist($entry, self::JOURNAL_ENTRY_WHITELIST);
+	}
+
+	/**
+	 * @param array<int,object> $entries Journal entry rows
+	 * @return array<int,array<string,mixed>>
+	 */
+	public function serializeJournalEntryList(array $entries): array
+	{
+		$result = array();
+		foreach ($entries as $entry) {
+			$result[] = $this->serializeJournalEntry($entry);
+		}
+		return $result;
+	}
+
+	/**
+	 * Serialize a chart of accounts row.
+	 *
+	 * @param object $account Account row
+	 * @return array<string,mixed>
+	 */
+	public function serializeAccount(object $account): array
+	{
+		return $this->serializeWithWhitelist($account, self::ACCOUNT_WHITELIST);
+	}
+
+	/**
+	 * @param array<int,object> $accounts Account rows
+	 * @return array<int,array<string,mixed>>
+	 */
+	public function serializeAccountList(array $accounts): array
+	{
+		$result = array();
+		foreach ($accounts as $account) {
+			$result[] = $this->serializeAccount($account);
+		}
+		return $result;
+	}
+
+	/**
+	 * Serialize a computed account balance.
+	 *
+	 * @param object $balance Balance row with minor-unit totals
+	 * @return array<string,mixed>
+	 */
+	public function serializeAccountBalance(object $balance): array
+	{
+		return $this->serializeWithWhitelist($balance, self::ACCOUNT_BALANCE_WHITELIST);
+	}
+
+	/**
+	 * Serialize one trial balance row.
+	 *
+	 * @param object $row Row with minor-unit totals
+	 * @return array<string,mixed>
+	 */
+	public function serializeTrialBalanceRow(object $row): array
+	{
+		return $this->serializeWithWhitelist($row, self::TRIAL_BALANCE_ROW_WHITELIST);
+	}
+
+	/**
+	 * @param array<int,object> $rows Trial balance rows
+	 * @return array<int,array<string,mixed>>
+	 */
+	public function serializeTrialBalanceList(array $rows): array
+	{
+		$result = array();
+		foreach ($rows as $row) {
+			$result[] = $this->serializeTrialBalanceRow($row);
+		}
+		return $result;
+	}
+
+	/**
+	 * Serialize a bank transaction line.
+	 *
+	 * @param object $line AccountLine instance or stdClass mock
+	 * @return array<string,mixed>
+	 */
+	public function serializeBankLine(object $line): array
+	{
+		return $this->serializeWithWhitelist($line, self::BANK_LINE_WHITELIST);
+	}
+
+	/**
 	 * Build the output array from a whitelist.
 	 *
 	 * @param object $source Business object or mock
@@ -995,7 +1219,7 @@ class RestplusSerializer
 			'date' => RestplusDateNormalizer::toIso8601($value),
 			// round($v * 100) drops half cents once the product exceeds the float
 			// precision. number_format rounds the decimal string instead.
-			'money' => (int) str_replace('.', '', number_format((float) $value, 2, '.', '')),
+			'money' => self::toMinorUnits($value),
 			// Already stored in minor units (module-owned tables).
 			'minor' => (int) $value,
 		};

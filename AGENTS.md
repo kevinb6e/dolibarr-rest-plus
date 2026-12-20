@@ -84,6 +84,14 @@ add `AND t.entity IN (0, '.((int) $conf->entity).')'` (the `0` covers shared ref
 like tax rates). A missing entity clause on a fetch-by-id is a cross-entity data leak.
 Found in review: `fetchTaxRateRow()` lacked this — fixed.
 
+**Accountancy tables are NEVER shared.** `llx_accounting_bookkeeping` and
+`llx_accounting_account` must use `entity = <current>`, NOT the `IN (0, current)`
+shared-reference pattern above — core repeats "Do not use getEntity for accounting
+features" throughout `bookkeeping.class.php` and uses strict equality in
+`accountingaccount.class.php`. Found in review: the accounting read API used
+`IN (0, current)`, leaking entity-0 ledger rows and summing entity-0 movements into
+other entities' balances in multicompany — fixed.
+
 **Access control — two layers.** (1) Rights check: `$user->hasRight('module', 'perms')`.
 (2) Resource-level check: `DolibarrApi::_checkAccessToResource('module', $id)` — prevents
 external users (user->socid > 0) from accessing other thirdparties' resources. Both required

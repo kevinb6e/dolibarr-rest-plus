@@ -36,6 +36,7 @@ require_once __DIR__.'/compat.class.php';
 require_once __DIR__.'/resourceinput.class.php';
 require_once __DIR__.'/receiptstore.class.php';
 require_once __DIR__.'/webhookenqueue.class.php';
+require_once __DIR__.'/accounting.class.php';
 
 /**
  * API class for the Restplus bridge endpoints.
@@ -623,6 +624,91 @@ require_once __DIR__.'/webhookenqueue.class.php';
  *     @OA\Property(property="project", type="integer"),
  *     @OA\Property(property="notes", type="string")
  * )
+ * @OA\Schema(
+ *     schema="JournalEntry",
+ *     description="Serialized accounting journal entry. Money fields are integer minor units, dates ISO 8601 UTC.",
+ *     @OA\Property(property="id", type="integer"),
+ *     @OA\Property(property="ref", type="string"),
+ *     @OA\Property(property="piece_num", type="integer"),
+ *     @OA\Property(property="doc_date", type="string", format="date-time"),
+ *     @OA\Property(property="doc_date_hour", type="string", format="date-time"),
+ *     @OA\Property(property="doc_type", type="string"),
+ *     @OA\Property(property="doc_ref", type="string"),
+ *     @OA\Property(property="fk_doc", type="integer"),
+ *     @OA\Property(property="fk_docdet", type="integer"),
+ *     @OA\Property(property="thirdparty_code", type="string"),
+ *     @OA\Property(property="subledger_account", type="string"),
+ *     @OA\Property(property="subledger_label", type="string"),
+ *     @OA\Property(property="numero_compte", type="string"),
+ *     @OA\Property(property="label_compte", type="string"),
+ *     @OA\Property(property="label_operation", type="string"),
+ *     @OA\Property(property="debit", type="integer", description="Minor units"),
+ *     @OA\Property(property="credit", type="integer", description="Minor units"),
+ *     @OA\Property(property="montant", type="integer", description="Minor units"),
+ *     @OA\Property(property="sens", type="string"),
+ *     @OA\Property(property="multicurrency_amount", type="integer", description="Minor units"),
+ *     @OA\Property(property="multicurrency_code", type="string"),
+ *     @OA\Property(property="matching_general", type="integer"),
+ *     @OA\Property(property="lettering_code", type="string"),
+ *     @OA\Property(property="date_lettering", type="string", format="date-time"),
+ *     @OA\Property(property="date_lim_reglement", type="string", format="date-time"),
+ *     @OA\Property(property="fk_user_author", type="integer"),
+ *     @OA\Property(property="fk_user_modif", type="integer"),
+ *     @OA\Property(property="date_creation", type="string", format="date-time"),
+ *     @OA\Property(property="fk_user", type="integer"),
+ *     @OA\Property(property="code_journal", type="string"),
+ *     @OA\Property(property="journal_label", type="string"),
+ *     @OA\Property(property="date_validated", type="string", format="date-time"),
+ *     @OA\Property(property="date_export", type="string", format="date-time"),
+ *     @OA\Property(property="import_key", type="string")
+ * )
+ * @OA\Schema(
+ *     schema="AccountingAccount",
+ *     description="Serialized chart of accounts row. Dates are ISO 8601 UTC.",
+ *     @OA\Property(property="id", type="integer"),
+ *     @OA\Property(property="datec", type="string", format="date-time"),
+ *     @OA\Property(property="fk_pcg_version", type="string"),
+ *     @OA\Property(property="pcg_type", type="string"),
+ *     @OA\Property(property="account_number", type="string"),
+ *     @OA\Property(property="account_parent", type="integer"),
+ *     @OA\Property(property="label", type="string"),
+ *     @OA\Property(property="labelshort", type="string"),
+ *     @OA\Property(property="fk_accounting_category", type="integer"),
+ *     @OA\Property(property="fk_user_author", type="integer"),
+ *     @OA\Property(property="fk_user_modif", type="integer"),
+ *     @OA\Property(property="active", type="integer"),
+ *     @OA\Property(property="centralized", type="integer"),
+ *     @OA\Property(property="reconcilable", type="integer"),
+ *     @OA\Property(property="import_key", type="string")
+ * )
+ * @OA\Schema(
+ *     schema="AccountBalance",
+ *     description="Computed balance for one account. Debit, credit and balance are integer minor units; balance is debit minus credit.",
+ *     @OA\Property(property="account_id", type="integer"),
+ *     @OA\Property(property="account_number", type="string"),
+ *     @OA\Property(property="label", type="string"),
+ *     @OA\Property(property="date_from", type="string", format="date-time", nullable=true),
+ *     @OA\Property(property="date_to", type="string", format="date-time", nullable=true),
+ *     @OA\Property(property="debit", type="integer", description="Minor units"),
+ *     @OA\Property(property="credit", type="integer", description="Minor units"),
+ *     @OA\Property(property="balance", type="integer", description="Minor units, debit minus credit")
+ * )
+ * @OA\Schema(
+ *     schema="TrialBalanceRow",
+ *     description="Trial balance totals per account. Money fields are integer minor units; balance is debit minus credit.",
+ *     @OA\Property(property="account_number", type="string"),
+ *     @OA\Property(property="label", type="string"),
+ *     @OA\Property(property="debit", type="integer", description="Minor units"),
+ *     @OA\Property(property="credit", type="integer", description="Minor units"),
+ *     @OA\Property(property="balance", type="integer", description="Minor units, debit minus credit")
+ * )
+ * @OA\Schema(
+ *     schema="TrialBalanceTotals",
+ *     description="Period totals across all accounts, integer minor units.",
+ *     @OA\Property(property="debit", type="integer"),
+ *     @OA\Property(property="credit", type="integer"),
+ *     @OA\Property(property="balance", type="integer")
+ * )
  */
 class Restplus extends DolibarrApi
 {
@@ -740,6 +826,33 @@ class Restplus extends DolibarrApi
 		'category' => 't.category',
 		'amount' => 't.amount',
 		'date' => 't.date_expense',
+	];
+
+	/** @var array<string,string> Journal entry list sort whitelist */
+	private const JOURNAL_ENTRY_SORTFIELDS = [
+		'rowid' => 't.rowid',
+		'date' => 't.doc_date',
+		'piece_num' => 't.piece_num',
+		'doc_ref' => 't.doc_ref',
+		'account' => 't.numero_compte',
+		'debit' => 't.debit',
+		'credit' => 't.credit',
+	];
+
+	/** @var array<string,string> Chart of accounts sort whitelist */
+	private const ACCOUNTING_ACCOUNT_SORTFIELDS = [
+		'rowid' => 't.rowid',
+		'account_number' => 't.account_number',
+		'label' => 't.label',
+		'pcg_type' => 't.pcg_type',
+	];
+
+	/** @var array<string,string> Trial balance sort whitelist */
+	private const TRIAL_BALANCE_SORTFIELDS = [
+		'account_number' => 'agg.numero_compte',
+		'label' => 'acc.label',
+		'debit' => 'agg.debit',
+		'credit' => 'agg.credit',
 	];
 
 	/**
@@ -7285,6 +7398,334 @@ class Restplus extends DolibarrApi
 			throw new RestException(500, 'Error deleting tax rate: '.$this->db->lasterror());
 		}
 		return array('id' => (int) $id, 'ref' => $code, 'deleted' => true);
+	}
+
+	/**
+	 * Enforce read access to the accounting ledger.
+	 *
+	 * External portal users are refused even when a right is attached to
+	 * their account, because accounting data spans every thirdparty.
+	 *
+	 * @return void
+	 * @throws RestException 403 When the caller lacks the core ledger read right
+	 */
+	private function requireAccountingReadRight(): void
+	{
+		if (DolibarrApiAccess::$user->socid > 0) {
+			throw new RestException(403, 'External users cannot access accounting data');
+		}
+		if (!DolibarrApiAccess::$user->hasRight('accounting', 'mouvements', 'lire')) {
+			throw new RestException(403, 'Permission to read the accounting ledger required');
+		}
+	}
+
+	/**
+	 * Read a single-value query parameter, rejecting array input.
+	 *
+	 * GETPOST returns an array for ?name[]=x; with strict_types that would
+	 * reach string-typed calls as a TypeError (500) instead of a 400.
+	 *
+	 * @param string $name Parameter name
+	 * @return string Raw string value, empty string when absent
+	 * @throws RestException 400 When the parameter is an array
+	 */
+	private function getSingleValueParam(string $name): string
+	{
+		$value = GETPOST($name, 'nohtml');
+		if (is_array($value)) {
+			throw new RestException(400, 'Bad value for parameter '.$name.'. Expected a single value');
+		}
+		return (string) $value;
+	}
+
+	/**
+	 * List accounting journal entries with filters and paging.
+	 *
+	 * @return array{data: array<int,array<string,mixed>>, meta: array{paging: array<string,mixed>}}
+	 *
+	 * @url GET v1/accounting/journal-entries
+	 *
+	 * @throws RestException 400 Bad filter or paging parameter
+	 * @throws RestException 403 Missing accounting read right
+	 * @throws RestException 503 Database error
+	 *
+	 * @OA\Get(
+	 *     path="/restplus/v1/accounting/journal-entries",
+	 *     summary="List accounting journal entries",
+	 *     @OA\Parameter(name="page", in="query", @OA\Schema(type="integer", minimum=0)),
+	 *     @OA\Parameter(name="pageSize", in="query", @OA\Schema(type="integer", minimum=1, maximum=1000)),
+	 *     @OA\Parameter(name="date_from", in="query", @OA\Schema(type="string")),
+	 *     @OA\Parameter(name="date_to", in="query", @OA\Schema(type="string")),
+	 *     @OA\Parameter(name="account", in="query", @OA\Schema(type="string")),
+	 *     @OA\Parameter(name="piece", in="query", @OA\Schema(type="string")),
+	 *     @OA\Parameter(name="thirdparty", in="query", @OA\Schema(type="string")),
+	 *     @OA\Parameter(name="sortfield", in="query", @OA\Schema(type="string", enum={"rowid","date","piece_num","doc_ref","account","debit","credit"})),
+	 *     @OA\Parameter(name="sortorder", in="query", @OA\Schema(type="string", enum={"ASC","DESC"})),
+	 *     @OA\Response(response=200, description="Paged journal entry list",
+	 *         @OA\JsonContent(type="object",
+	 *             @OA\Property(property="data", type="array", @OA\Items(ref="#/components/schemas/JournalEntry")),
+	 *             @OA\Property(property="meta", type="object", @OA\Property(property="paging", ref="#/components/schemas/Paging"))
+	 *         )
+	 *     ),
+	 *     @OA\Response(response=400, description="Bad filter or paging parameter", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=403, description="Missing accounting read right", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=503, description="Database error", @OA\JsonContent(ref="#/components/schemas/Error"))
+	 * )
+	 */
+	public function getAccountingJournalEntryList()
+	{
+		global $conf;
+		$this->requireAccountingReadRight();
+		$page = RestplusListQuery::normalizePage(GETPOSTINT('page'));
+		$pageSize = RestplusListQuery::normalizePageSize(GETPOSTINT('pageSize'));
+		$sortfield = RestplusListQuery::normalizeSortfield($this->getSingleValueParam('sortfield'), self::JOURNAL_ENTRY_SORTFIELDS, 'rowid');
+		$sortorder = RestplusListQuery::normalizeSortorder($this->getSingleValueParam('sortorder'));
+		$filters = array(
+			'date_from' => $this->getSingleValueParam('date_from'),
+			'date_to' => $this->getSingleValueParam('date_to'),
+			'account' => $this->getSingleValueParam('account'),
+			'piece' => $this->getSingleValueParam('piece'),
+			'thirdparty' => $this->getSingleValueParam('thirdparty'),
+		);
+		$accounting = new RestplusAccounting($this->db);
+		$result = $accounting->fetchJournalEntries((int) $conf->entity, $filters, $page, $pageSize, $sortfield, $sortorder);
+
+		return array(
+			'data' => $this->serializer->serializeJournalEntryList($result['rows']),
+			'meta' => array(
+				'paging' => RestplusListQuery::buildPaging(
+					$page,
+					$pageSize,
+					$result['total'],
+					$this->listBaseUrl('v1/accounting/journal-entries'),
+					$this->currentListParams(array('date_from', 'date_to', 'account', 'piece', 'thirdparty', 'sortfield', 'sortorder', 'pageSize'))
+				),
+			),
+		);
+	}
+
+	/**
+	 * Get one accounting journal entry.
+	 *
+	 * @param int $id Journal entry rowid
+	 * @return array<string,mixed> Serialized journal entry
+	 *
+	 * @url GET v1/accounting/journal-entries/{id}
+	 *
+	 * @throws RestException 403 Missing accounting read right
+	 * @throws RestException 404 Journal entry not found
+	 * @throws RestException 503 Database error
+	 *
+	 * @OA\Get(
+	 *     path="/restplus/v1/accounting/journal-entries/{id}",
+	 *     summary="Get one accounting journal entry",
+	 *     @OA\Parameter(name="id", in="path", required=true, @OA\Schema(type="integer")),
+	 *     @OA\Response(response=200, description="Serialized journal entry", @OA\JsonContent(ref="#/components/schemas/JournalEntry")),
+	 *     @OA\Response(response=403, description="Missing accounting read right", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=404, description="Journal entry not found", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=503, description="Database error", @OA\JsonContent(ref="#/components/schemas/Error"))
+	 * )
+	 */
+	public function getAccountingJournalEntry($id)
+	{
+		global $conf;
+		$this->requireAccountingReadRight();
+		$accounting = new RestplusAccounting($this->db);
+		return $this->serializer->serializeJournalEntry($accounting->fetchJournalEntry((int) $id, (int) $conf->entity));
+	}
+
+	/**
+	 * List chart of accounts rows with filters and paging.
+	 *
+	 * @return array{data: array<int,array<string,mixed>>, meta: array{paging: array<string,mixed>}}
+	 *
+	 * @url GET v1/accounting/accounts
+	 *
+	 * @throws RestException 400 Bad paging or sort parameter
+	 * @throws RestException 403 Missing accounting read right
+	 * @throws RestException 503 Database error
+	 *
+	 * @OA\Get(
+	 *     path="/restplus/v1/accounting/accounts",
+	 *     summary="List chart of accounts rows",
+	 *     @OA\Parameter(name="page", in="query", @OA\Schema(type="integer", minimum=0)),
+	 *     @OA\Parameter(name="pageSize", in="query", @OA\Schema(type="integer", minimum=1, maximum=1000)),
+	 *     @OA\Parameter(name="account_number", in="query", @OA\Schema(type="string")),
+	 *     @OA\Parameter(name="label", in="query", @OA\Schema(type="string")),
+	 *     @OA\Parameter(name="pcg_type", in="query", @OA\Schema(type="string")),
+	 *     @OA\Parameter(name="active", in="query", @OA\Schema(type="integer", enum={0,1})),
+	 *     @OA\Parameter(name="sortfield", in="query", @OA\Schema(type="string", enum={"rowid","account_number","label","pcg_type"})),
+	 *     @OA\Parameter(name="sortorder", in="query", @OA\Schema(type="string", enum={"ASC","DESC"})),
+	 *     @OA\Response(response=200, description="Paged account list",
+	 *         @OA\JsonContent(type="object",
+	 *             @OA\Property(property="data", type="array", @OA\Items(ref="#/components/schemas/AccountingAccount")),
+	 *             @OA\Property(property="meta", type="object", @OA\Property(property="paging", ref="#/components/schemas/Paging"))
+	 *         )
+	 *     ),
+	 *     @OA\Response(response=400, description="Bad paging or sort parameter", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=403, description="Missing accounting read right", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=503, description="Database error", @OA\JsonContent(ref="#/components/schemas/Error"))
+	 * )
+	 */
+	public function getAccountingAccountList()
+	{
+		global $conf;
+		$this->requireAccountingReadRight();
+		$page = RestplusListQuery::normalizePage(GETPOSTINT('page'));
+		$pageSize = RestplusListQuery::normalizePageSize(GETPOSTINT('pageSize'));
+		$sortfield = RestplusListQuery::normalizeSortfield($this->getSingleValueParam('sortfield'), self::ACCOUNTING_ACCOUNT_SORTFIELDS, 'rowid');
+		$sortorder = RestplusListQuery::normalizeSortorder($this->getSingleValueParam('sortorder'));
+		$filters = array(
+			'account_number' => $this->getSingleValueParam('account_number'),
+			'label' => $this->getSingleValueParam('label'),
+			'pcg_type' => $this->getSingleValueParam('pcg_type'),
+			'active' => $this->getSingleValueParam('active'),
+		);
+		$accounting = new RestplusAccounting($this->db);
+		$result = $accounting->fetchAccounts((int) $conf->entity, $filters, $page, $pageSize, $sortfield, $sortorder);
+
+		return array(
+			'data' => $this->serializer->serializeAccountList($result['rows']),
+			'meta' => array(
+				'paging' => RestplusListQuery::buildPaging(
+					$page,
+					$pageSize,
+					$result['total'],
+					$this->listBaseUrl('v1/accounting/accounts'),
+					$this->currentListParams(array('account_number', 'label', 'pcg_type', 'active', 'sortfield', 'sortorder', 'pageSize'))
+				),
+			),
+		);
+	}
+
+	/**
+	 * Get one chart of accounts row.
+	 *
+	 * @param int $id Account rowid
+	 * @return array<string,mixed> Serialized account
+	 *
+	 * @url GET v1/accounting/accounts/{id}
+	 *
+	 * @throws RestException 403 Missing accounting read right
+	 * @throws RestException 404 Account not found
+	 * @throws RestException 503 Database error
+	 *
+	 * @OA\Get(
+	 *     path="/restplus/v1/accounting/accounts/{id}",
+	 *     summary="Get one chart of accounts row",
+	 *     @OA\Parameter(name="id", in="path", required=true, @OA\Schema(type="integer")),
+	 *     @OA\Response(response=200, description="Serialized account", @OA\JsonContent(ref="#/components/schemas/AccountingAccount")),
+	 *     @OA\Response(response=403, description="Missing accounting read right", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=404, description="Account not found", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=503, description="Database error", @OA\JsonContent(ref="#/components/schemas/Error"))
+	 * )
+	 */
+	public function getAccountingAccount($id)
+	{
+		global $conf;
+		$this->requireAccountingReadRight();
+		$accounting = new RestplusAccounting($this->db);
+		return $this->serializer->serializeAccount($accounting->fetchAccount((int) $id, (int) $conf->entity));
+	}
+
+	/**
+	 * Compute one account balance over an optional date range.
+	 *
+	 * @param int $id Account rowid
+	 * @return array<string,mixed> Serialized account balance
+	 *
+	 * @url GET v1/accounting/accounts/{id}/balance
+	 *
+	 * @throws RestException 400 Bad date filter
+	 * @throws RestException 403 Missing accounting read right
+	 * @throws RestException 404 Account not found
+	 * @throws RestException 503 Database error
+	 *
+	 * @OA\Get(
+	 *     path="/restplus/v1/accounting/accounts/{id}/balance",
+	 *     summary="Compute one account balance",
+	 *     @OA\Parameter(name="id", in="path", required=true, @OA\Schema(type="integer")),
+	 *     @OA\Parameter(name="date_from", in="query", @OA\Schema(type="string")),
+	 *     @OA\Parameter(name="date_to", in="query", @OA\Schema(type="string")),
+	 *     @OA\Response(response=200, description="Serialized account balance", @OA\JsonContent(ref="#/components/schemas/AccountBalance")),
+	 *     @OA\Response(response=400, description="Bad date filter", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=403, description="Missing accounting read right", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=404, description="Account not found", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=503, description="Database error", @OA\JsonContent(ref="#/components/schemas/Error"))
+	 * )
+	 */
+	public function getAccountingAccountBalance($id)
+	{
+		global $conf;
+		$this->requireAccountingReadRight();
+		$dateFrom = RestplusAccounting::normalizeDateFilter($this->getSingleValueParam('date_from'), 'date_from');
+		$dateTo = RestplusAccounting::normalizeDateFilter($this->getSingleValueParam('date_to'), 'date_to');
+		$accounting = new RestplusAccounting($this->db);
+		return $this->serializer->serializeAccountBalance(
+			$accounting->fetchAccountBalance((int) $id, (int) $conf->entity, $dateFrom, $dateTo)
+		);
+	}
+
+	/**
+	 * Compute trial balance totals per account over a period.
+	 *
+	 * @return array{data: array<int,array<string,mixed>>, meta: array{paging: array<string,mixed>, totals: array{debit: int, credit: int, balance: int}}}
+	 *
+	 * @url GET v1/accounting/trial-balance
+	 *
+	 * @throws RestException 400 Bad date, paging or sort parameter
+	 * @throws RestException 403 Missing accounting read right
+	 * @throws RestException 503 Database error
+	 *
+	 * @OA\Get(
+	 *     path="/restplus/v1/accounting/trial-balance",
+	 *     summary="Compute trial balance totals per account",
+	 *     @OA\Parameter(name="page", in="query", @OA\Schema(type="integer", minimum=0)),
+	 *     @OA\Parameter(name="pageSize", in="query", @OA\Schema(type="integer", minimum=1, maximum=1000)),
+	 *     @OA\Parameter(name="date_from", in="query", @OA\Schema(type="string")),
+	 *     @OA\Parameter(name="date_to", in="query", @OA\Schema(type="string")),
+	 *     @OA\Parameter(name="sortfield", in="query", @OA\Schema(type="string", enum={"account_number","label","debit","credit"})),
+	 *     @OA\Parameter(name="sortorder", in="query", @OA\Schema(type="string", enum={"ASC","DESC"})),
+	 *     @OA\Response(response=200, description="Paged trial balance",
+	 *         @OA\JsonContent(type="object",
+	 *             @OA\Property(property="data", type="array", @OA\Items(ref="#/components/schemas/TrialBalanceRow")),
+	 *             @OA\Property(property="meta", type="object",
+	 *                 @OA\Property(property="paging", ref="#/components/schemas/Paging"),
+	 *                 @OA\Property(property="totals", ref="#/components/schemas/TrialBalanceTotals")
+	 *             )
+	 *         )
+	 *     ),
+	 *     @OA\Response(response=400, description="Bad date, paging or sort parameter", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=403, description="Missing accounting read right", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=503, description="Database error", @OA\JsonContent(ref="#/components/schemas/Error"))
+	 * )
+	 */
+	public function getAccountingTrialBalance()
+	{
+		global $conf;
+		$this->requireAccountingReadRight();
+		$page = RestplusListQuery::normalizePage(GETPOSTINT('page'));
+		$pageSize = RestplusListQuery::normalizePageSize(GETPOSTINT('pageSize'));
+		$dateFrom = RestplusAccounting::normalizeDateFilter($this->getSingleValueParam('date_from'), 'date_from');
+		$dateTo = RestplusAccounting::normalizeDateFilter($this->getSingleValueParam('date_to'), 'date_to');
+		$sortfield = RestplusListQuery::normalizeSortfield($this->getSingleValueParam('sortfield'), self::TRIAL_BALANCE_SORTFIELDS, 'account_number');
+		$sortorder = RestplusListQuery::normalizeSortorder($this->getSingleValueParam('sortorder'));
+		$accounting = new RestplusAccounting($this->db);
+		$result = $accounting->fetchTrialBalance((int) $conf->entity, $dateFrom, $dateTo, $page, $pageSize, $sortfield, $sortorder);
+
+		return array(
+			'data' => $this->serializer->serializeTrialBalanceList($result['rows']),
+			'meta' => array(
+				'paging' => RestplusListQuery::buildPaging(
+					$page,
+					$pageSize,
+					$result['total'],
+					$this->listBaseUrl('v1/accounting/trial-balance'),
+					$this->currentListParams(array('date_from', 'date_to', 'sortfield', 'sortorder', 'pageSize'))
+				),
+				'totals' => $result['totals'],
+			),
+		);
 	}
 
 	/**
