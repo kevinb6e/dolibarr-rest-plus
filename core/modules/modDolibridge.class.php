@@ -1,0 +1,188 @@
+<?php
+/* Copyright (C) 2026		Kevin Bataille		<kevin.bataille@cyanet.fr>
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program. If not, see <https://www.gnu.org/licenses/>.
+ */
+
+/**
+ * \defgroup   dolibridge     Module Dolibridge
+ * \brief      Dolibridge module descriptor.
+ *
+ * \file       htdocs/custom/dolibridge/core/modules/modDolibridge.class.php
+ * \ingroup    dolibridge
+ * \brief      Description and activation file for module Dolibridge
+ */
+
+declare(strict_types=1);
+
+include_once DOL_DOCUMENT_ROOT.'/core/modules/DolibarrModules.class.php';
+require_once DOL_DOCUMENT_ROOT . '/core/lib/functions.lib.php';
+
+/**
+ * Description and activation class for module Dolibridge
+ */
+class modDolibridge extends DolibarrModules
+{
+	/**
+	 * Constructor. Define names, constants, directories, boxes, permissions
+	 *
+	 * @param DoliDB $db Database handler
+	 */
+	public function __construct($db)
+	{
+		global $conf, $langs;
+
+		$this->db = $db;
+
+		// Id for module (must be unique).
+		// Reserved on https://wiki.dolibarr.org/index.php/List_of_modules_id
+		// Range 145330-145349. See issue #02 for reservation status.
+		$this->numero = 145330;
+
+		// Key text used to identify module (for permissions, menus, etc...)
+		$this->rights_class = 'dolibridge';
+
+		// Family can be 'base' (core modules),'crm','financial','hr','projects','products','ecm','technic' (transverse modules),'interface' (link with external tools),'other','...'
+		$this->family = "interface";
+
+		// Module position in the family on 2 digits ('01', '10', '20', ...)
+		$this->module_position = '90';
+
+		// Module label (no space allowed), used if translation string 'ModuleDolibridgeName' not found
+		$this->name = preg_replace('/^mod/i', '', get_class($this));
+
+		// Module description, used if translation string 'ModuleDolibridgeDesc' not found
+		$this->description = "DolibridgeDescription";
+		$this->descriptionlong = "Signed webhooks, fixed invoice create with nested lines, idempotency keys, and raw document download for the Dolibarr REST API.";
+
+		// Author
+		$this->editor_name = 'Kevin Bataille';
+		$this->editor_url = 'https://github.com/kevinb6e/dolibarr-api-bridge';
+
+		// Possible values for version are: 'development', 'experimental', 'dolibarr', 'dolibarr_deprecated', 'experimental_deprecated' or a version string like 'x.y.z'
+		$this->version = '1.0.0';
+
+		// Key used in llx_const table to save module status enabled/disabled
+		$this->const_name = 'MAIN_MODULE_'.dol_strtoupper($this->name);
+
+		// Name of image file used for this module
+		$this->picto = 'generic';
+
+		// Define some features supported by module
+		$this->module_parts = array(
+			'triggers' => 1,       // Module has its own trigger directory (core/triggers)
+			'login' => 0,
+			'substitutions' => 0,
+			'menus' => 0,
+			'tpl' => 0,
+			'barcode' => 0,
+			'models' => 0,
+			'printing' => 0,
+			'theme' => 0,
+			'css' => array(),
+			'js' => array(),
+			'hooks' => array(),
+			'moduleforexternal' => 0,
+			'websitetemplates' => 0,
+			'captcha' => 0
+		);
+
+		// Data directories to create when module is enabled
+		$this->dirs = array(
+			"/dolibridge/temp",
+		);
+
+		// Config pages (admin setup)
+		$this->config_page_url = array("setup.php@dolibridge");
+
+		// Dependencies
+		$this->hidden = false;
+		$this->depends = array('modApi'); // Requires Dolibarr API module
+		$this->requiredby = array();
+		$this->conflictwith = array();
+		$this->langfiles = array("dolibridge@dolibridge");
+		$this->phpmin = array(8, 1);
+		$this->need_dolibarr_version = array(20, 0);
+		$this->lastupdates = '2026-12-20';
+		$this->forcelangdir = array('dolibridge');
+
+		// Constants deployed at module enable
+		$this->const = array();
+
+		// Cron jobs (registered at module enable)
+		$this->cronjobs = array(
+			// Delivery worker — picks pending webhook deliveries and sends them
+			// Uncommented in ticket #10 when the delivery worker is implemented.
+			// 0 => array(
+			// 	'label' => 'DolibridgeWebhookDelivery',
+			// 	'jobtype' => 'method',
+			// 	'class' => '/dolibridge/class/webhookdelivery.class.php',
+			// 	'objectname' => 'WebhookDelivery',
+			// 	'methodename' => 'run',
+			// 	'frequency' => 5,
+			// 	'unitfrequency' => 60, // every 5 minutes
+			// 	'status' => 1,
+			// 	'test' => 'isModEnabled("dolibridge")',
+			// 	'priority' => 50,
+			// ),
+		);
+
+		// Module rights (permissions)
+		$this->rights = array();
+		// Bridge endpoints reuse core rights (facture->creer, etc.) — no new endpoint rights in v1.
+		// Admin UI is gated by $user->admin.
+	}
+
+	/**
+	 * Function called when module is enabled.
+	 * Creates tables, directories, and constants.
+	 *
+	 * @param string $options Options when enabling module ('', 'noboxes')
+	 * @return int             1 if OK, 0 if KO
+	 */
+	public function init($options = '')
+	{
+		global $conf, $langs;
+
+		// Create module data directories
+		if (!is_dir($conf->dolibarr_main_data_root . '/dolibridge')) {
+			dol_mkdir($conf->dolibarr_main_data_root . '/dolibridge');
+		}
+		if (!is_dir($conf->dolibarr_main_data_root . '/dolibridge/temp')) {
+			dol_mkdir($conf->dolibarr_main_data_root . '/dolibridge/temp');
+		}
+
+		// SQL tables are created in later tickets (webhook schema in #08, idempotency in #07).
+		// This ticket creates no tables — strictly additive invariant.
+
+		return $this->_init(array(), $options);
+	}
+
+	/**
+	 * Function called when module is disabled.
+	 * Removes data directories and constants. Never drops tables.
+	 *
+	 * @param string $options Options when disabling module ('', 'noboxes')
+	 * @return int             1 if OK, 0 if KO
+	 */
+	public function remove($options = '')
+	{
+		global $conf;
+
+		// Never drop tables on disable — data preservation invariant.
+		// Directories are left in place; they carry no behavioral trace.
+
+		return $this->_remove(array(), $options);
+	}
+}
