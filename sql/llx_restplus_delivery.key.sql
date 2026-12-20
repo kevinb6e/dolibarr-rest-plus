@@ -14,16 +14,9 @@
 -- along with this program. If not, see https://www.gnu.org/licenses/.
 
 
-CREATE TABLE llx_dolibridge_delivery(
-	rowid INTEGER AUTO_INCREMENT PRIMARY KEY,
-	fk_event VARCHAR(64) NOT NULL,
-	fk_target INTEGER NOT NULL,
-	status VARCHAR(16) DEFAULT 'pending' NOT NULL,
-	attempts INTEGER DEFAULT 0 NOT NULL,
-	next_attempt_at DATETIME,
-	last_http_code INTEGER,
-	last_error VARCHAR(255),
-	last_attempt_at DATETIME,
-	date_creation DATETIME NOT NULL,
-	tms TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
-) ENGINE=innodb;
+-- One delivery per event and target. The database rejects duplicates, so a
+-- retried trigger cannot enqueue the same receiver twice.
+ALTER TABLE llx_restplus_delivery ADD UNIQUE INDEX uk_restplus_delivery_event_target (fk_event, fk_target);
+-- The delivery cron scans pending rows due now, so both columns index together.
+ALTER TABLE llx_restplus_delivery ADD INDEX idx_restplus_delivery_status_next (status, next_attempt_at);
+ALTER TABLE llx_restplus_delivery ADD INDEX idx_restplus_delivery_target (fk_target);

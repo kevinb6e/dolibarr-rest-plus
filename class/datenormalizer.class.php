@@ -18,12 +18,12 @@
 declare(strict_types=1);
 
 /**
- * Date normalization for the Dolibridge API boundary.
+ * Date normalization for the Restplus API boundary.
  *
  * The class name carries the module prefix because Dolibarr loads module code
  * in the shared global namespace, where a generic name could collide.
  */
-class DolibridgeDateNormalizer
+class RestplusDateNormalizer
 {
 	/**
 	 * Convert any accepted input to an ISO 8601 UTC string.

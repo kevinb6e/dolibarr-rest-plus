@@ -20,7 +20,7 @@ declare(strict_types=1);
 use PHPUnit\Framework\TestCase;
 
 /**
- * Unit tests for DolibridgeIdempotency pure decision logic.
+ * Unit tests for RestplusIdempotency pure decision logic.
  *
  * No database. No Dolibarr. The hashing, TTL, and decision rules are static
  * pure functions, so every idempotency acceptance rule is checked here.
@@ -33,25 +33,25 @@ final class IdempotencyTest extends TestCase
 
 	public function testTtlIsTwentyFourHours(): void
 	{
-		$this->assertSame(86400, DolibridgeIdempotency::TTL_SECONDS);
+		$this->assertSame(86400, RestplusIdempotency::TTL_SECONDS);
 	}
 
 	public function testHashKeyIsSha256OfRawKey(): void
 	{
-		$this->assertSame(hash('sha256', 'cf0b6e47-3d1a'), DolibridgeIdempotency::hashKey('cf0b6e47-3d1a'));
-		$this->assertSame(64, strlen(DolibridgeIdempotency::hashKey('cf0b6e47-3d1a')));
+		$this->assertSame(hash('sha256', 'cf0b6e47-3d1a'), RestplusIdempotency::hashKey('cf0b6e47-3d1a'));
+		$this->assertSame(64, strlen(RestplusIdempotency::hashKey('cf0b6e47-3d1a')));
 	}
 
 	public function testHashKeyDiffersPerKey(): void
 	{
-		$this->assertNotSame(DolibridgeIdempotency::hashKey('key-a'), DolibridgeIdempotency::hashKey('key-b'));
+		$this->assertNotSame(RestplusIdempotency::hashKey('key-a'), RestplusIdempotency::hashKey('key-b'));
 	}
 
 	public function testHashRequestIsSha256OfJsonPayload(): void
 	{
 		$data = ['socid' => 7, 'lines' => [['desc' => 'x', 'subprice' => 1999]]];
 
-		$this->assertSame(hash('sha256', json_encode($data)), DolibridgeIdempotency::hashRequest($data));
+		$this->assertSame(hash('sha256', json_encode($data)), RestplusIdempotency::hashRequest($data));
 	}
 
 	public function testHashRequestMatchesIdenticalPayloads(): void
@@ -60,57 +60,57 @@ final class IdempotencyTest extends TestCase
 		$first = ['socid' => 7, 'ref_client' => 'CMD-42'];
 		$retry = ['socid' => 7, 'ref_client' => 'CMD-42'];
 
-		$this->assertSame(DolibridgeIdempotency::hashRequest($first), DolibridgeIdempotency::hashRequest($retry));
+		$this->assertSame(RestplusIdempotency::hashRequest($first), RestplusIdempotency::hashRequest($retry));
 	}
 
 	public function testHashRequestDiffersOnDifferentPayload(): void
 	{
 		$this->assertNotSame(
-			DolibridgeIdempotency::hashRequest(['socid' => 7]),
-			DolibridgeIdempotency::hashRequest(['socid' => 8])
+			RestplusIdempotency::hashRequest(['socid' => 7]),
+			RestplusIdempotency::hashRequest(['socid' => 8])
 		);
 	}
 
 	public function testIsExpiredBeforeTtl(): void
 	{
-		$this->assertFalse(DolibridgeIdempotency::isExpired(self::NOW - 86399, self::NOW));
-		$this->assertFalse(DolibridgeIdempotency::isExpired(self::NOW, self::NOW));
+		$this->assertFalse(RestplusIdempotency::isExpired(self::NOW - 86399, self::NOW));
+		$this->assertFalse(RestplusIdempotency::isExpired(self::NOW, self::NOW));
 	}
 
 	public function testIsExpiredAtTtlBoundary(): void
 	{
 		// A key exactly 24h old already counts as new, so clock skew between
 		// server nodes cannot resurrect a stale key or block a legit retry.
-		$this->assertTrue(DolibridgeIdempotency::isExpired(self::NOW - 86400, self::NOW));
-		$this->assertTrue(DolibridgeIdempotency::isExpired(self::NOW - 90000, self::NOW));
+		$this->assertTrue(RestplusIdempotency::isExpired(self::NOW - 86400, self::NOW));
+		$this->assertTrue(RestplusIdempotency::isExpired(self::NOW - 90000, self::NOW));
 	}
 
 	public function testIsExpiredAcceptsAnExplicitTtl(): void
 	{
 		// The admin tunes the TTL through a constant, the boundary math stays the same.
-		$this->assertTrue(DolibridgeIdempotency::isExpired(self::NOW - 60, self::NOW, 30));
-		$this->assertFalse(DolibridgeIdempotency::isExpired(self::NOW - 60, self::NOW, 120));
-		$this->assertTrue(DolibridgeIdempotency::isExpired(self::NOW - 120, self::NOW, 120));
+		$this->assertTrue(RestplusIdempotency::isExpired(self::NOW - 60, self::NOW, 30));
+		$this->assertFalse(RestplusIdempotency::isExpired(self::NOW - 60, self::NOW, 120));
+		$this->assertTrue(RestplusIdempotency::isExpired(self::NOW - 120, self::NOW, 120));
 	}
 
 	public function testDecideAcceptsAnExplicitTtl(): void
 	{
 		$row = $this->row(['date_creation' => self::NOW - 60]);
 
-		$this->assertSame(DolibridgeIdempotency::STATUS_NEW, DolibridgeIdempotency::decide($row, 'abc', self::NOW, 30));
-		$this->assertSame(DolibridgeIdempotency::STATUS_REPLAY, DolibridgeIdempotency::decide($row, 'abc', self::NOW, 120));
+		$this->assertSame(RestplusIdempotency::STATUS_NEW, RestplusIdempotency::decide($row, 'abc', self::NOW, 30));
+		$this->assertSame(RestplusIdempotency::STATUS_REPLAY, RestplusIdempotency::decide($row, 'abc', self::NOW, 120));
 	}
 
 	public function testTtlSecondsFallsBackToCodeDefaultWithoutConf(): void
 	{
 		// The unit suite runs without $conf, so the code default must apply.
-		$this->assertSame(86400, DolibridgeIdempotency::ttlSeconds());
-		$this->assertSame(DolibridgeIdempotency::TTL_SECONDS, DolibridgeSettings::DEFAULT_IDEMPOTENCY_TTL);
+		$this->assertSame(86400, RestplusIdempotency::ttlSeconds());
+		$this->assertSame(RestplusIdempotency::TTL_SECONDS, RestplusSettings::DEFAULT_IDEMPOTENCY_TTL);
 	}
 
 	public function testDecideUnknownKeyIsNew(): void
 	{
-		$this->assertSame(DolibridgeIdempotency::STATUS_NEW, DolibridgeIdempotency::decide(null, 'abc', self::NOW));
+		$this->assertSame(RestplusIdempotency::STATUS_NEW, RestplusIdempotency::decide(null, 'abc', self::NOW));
 	}
 
 	public function testDecideExpiredRowIsNewEvenWithStoredResponse(): void
@@ -118,14 +118,14 @@ final class IdempotencyTest extends TestCase
 		// TTL wins over the stored answer, so an old key never replays stale data.
 		$row = $this->row(['date_creation' => self::NOW - 90000]);
 
-		$this->assertSame(DolibridgeIdempotency::STATUS_NEW, DolibridgeIdempotency::decide($row, 'abc', self::NOW));
+		$this->assertSame(RestplusIdempotency::STATUS_NEW, RestplusIdempotency::decide($row, 'abc', self::NOW));
 	}
 
 	public function testDecideMatchingHashWithResponseIsReplay(): void
 	{
 		$row = $this->row(['date_creation' => self::NOW - 60]);
 
-		$this->assertSame(DolibridgeIdempotency::STATUS_REPLAY, DolibridgeIdempotency::decide($row, 'abc', self::NOW));
+		$this->assertSame(RestplusIdempotency::STATUS_REPLAY, RestplusIdempotency::decide($row, 'abc', self::NOW));
 	}
 
 	public function testDecideMatchingHashWithoutResponseIsConcurrent(): void
@@ -133,14 +133,14 @@ final class IdempotencyTest extends TestCase
 		// A claimed key without a response means another request is still running.
 		$row = $this->row(['response_code' => null, 'response_body' => null, 'date_creation' => self::NOW - 60]);
 
-		$this->assertSame(DolibridgeIdempotency::STATUS_CONCURRENT, DolibridgeIdempotency::decide($row, 'abc', self::NOW));
+		$this->assertSame(RestplusIdempotency::STATUS_CONCURRENT, RestplusIdempotency::decide($row, 'abc', self::NOW));
 	}
 
 	public function testDecideDifferentHashIsMismatch(): void
 	{
 		$row = $this->row(['date_creation' => self::NOW - 60]);
 
-		$this->assertSame(DolibridgeIdempotency::STATUS_MISMATCH, DolibridgeIdempotency::decide($row, 'def', self::NOW));
+		$this->assertSame(RestplusIdempotency::STATUS_MISMATCH, RestplusIdempotency::decide($row, 'def', self::NOW));
 	}
 
 	public function testDecideMismatchWinsOverConcurrent(): void
@@ -149,7 +149,7 @@ final class IdempotencyTest extends TestCase
 		// even while the original request is still running.
 		$row = $this->row(['response_code' => null, 'response_body' => null, 'date_creation' => self::NOW - 60]);
 
-		$this->assertSame(DolibridgeIdempotency::STATUS_MISMATCH, DolibridgeIdempotency::decide($row, 'def', self::NOW));
+		$this->assertSame(RestplusIdempotency::STATUS_MISMATCH, RestplusIdempotency::decide($row, 'def', self::NOW));
 	}
 
 	public function testDecideExpiredRowWithDifferentHashIsNew(): void
@@ -157,7 +157,7 @@ final class IdempotencyTest extends TestCase
 		// Expiry is evaluated first, so a stale row never triggers a 422.
 		$row = $this->row(['date_creation' => self::NOW - 90000]);
 
-		$this->assertSame(DolibridgeIdempotency::STATUS_NEW, DolibridgeIdempotency::decide($row, 'def', self::NOW));
+		$this->assertSame(RestplusIdempotency::STATUS_NEW, RestplusIdempotency::decide($row, 'def', self::NOW));
 	}
 
 	/**

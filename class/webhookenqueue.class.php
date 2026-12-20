@@ -20,14 +20,14 @@ declare(strict_types=1);
 require_once __DIR__.'/serializer.class.php';
 
 /**
- * Webhook event enqueue helper for the Dolibridge module.
+ * Webhook event enqueue helper for the Restplus module.
  *
  * Triggers run inside the business object transaction, so this helper only
  * inserts queue rows and never performs HTTP. The delivery cron reads the
  * queue later, outside any transaction. Pure methods stay free of Dolibarr
  * dependencies so the unit suite runs without an install.
  */
-class DolibridgeWebhookEnqueue
+class RestplusWebhookEnqueue
 {
 	public const EVENT_INVOICE_CREATED = 'invoice.created';
 	public const EVENT_INVOICE_UPDATED = 'invoice.updated';
@@ -91,20 +91,20 @@ class DolibridgeWebhookEnqueue
 	protected $db;
 
 	/**
-	 * @var DolibridgeSerializer Shared whitelist serializer, one whitelist feeds both surfaces
+	 * @var RestplusSerializer Shared whitelist serializer, one whitelist feeds both surfaces
 	 */
-	private DolibridgeSerializer $serializer;
+	private RestplusSerializer $serializer;
 
 	/**
 	 * Constructor.
 	 *
 	 * @param DoliDB|null $db Database handler, null when only pure methods are used
-	 * @param DolibridgeSerializer|null $serializer Optional serializer override for tests
+	 * @param RestplusSerializer|null $serializer Optional serializer override for tests
 	 */
-	public function __construct($db = null, ?DolibridgeSerializer $serializer = null)
+	public function __construct($db = null, ?RestplusSerializer $serializer = null)
 	{
 		$this->db = $db;
-		$this->serializer = $serializer ?? new DolibridgeSerializer();
+		$this->serializer = $serializer ?? new RestplusSerializer();
 	}
 
 	/**
@@ -160,7 +160,7 @@ class DolibridgeWebhookEnqueue
 		return [
 			'id' => $eventId ?? $this->generateEventId(),
 			'type' => $eventType,
-			'created' => DolibridgeDateNormalizer::toIso8601($created ?? time()),
+			'created' => RestplusDateNormalizer::toIso8601($created ?? time()),
 			'data' => ['object' => $this->serializeForEvent($eventType, $object)],
 		];
 	}
@@ -222,8 +222,8 @@ class DolibridgeWebhookEnqueue
 		return [
 			'id' => $eventId ?? $this->generateEventId(),
 			'type' => self::EVENT_PING,
-			'created' => DolibridgeDateNormalizer::toIso8601($created ?? time()),
-			'data' => ['object' => ['message' => 'Dolibridge test ping']],
+			'created' => RestplusDateNormalizer::toIso8601($created ?? time()),
+			'data' => ['object' => ['message' => 'Restplus test ping']],
 		];
 	}
 
@@ -253,7 +253,7 @@ class DolibridgeWebhookEnqueue
 		$envelope = $this->buildEnvelope($eventType, $object, $eventId, $now);
 		$payload = json_encode($envelope);
 
-		$sql = 'INSERT INTO '.$this->db->prefix().'dolibridge_event (event_id, entity, type, payload, date_creation)';
+		$sql = 'INSERT INTO '.$this->db->prefix().'restplus_event (event_id, entity, type, payload, date_creation)';
 		$sql .= " VALUES ('".$this->db->escape($eventId)."', ".((int) $conf->entity);
 		$sql .= ", '".$this->db->escape($eventType)."', '".$this->db->escape($payload)."', '".$this->db->idate($now)."')";
 		if (!$this->db->query($sql)) {
@@ -261,7 +261,7 @@ class DolibridgeWebhookEnqueue
 		}
 
 		foreach ($targetIds as $targetId) {
-			$sql = 'INSERT INTO '.$this->db->prefix().'dolibridge_delivery';
+			$sql = 'INSERT INTO '.$this->db->prefix().'restplus_delivery';
 			$sql .= ' (fk_event, fk_target, status, attempts, next_attempt_at, date_creation)';
 			$sql .= " VALUES ('".$this->db->escape($eventId)."', ".((int) $targetId);
 			$sql .= ", '".$this->db->escape(self::STATUS_PENDING)."', 0, '".$this->db->idate($now)."', '".$this->db->idate($now)."')";
@@ -287,7 +287,7 @@ class DolibridgeWebhookEnqueue
 	 */
 	public function enqueuePing(int $targetId, int $entity): array
 	{
-		$sql = 'SELECT rowid FROM '.$this->db->prefix().'dolibridge_target';
+		$sql = 'SELECT rowid FROM '.$this->db->prefix().'restplus_target';
 		$sql .= ' WHERE rowid = '.((int) $targetId).' AND entity = '.((int) $entity);
 
 		$resql = $this->db->query($sql);
@@ -302,14 +302,14 @@ class DolibridgeWebhookEnqueue
 		$eventId = $this->generateEventId();
 		$payload = json_encode($this->buildPingEnvelope($eventId, $now));
 
-		$sql = 'INSERT INTO '.$this->db->prefix().'dolibridge_event (event_id, entity, type, payload, date_creation)';
+		$sql = 'INSERT INTO '.$this->db->prefix().'restplus_event (event_id, entity, type, payload, date_creation)';
 		$sql .= " VALUES ('".$this->db->escape($eventId)."', ".((int) $entity);
 		$sql .= ", '".$this->db->escape(self::EVENT_PING)."', '".$this->db->escape($payload)."', '".$this->db->idate($now)."')";
 		if (!$this->db->query($sql)) {
 			throw new RuntimeException('Failed to insert ping event: '.$this->db->lasterror());
 		}
 
-		$sql = 'INSERT INTO '.$this->db->prefix().'dolibridge_delivery';
+		$sql = 'INSERT INTO '.$this->db->prefix().'restplus_delivery';
 		$sql .= ' (fk_event, fk_target, status, attempts, next_attempt_at, date_creation)';
 		$sql .= " VALUES ('".$this->db->escape($eventId)."', ".((int) $targetId);
 		$sql .= ", '".$this->db->escape(self::STATUS_PENDING)."', 0, '".$this->db->idate($now)."', '".$this->db->idate($now)."')";
@@ -319,7 +319,7 @@ class DolibridgeWebhookEnqueue
 
 		return array(
 			'event_id' => $eventId,
-			'delivery_rowid' => (int) $this->db->last_insert_id($this->db->prefix().'dolibridge_delivery'),
+			'delivery_rowid' => (int) $this->db->last_insert_id($this->db->prefix().'restplus_delivery'),
 		);
 	}
 
@@ -333,8 +333,8 @@ class DolibridgeWebhookEnqueue
 	{
 		global $conf;
 
-		$sql = 'SELECT t.rowid FROM '.$this->db->prefix().'dolibridge_target t';
-		$sql .= ' INNER JOIN '.$this->db->prefix().'dolibridge_target_event te ON te.fk_target = t.rowid';
+		$sql = 'SELECT t.rowid FROM '.$this->db->prefix().'restplus_target t';
+		$sql .= ' INNER JOIN '.$this->db->prefix().'restplus_target_event te ON te.fk_target = t.rowid';
 		$sql .= " WHERE te.event_type = '".$this->db->escape($eventType)."'";
 		$sql .= ' AND t.active = 1 AND t.entity = '.((int) $conf->entity);
 

@@ -16,8 +16,8 @@
  */
 
 /**
- * \file    dolibridge/admin/targets.php
- * \ingroup dolibridge
+ * \file    restplus/admin/targets.php
+ * \ingroup restplus
  * \brief   Webhook target management: list, create, edit, delete, secret rotation.
  */
 
@@ -43,7 +43,7 @@ require_once DOL_DOCUMENT_ROOT.'/core/class/html.form.class.php';
 require_once __DIR__.'/../class/targetadmin.class.php';
 require_once __DIR__.'/../class/deliveryworker.class.php';
 
-$langs->loadLangs(array("admin", "dolibridge@dolibridge"));
+$langs->loadLangs(array("admin", "restplus@restplus"));
 
 // Access control: admin only, targets hold delivery secrets
 if (!$user->admin) {
@@ -53,7 +53,7 @@ if (!$user->admin) {
 $action = GETPOST('action', 'aZ09');
 $id = GETPOSTINT('id');
 
-$targetAdmin = new DolibridgeTargetAdmin($db);
+$targetAdmin = new RestplusTargetAdmin($db);
 $form = new Form($db);
 
 /*
@@ -67,7 +67,7 @@ if ($action === 'add' || $action === 'update') {
 
 	$error = $targetAdmin->validateLabel($label);
 	if ($error === null && !$targetAdmin->isValidTargetUrl($url)) {
-		$error = 'DolibridgeErrorBadUrl';
+		$error = 'RestplusErrorBadUrl';
 	}
 
 	if ($error !== null) {
@@ -80,12 +80,12 @@ if ($action === 'add' || $action === 'update') {
 			$secret = $targetAdmin->generateSecret();
 		}
 		$targetAdmin->createTarget($conf->entity, $label, $url, $secret, $active);
-		setEventMessages($langs->trans('DolibridgeTargetCreated'), null, 'mesgs');
+		setEventMessages($langs->trans('RestplusTargetCreated'), null, 'mesgs');
 		header('Location: '.$_SERVER['PHP_SELF']);
 		exit;
 	} else {
 		$targetAdmin->updateTarget($id, $conf->entity, $label, $url, $active);
-		setEventMessages($langs->trans('DolibridgeTargetUpdated'), null, 'mesgs');
+		setEventMessages($langs->trans('RestplusTargetUpdated'), null, 'mesgs');
 		header('Location: '.$_SERVER['PHP_SELF']);
 		exit;
 	}
@@ -95,14 +95,14 @@ if ($action === 'regenerate' && $id > 0) {
 	$newSecret = $targetAdmin->regenerateSecret($id, $conf->entity);
 	// The secret is stored masked in lists, so this message is the only
 	// moment the admin can copy the new value.
-	setEventMessages($langs->trans('DolibridgeSecretRegenerated', $newSecret), null, 'warnings');
+	setEventMessages($langs->trans('RestplusSecretRegenerated', $newSecret), null, 'warnings');
 	header('Location: '.$_SERVER['PHP_SELF'].'?action=edit&id='.$id);
 	exit;
 }
 
 if ($action === 'delete' && GETPOST('confirm', 'alpha') === 'yes' && $id > 0) {
 	$targetAdmin->deleteTarget($id, $conf->entity);
-	setEventMessages($langs->trans('DolibridgeTargetDeleted'), null, 'mesgs');
+	setEventMessages($langs->trans('RestplusTargetDeleted'), null, 'mesgs');
 	header('Location: '.$_SERVER['PHP_SELF']);
 	exit;
 }
@@ -110,19 +110,19 @@ if ($action === 'delete' && GETPOST('confirm', 'alpha') === 'yes' && $id > 0) {
 if ($action === 'ping' && $id > 0) {
 	$target = $targetAdmin->fetchTarget($id, $conf->entity);
 	if ($target === null) {
-		setEventMessages($langs->trans('DolibridgePingTargetNotFound'), null, 'errors');
+		setEventMessages($langs->trans('RestplusPingTargetNotFound'), null, 'errors');
 	} else {
 		try {
-			$enqueue = new DolibridgeWebhookEnqueue($db);
+			$enqueue = new RestplusWebhookEnqueue($db);
 			$ping = $enqueue->enqueuePing($id, $conf->entity);
 			// The worker sends the ping like any other delivery, so the
 			// signature and the attempt log stay identical to real events.
-			$worker = new DolibridgeDeliveryWorker($db);
+			$worker = new RestplusDeliveryWorker($db);
 			$result = $worker->sendNow($ping['delivery_rowid']);
-			if ($result['status'] === DolibridgeDeliveryWorker::STATUS_SENT) {
-				setEventMessages($langs->trans('DolibridgePingSent', $result['http_code']), null, 'mesgs');
+			if ($result['status'] === RestplusDeliveryWorker::STATUS_SENT) {
+				setEventMessages($langs->trans('RestplusPingSent', $result['http_code']), null, 'mesgs');
 			} else {
-				setEventMessages($langs->trans('DolibridgePingFailed', (string) $result['error']), null, 'errors');
+				setEventMessages($langs->trans('RestplusPingFailed', (string) $result['error']), null, 'errors');
 			}
 		} catch (RuntimeException $e) {
 			setEventMessages($e->getMessage(), null, 'errors');
@@ -152,22 +152,22 @@ $formUrl = $posted ? GETPOST('url', 'alphanohtml') : ($editTarget ? $editTarget-
 $formActive = $posted ? (GETPOST('active', 'alphanohtml') ? true : false) : ($editTarget ? (bool) $editTarget->active : true);
 
 $help_url = '';
-$page_name = 'DolibridgeTargets';
+$page_name = 'RestplusTargets';
 
 llxHeader('', $langs->trans($page_name), $help_url);
 
 $linkback = '<a href="'.DOL_URL_ROOT.'/admin/modules.php?restore_lastsearch_values=1">'.$langs->trans('BackToModuleList').'</a>';
 print load_fiche_titre($langs->trans($page_name), $linkback, 'title_setup');
 
-print '<a href="setup.php">'.$langs->trans('DolibridgeSetup').'</a> &nbsp; | &nbsp; ';
-print '<a href="deliveries.php">'.$langs->trans('DolibridgeDeliveries').'</a><br><br>';
+print '<a href="setup.php">'.$langs->trans('RestplusSetup').'</a> &nbsp; | &nbsp; ';
+print '<a href="deliveries.php">'.$langs->trans('RestplusDeliveries').'</a><br><br>';
 
 // Confirmation dialog for deletion, rendered before the list so the link targets it.
 if ($action === 'confirm_delete' && $id > 0) {
 	print $form->formconfirm(
 		$_SERVER['PHP_SELF'].'?id='.$id,
-		$langs->trans('DolibridgeTargetDelete'),
-		$langs->trans('DolibridgeTargetDeleteConfirm'),
+		$langs->trans('RestplusTargetDelete'),
+		$langs->trans('RestplusTargetDeleteConfirm'),
 		'delete',
 		'',
 		'yes',
@@ -179,16 +179,16 @@ $targets = $targetAdmin->listTargets($conf->entity);
 
 print '<table class="noborder centpercent">';
 print '<tr class="liste_titre">';
-print '<th>'.$langs->trans('DolibridgeTargetLabel').'</th>';
-print '<th>'.$langs->trans('DolibridgeTargetUrl').'</th>';
-print '<th class="center">'.$langs->trans('DolibridgeTargetActive').'</th>';
-print '<th class="center">'.$langs->trans('DolibridgeTargetEvents').'</th>';
-print '<th>'.$langs->trans('DolibridgeTargetSecret').'</th>';
+print '<th>'.$langs->trans('RestplusTargetLabel').'</th>';
+print '<th>'.$langs->trans('RestplusTargetUrl').'</th>';
+print '<th class="center">'.$langs->trans('RestplusTargetActive').'</th>';
+print '<th class="center">'.$langs->trans('RestplusTargetEvents').'</th>';
+print '<th>'.$langs->trans('RestplusTargetSecret').'</th>';
 print '<th class="center">'.$langs->trans('Action').'</th>';
 print '</tr>'."\n";
 
 if (empty($targets)) {
-	print '<tr class="oddeven"><td colspan="6" class="opacitymedium">'.$langs->trans('DolibridgeNoTarget').'</td></tr>'."\n";
+	print '<tr class="oddeven"><td colspan="6" class="opacitymedium">'.$langs->trans('RestplusNoTarget').'</td></tr>'."\n";
 }
 
 foreach ($targets as $target) {
@@ -210,7 +210,7 @@ foreach ($targets as $target) {
 	print '<input type="hidden" name="token" value="'.newToken().'">';
 	print '<input type="hidden" name="action" value="ping">';
 	print '<input type="hidden" name="id" value="'.((int) $target->rowid).'">';
-	print '<input type="submit" class="button small" value="'.$langs->trans('DolibridgeSendTestPing').'">';
+	print '<input type="submit" class="button small" value="'.$langs->trans('RestplusSendTestPing').'">';
 	print '</form>';
 	print '</td>';
 	print '</tr>'."\n";
@@ -224,7 +224,7 @@ print '</table>';
 $isEdit = ($action === 'edit' && $editTarget !== null);
 
 print '<br>';
-print load_fiche_titre($langs->trans($isEdit ? 'DolibridgeTargetEdit' : 'DolibridgeTargetNew'), '', '');
+print load_fiche_titre($langs->trans($isEdit ? 'RestplusTargetEdit' : 'RestplusTargetNew'), '', '');
 
 print '<form action="'.$_SERVER['PHP_SELF'].'" method="POST">';
 print '<input type="hidden" name="token" value="'.newToken().'">';
@@ -235,22 +235,22 @@ if ($isEdit) {
 
 print '<table class="noborder centpercent">';
 
-print '<tr class="liste_titre"><td>'.$langs->trans('DolibridgeTargetLabel').'</td><td>';
+print '<tr class="liste_titre"><td>'.$langs->trans('RestplusTargetLabel').'</td><td>';
 print '<input type="text" name="label" class="minwidth400" maxlength="255" value="'.dol_escape_htmltag($formLabel).'">';
 print '</td></tr>';
 
-print '<tr class="oddeven"><td>'.$langs->trans('DolibridgeTargetUrl').'</td><td>';
+print '<tr class="oddeven"><td>'.$langs->trans('RestplusTargetUrl').'</td><td>';
 print '<input type="text" name="url" class="minwidth400" value="'.dol_escape_htmltag($formUrl).'">';
 print '</td></tr>';
 
 if (!$isEdit) {
-	print '<tr class="oddeven"><td>'.$langs->trans('DolibridgeTargetSecret').'</td><td>';
+	print '<tr class="oddeven"><td>'.$langs->trans('RestplusTargetSecret').'</td><td>';
 	print '<input type="text" name="secret" class="minwidth400" value="">';
-	print ' <span class="opacitymedium">'.$langs->trans('DolibridgeSecretAutoHint').'</span>';
+	print ' <span class="opacitymedium">'.$langs->trans('RestplusSecretAutoHint').'</span>';
 	print '</td></tr>';
 }
 
-print '<tr class="oddeven"><td>'.$langs->trans('DolibridgeTargetActive').'</td><td>';
+print '<tr class="oddeven"><td>'.$langs->trans('RestplusTargetActive').'</td><td>';
 print '<input type="checkbox" name="active" value="1"'.($formActive ? ' checked' : '').'>';
 print '</td></tr>';
 
@@ -268,11 +268,11 @@ if ($isEdit) {
 	print '<input type="hidden" name="token" value="'.newToken().'">';
 	print '<input type="hidden" name="action" value="regenerate">';
 	print '<input type="hidden" name="id" value="'.((int) $editTarget->rowid).'">';
-	print '<input type="submit" class="button" value="'.$langs->trans('DolibridgeSecretRegenerate').'">';
+	print '<input type="submit" class="button" value="'.$langs->trans('RestplusSecretRegenerate').'">';
 	print '</form>';
-	print ' <span class="opacitymedium">'.$langs->trans('DolibridgeSecretEditHint').'</span>';
+	print ' <span class="opacitymedium">'.$langs->trans('RestplusSecretEditHint').'</span>';
 	print '<br><br>';
-	print '<a href="target_events.php?id='.((int) $editTarget->rowid).'">'.$langs->trans('DolibridgeEventSubscriptions').'</a>';
+	print '<a href="target_events.php?id='.((int) $editTarget->rowid).'">'.$langs->trans('RestplusEventSubscriptions').'</a>';
 }
 
 llxFooter();

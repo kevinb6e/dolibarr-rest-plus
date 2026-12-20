@@ -1,4 +1,4 @@
-# dolibarr-api-bridge
+# dolibarr-rest-plus
 
 Public Dolibarr module providing signed webhooks, fixed invoice create with nested lines,
 idempotency keys, and raw document download. Built for the Dolibarr community.
@@ -7,7 +7,7 @@ v1 scope: webhooks, create-with-lines, idempotency, raw download.
 v1.1 (planned): unified payments, credit notes.
 
 - **Module ID:** 145330 (planned — wiki reservation pending)
-- **Technical root:** `dolibridge` (directory, `modDolibridge`, API class `api_dolibridge`, URL root `/dolibridge/v1/`)
+- **Technical root:** `restplus` (directory, `modRestplus`, API class `api_restplus`, URL root `/restplus/v1/`)
 - **License:** GPL-3.0
 
 ## The problem
@@ -44,17 +44,17 @@ The CI matrix runs the lint suite on PHP 8.1 / 8.2 / 8.3. Only stable Dolibarr A
 
 ## Install
 
-The repo root **is** the module directory. Copy it into `htdocs/custom/dolibridge/` on your
+The repo root **is** the module directory. Copy it into `htdocs/custom/restplus/` on your
 Dolibarr server, then enable the module in **Home → Modules/Applications** (search
-"Dolibridge", module ID 145330).
+"Restplus", module ID 145330).
 
 ```bash
-cp -r dolibarr-api-bridge /var/www/html/htdocs/custom/dolibridge
-# then enable "Dolibridge" in Home → Modules/Applications
+cp -r dolibarr-rest-plus /var/www/html/htdocs/custom/restplus
+# then enable "Restplus" in Home → Modules/Applications
 ```
 
 Uninstalling leaves zero behavioral trace: the module only adds endpoints under
-`/dolibridge/v1/` and its own tables (`llx_dolibridge_*`).
+`/restplus/v1/` and its own tables (`llx_restplus_*`).
 
 ## Quick start
 
@@ -62,7 +62,7 @@ Uninstalling leaves zero behavioral trace: the module only adds endpoints under
 2. **Create an invoice with lines in one call:**
 
 ```bash
-curl -X POST https://example.com/api/index.php/dolibridge/v1/invoices \
+curl -X POST https://example.com/api/index.php/restplus/v1/invoices \
   -H "DOLAPIKEY: mykey" -H "Content-Type: application/json" \
   -d '{
     "socid": 7,
@@ -74,7 +74,7 @@ curl -X POST https://example.com/api/index.php/dolibridge/v1/invoices \
 # → 201 with the full serialized invoice, lines included
 ```
 
-3. **Register a webhook target** in the module admin page (**Home → Modules → Dolibridge →
+3. **Register a webhook target** in the module admin page (**Home → Modules → Restplus →
    setup**): add a target URL, subscribe it to event types, then press **Send test ping**.
    The ping is delivered immediately and the result is shown inline.
 4. **Verify the signature** of the delivered ping with the PHP snippet from the
@@ -94,9 +94,9 @@ curl -X POST https://example.com/api/index.php/dolibridge/v1/invoices \
 
 ## Endpoint reference
 
-All endpoints live under `https://example.com/api/index.php/dolibridge/v1/`.
+All endpoints live under `https://example.com/api/index.php/restplus/v1/`.
 
-### POST /dolibridge/v1/invoices
+### POST /restplus/v1/invoices
 
 Creates an invoice with its lines in one call, atomically. Requires the same
 rights as core create (`facture->creer` plus thirdparty access).
@@ -111,7 +111,7 @@ rights as core create (`facture->creer` plus thirdparty access).
 - Honors the `Idempotency-Key` header (see the [idempotency guide](#idempotency-guide)).
 
 ```bash
-curl -X POST https://example.com/api/index.php/dolibridge/v1/invoices \
+curl -X POST https://example.com/api/index.php/restplus/v1/invoices \
   -H "DOLAPIKEY: mykey" -H "Content-Type: application/json" \
   -H "Idempotency-Key: 7f3a9c2e-create-invoice-42" \
   -d '{
@@ -123,7 +123,7 @@ curl -X POST https://example.com/api/index.php/dolibridge/v1/invoices \
   }'
 ```
 
-### GET /dolibridge/v1/invoices
+### GET /restplus/v1/invoices
 
 Lists invoices with paging, filtering, sorting and on demand embeds. Requires
 `facture->lire`. External users only see their own thirdparty.
@@ -140,13 +140,13 @@ Lists invoices with paging, filtering, sorting and on demand embeds. Requires
   and `nextUrl` are null at the edges.
 - A zero match list answers 200 with an empty `data` array.
 
-### GET /dolibridge/v1/invoices/{id}
+### GET /restplus/v1/invoices/{id}
 
 Returns one serialized invoice. `include=lines,thirdparty` embeds the
 requested relationships. 404 when the invoice does not exist, 403 when the
 API user cannot access it.
 
-### GET /dolibridge/v1/thirdparties
+### GET /restplus/v1/thirdparties
 
 Lists thirdparties with the same paging pattern. Requires `societe->lire`.
 
@@ -155,12 +155,12 @@ Lists thirdparties with the same paging pattern. Requires `societe->lire`.
 - No `include` on the list: embedding contacts would cost one query per row.
   Use the single read below.
 
-### GET /dolibridge/v1/thirdparties/{id}
+### GET /restplus/v1/thirdparties/{id}
 
 Returns one serialized thirdparty. `include=contacts` embeds its contacts.
 404 when the thirdparty does not exist, 403 when access is denied.
 
-### GET /dolibridge/v1/documents/download
+### GET /restplus/v1/documents/download
 
 Downloads a document as **raw bytes** with proper headers — a drop-in replacement
 for core's `GET /documents/download`, which returns a base64 JSON envelope.
@@ -175,11 +175,11 @@ path segment only.
   path traversal attempts), 404 (file not found).
 
 ```bash
-curl -o invoice.pdf "https://example.com/api/index.php/dolibridge/v1/documents/download?modulepart=facture&original_file=FA2412-0001/FA2412-0001.pdf" \
+curl -o invoice.pdf "https://example.com/api/index.php/restplus/v1/documents/download?modulepart=facture&original_file=FA2412-0001/FA2412-0001.pdf" \
   -H "DOLAPIKEY: mykey"
 ```
 
-### GET /dolibridge/v1/recurring-invoices
+### GET /restplus/v1/recurring-invoices
 
 Lists recurring invoices (templates) with the same paging pattern. Requires
 `facture->lire`. External users only see their own thirdparty.
@@ -191,12 +191,12 @@ Lists recurring invoices (templates) with the same paging pattern. Requires
 - Lines stay out of the list unless `include=lines` is requested.
 - Response: `{data: [...], meta: {paging: {...}}}` like the invoice list.
 
-### GET /dolibridge/v1/recurring-invoices/{id}
+### GET /restplus/v1/recurring-invoices/{id}
 
 Returns one serialized recurring invoice with its lines. 404 when the
 template does not exist, 403 when access is denied.
 
-### POST /dolibridge/v1/recurring-invoices
+### POST /restplus/v1/recurring-invoices
 
 Creates a recurring invoice with its lines in one call, atomically, and
 returns the full serialized resource (201). Requires `facture->creer` plus
@@ -218,14 +218,14 @@ thirdparty access. Honors `Idempotency-Key` like the invoice create.
 - Money fields are integer minor units, dates are liberal in and ISO 8601
   UTC out, like the invoice create.
 
-### PUT /dolibridge/v1/recurring-invoices/{id}
+### PUT /restplus/v1/recurring-invoices/{id}
 
 Updates a recurring invoice. Requires `facture->creer` plus access.
 Only the provided fields change. A provided `lines` array replaces the
 existing lines wholesale inside the same transaction. `BILLREC_MODIFY`
 fires once after every change, so one update produces one webhook event.
 
-### DELETE /dolibridge/v1/recurring-invoices/{id}
+### DELETE /restplus/v1/recurring-invoices/{id}
 
 Deletes a recurring invoice with its lines. Requires `facture->supprimer`
 plus access. Core `FactureRec::delete` is reused, so `BILLREC_DELETE`
@@ -268,12 +268,12 @@ shrink to identity fields (`id`, `ref`, `type`).
 
 Delivery is **at-least-once**: the same event can be delivered more than once (retries,
 manual replay from the delivery log). **Ordering is not guaranteed.** Receivers must
-deduplicate on the event `id` (also carried in the `X-Dolibridge-Event-Id` header),
+deduplicate on the event `id` (also carried in the `X-Restplus-Event-Id` header),
 which stays stable across retries.
 
 Failed deliveries retry on a backoff schedule, default `+5m / +30m / +2h / +8h / +24h`
-(constant `DOLIBRIDGE_RETRY_SCHEDULE`, default `300,1800,7200,28800,86400`), delivered by
-a cron running every 5 minutes by default (`DOLIBRIDGE_CRON_FREQUENCY`). Each attempt's
+(constant `RESTPLUS_RETRY_SCHEDULE`, default `300,1800,7200,28800,86400`), delivered by
+a cron running every 5 minutes by default (`RESTPLUS_CRON_FREQUENCY`). Each attempt's
 outcome is logged on the delivery row and visible in the admin delivery log, which also
 offers a manual **replay** button.
 
@@ -281,14 +281,14 @@ offers a manual **replay** button.
 
 Every delivery carries:
 
-- `X-Dolibridge-Signature: t=<unix timestamp>,v1=<64 hex chars>` — HMAC-SHA256 of
+- `X-Restplus-Signature: t=<unix timestamp>,v1=<64 hex chars>` — HMAC-SHA256 of
   `"<timestamp>.<raw body>"` with the target's secret.
-- `X-Dolibridge-Event-Id: <event id>` — stable across retries, use it to deduplicate.
+- `X-Restplus-Event-Id: <event id>` — stable across retries, use it to deduplicate.
 - `Content-Type: application/json`.
 
 Each target gets its own auto-generated secret at creation (masked in the list, rotatable).
 Receivers should reject timestamps older than a tolerance window (default 300 seconds,
-constant `DOLIBRIDGE_SIGNATURE_TOLERANCE`) to block replayed captures.
+constant `RESTPLUS_SIGNATURE_TOLERANCE`) to block replayed captures.
 
 ### Verifying signatures
 
@@ -298,11 +298,11 @@ in constant time:
 ```php
 <?php
 $secret = 'the-target-secret-from-the-admin-page';
-$header = $_SERVER['HTTP_X_DOLIBRIDGE_SIGNATURE'] ?? '';
+$header = $_SERVER['HTTP_X_RESTPLUS_SIGNATURE'] ?? '';
 
 if (!preg_match('/t=(\d+),v1=([0-9a-f]{64})/', $header, $m)) {
     http_response_code(400);
-    exit('Missing or malformed X-Dolibridge-Signature');
+    exit('Missing or malformed X-Restplus-Signature');
 }
 
 $timestamp = (int) $m[1];
@@ -323,12 +323,12 @@ if (!hash_equals($expected, $signature)) {
 }
 
 $event = json_decode($payload, true);
-// Deduplicate on $event['id'] (or the X-Dolibridge-Event-Id header): delivery is at-least-once.
+// Deduplicate on $event['id'] (or the X-Restplus-Event-Id header): delivery is at-least-once.
 ```
 
 ### Admin pages
 
-One setup page (**Home → Modules/Applications → Dolibridge → setup**), admin-only, three
+One setup page (**Home → Modules/Applications → Restplus → setup**), admin-only, three
 sections:
 
 1. **Targets** — CRUD (label, URL, active), secret lifecycle (auto-generated on create,
@@ -342,11 +342,11 @@ sections:
 
 | Constant | Default | Meaning |
 |----------|---------|---------|
-| `DOLIBRIDGE_CRON_FREQUENCY` | `5` | Delivery cron period, minutes |
-| `DOLIBRIDGE_RETRY_SCHEDULE` | `300,1800,7200,28800,86400` | Backoff delays in seconds between attempts |
-| `DOLIBRIDGE_TIMEOUT` | `10` | HTTP timeout per delivery attempt, seconds |
-| `DOLIBRIDGE_IDEMPOTENCY_TTL` | `86400` | Idempotency key lifetime, seconds |
-| `DOLIBRIDGE_SIGNATURE_TOLERANCE` | `300` | Accepted signature timestamp skew, seconds |
+| `RESTPLUS_CRON_FREQUENCY` | `5` | Delivery cron period, minutes |
+| `RESTPLUS_RETRY_SCHEDULE` | `300,1800,7200,28800,86400` | Backoff delays in seconds between attempts |
+| `RESTPLUS_TIMEOUT` | `10` | HTTP timeout per delivery attempt, seconds |
+| `RESTPLUS_IDEMPOTENCY_TTL` | `86400` | Idempotency key lifetime, seconds |
+| `RESTPLUS_SIGNATURE_TOLERANCE` | `300` | Accepted signature timestamp skew, seconds |
 
 ## Idempotency guide
 
@@ -356,20 +356,20 @@ create duplicates.
 - **Scope:** per (API user + endpoint route + key). The same key can be reused on different
   endpoints or by different API users without collision.
 - **Same key + same payload:** the stored response is replayed with header
-  `X-Dolibridge-Idempotent-Replay: true`. Safe to retry blindly.
+  `X-Restplus-Idempotent-Replay: true`. Safe to retry blindly.
 - **Same key + different payload:** 422 — the key was already used for another request.
   This detects the bug instead of corrupting state.
 - **Concurrent same key:** 409 — the first request is still in flight. Retry shortly.
-- **TTL:** 24 h by default (`DOLIBRIDGE_IDEMPOTENCY_TTL`). Expired rows are purged by cron.
+- **TTL:** 24 h by default (`RESTPLUS_IDEMPOTENCY_TTL`). Expired rows are purged by cron.
 
 The database decides: a unique index on `(user, endpoint, key_hash)` in
-`llx_dolibridge_idempotencykey` enforces the semantics, so they hold across PHP processes.
+`llx_restplus_idempotencykey` enforces the semantics, so they hold across PHP processes.
 
 ```bash
 # First attempt creates the invoice (201).
 # A retry with the same key and body replays the stored 201 with
-# X-Dolibridge-Idempotent-Replay: true — no duplicate invoice.
-curl -X POST https://example.com/api/index.php/dolibridge/v1/invoices \
+# X-Restplus-Idempotent-Replay: true — no duplicate invoice.
+curl -X POST https://example.com/api/index.php/restplus/v1/invoices \
   -H "DOLAPIKEY: mykey" -H "Content-Type: application/json" \
   -H "Idempotency-Key: order-4242" \
   -d '{"socid": 7, "lines": [{"desc": "Consulting", "subprice": 1999, "qty": 2, "tva_tx": 20}]}'
@@ -405,7 +405,7 @@ answers 404.
 
 ## Issues
 
-Implementation plan lives as [GitHub issues](https://github.com/kevinb6e/dolibarr-api-bridge/issues),
+Implementation plan lives as [GitHub issues](https://github.com/kevinb6e/dolibarr-rest-plus/issues),
 numbered #1–#13 in dependency order.
 
 ## License

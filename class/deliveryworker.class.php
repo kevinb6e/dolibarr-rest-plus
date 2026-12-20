@@ -20,16 +20,16 @@ declare(strict_types=1);
 require_once __DIR__.'/settings.class.php';
 
 /**
- * Delivery worker for the Dolibridge module.
+ * Delivery worker for the Restplus module.
  *
  * The cron job runs processDeliveries outside any database transaction,
  * because provider IO must never happen inside one. Pure decision methods
  * stay free of Dolibarr dependencies so the unit suite runs without an
- * install. Status values mirror the enum of llx_dolibridge_delivery.
+ * install. Status values mirror the enum of llx_restplus_delivery.
  * Timeout, retry schedule and max attempts are read from the module
  * constants at runtime, so admin changes apply without reactivation.
  */
-class DolibridgeDeliveryWorker
+class RestplusDeliveryWorker
 {
 	public const STATUS_PENDING = 'pending';
 	public const STATUS_SENT = 'sent';
@@ -61,7 +61,7 @@ class DolibridgeDeliveryWorker
 	}
 
 	/**
-	 * Compute the X-Dolibridge-Signature header value.
+	 * Compute the X-Restplus-Signature header value.
 	 *
 	 * The timestamp signs the payload, so a captured request stops verifying
 	 * once the receiver tolerance window passes. The scheme mirrors Stripe.
@@ -84,8 +84,8 @@ class DolibridgeDeliveryWorker
 	 */
 	public function retrySchedule(): array
 	{
-		return DolibridgeSettings::parseRetrySchedule(
-			DolibridgeSettings::globalString(DolibridgeSettings::RETRY_SCHEDULE, DolibridgeSettings::DEFAULT_RETRY_SCHEDULE)
+		return RestplusSettings::parseRetrySchedule(
+			RestplusSettings::globalString(RestplusSettings::RETRY_SCHEDULE, RestplusSettings::DEFAULT_RETRY_SCHEDULE)
 		);
 	}
 
@@ -101,7 +101,7 @@ class DolibridgeDeliveryWorker
 	 */
 	public function delayBeforeAttempt(int $attempt, ?array $schedule = null): int
 	{
-		return DolibridgeSettings::delayFromSchedule($schedule ?? $this->retrySchedule(), $attempt);
+		return RestplusSettings::delayFromSchedule($schedule ?? $this->retrySchedule(), $attempt);
 	}
 
 	/**
@@ -112,7 +112,7 @@ class DolibridgeDeliveryWorker
 	 */
 	public function maxAttempts(?array $schedule = null): int
 	{
-		return DolibridgeSettings::maxAttemptsForSchedule($schedule ?? $this->retrySchedule());
+		return RestplusSettings::maxAttemptsForSchedule($schedule ?? $this->retrySchedule());
 	}
 
 	/**
@@ -141,8 +141,8 @@ class DolibridgeDeliveryWorker
 	 */
 	public function timeout(): int
 	{
-		return DolibridgeSettings::sanitizeTimeout(
-			DolibridgeSettings::globalInt(DolibridgeSettings::TIMEOUT, 0)
+		return RestplusSettings::sanitizeTimeout(
+			RestplusSettings::globalInt(RestplusSettings::TIMEOUT, 0)
 		);
 	}
 
@@ -253,9 +253,9 @@ class DolibridgeDeliveryWorker
 	private function deliverySelectSql(): string
 	{
 		$sql = 'SELECT d.rowid, d.fk_event, d.fk_target, d.attempts, e.payload, t.url, t.secret';
-		$sql .= ' FROM '.$this->db->prefix().'dolibridge_delivery d';
-		$sql .= ' INNER JOIN '.$this->db->prefix().'dolibridge_event e ON e.event_id = d.fk_event';
-		$sql .= ' INNER JOIN '.$this->db->prefix().'dolibridge_target t ON t.rowid = d.fk_target';
+		$sql .= ' FROM '.$this->db->prefix().'restplus_delivery d';
+		$sql .= ' INNER JOIN '.$this->db->prefix().'restplus_event e ON e.event_id = d.fk_event';
+		$sql .= ' INNER JOIN '.$this->db->prefix().'restplus_target t ON t.rowid = d.fk_target';
 		return $sql;
 	}
 
@@ -294,7 +294,7 @@ class DolibridgeDeliveryWorker
 	private function readOutcome(int $rowid): array
 	{
 		$sql = 'SELECT status, attempts, last_http_code, last_error';
-		$sql .= ' FROM '.$this->db->prefix().'dolibridge_delivery';
+		$sql .= ' FROM '.$this->db->prefix().'restplus_delivery';
 		$sql .= ' WHERE rowid = '.((int) $rowid);
 
 		$resql = $this->db->query($sql);
@@ -329,9 +329,9 @@ class DolibridgeDeliveryWorker
 
 		$headers = array(
 			'Content-Type: application/json',
-			'X-Dolibridge-Signature: '.$signature,
+			'X-Restplus-Signature: '.$signature,
 			// Receivers deduplicate on this id, stable across every retry.
-			'X-Dolibridge-Event-Id: '.(string) $delivery->fk_event,
+			'X-Restplus-Event-Id: '.(string) $delivery->fk_event,
 		);
 
 		// Local receivers are refused unless the admin opts in, same flag as core webhooks.
@@ -396,7 +396,7 @@ class DolibridgeDeliveryWorker
 			$lastError = dol_trunc($lastError, 255);
 		}
 
-		$sql = 'UPDATE '.$this->db->prefix().'dolibridge_delivery SET';
+		$sql = 'UPDATE '.$this->db->prefix().'restplus_delivery SET';
 		$sql .= " status = '".$this->db->escape($status)."'";
 		$sql .= ', attempts = '.((int) $attempts);
 		$sql .= ', last_http_code = '.($httpCode > 0 ? $httpCode : 'NULL');
@@ -408,7 +408,7 @@ class DolibridgeDeliveryWorker
 		if (!$this->db->query($sql)) {
 			// A lost update would retry a delivered webhook, so fail loud in the cron log.
 			$this->error = 'Failed to update delivery '.((int) $delivery->rowid).': '.$this->db->lasterror();
-			dol_syslog('DolibridgeDeliveryWorker::recordAttempt '.$this->error, LOG_ERR);
+			dol_syslog('RestplusDeliveryWorker::recordAttempt '.$this->error, LOG_ERR);
 		}
 	}
 }

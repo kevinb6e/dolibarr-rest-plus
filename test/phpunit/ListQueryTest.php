@@ -21,7 +21,7 @@ use Luracast\Restler\RestException;
 use PHPUnit\Framework\TestCase;
 
 /**
- * Unit tests for DolibridgeListQuery.
+ * Unit tests for RestplusListQuery.
  *
  * No database. No Dolibarr. The class carries every list boundary rule
  * (include parsing, paging normalization, sort whitelist, status mapping,
@@ -37,14 +37,14 @@ final class ListQueryTest extends TestCase
 
 	public function testEmptyIncludeReturnsEmptyList(): void
 	{
-		$this->assertSame([], DolibridgeListQuery::parseInclude('', ['lines', 'thirdparty']));
+		$this->assertSame([], RestplusListQuery::parseInclude('', ['lines', 'thirdparty']));
 	}
 
 	public function testIncludeParsesCommaSeparatedValues(): void
 	{
 		$this->assertSame(
 			['lines', 'thirdparty'],
-			DolibridgeListQuery::parseInclude('lines,thirdparty', ['lines', 'thirdparty'])
+			RestplusListQuery::parseInclude('lines,thirdparty', ['lines', 'thirdparty'])
 		);
 	}
 
@@ -52,7 +52,7 @@ final class ListQueryTest extends TestCase
 	{
 		$this->assertSame(
 			['lines'],
-			DolibridgeListQuery::parseInclude(' lines , ,', ['lines', 'thirdparty'])
+			RestplusListQuery::parseInclude(' lines , ,', ['lines', 'thirdparty'])
 		);
 	}
 
@@ -60,7 +60,7 @@ final class ListQueryTest extends TestCase
 	{
 		// A typo in include must not silently return an unembedded resource.
 		try {
-			DolibridgeListQuery::parseInclude('lines,linez', ['lines', 'thirdparty']);
+			RestplusListQuery::parseInclude('lines,linez', ['lines', 'thirdparty']);
 			$this->fail('Expected RestException');
 		} catch (RestException $e) {
 			$this->assertSame(400, $e->getCode());
@@ -70,39 +70,39 @@ final class ListQueryTest extends TestCase
 
 	public function testNegativePageFallsBackToZero(): void
 	{
-		$this->assertSame(0, DolibridgeListQuery::normalizePage(-3));
-		$this->assertSame(2, DolibridgeListQuery::normalizePage(2));
+		$this->assertSame(0, RestplusListQuery::normalizePage(-3));
+		$this->assertSame(2, RestplusListQuery::normalizePage(2));
 	}
 
 	public function testPageSizeDefaultsWhenAbsentOrNonPositive(): void
 	{
 		// GETPOSTINT reads an absent parameter as 0, so 0 must mean the default.
-		$this->assertSame(100, DolibridgeListQuery::normalizePageSize(0));
-		$this->assertSame(100, DolibridgeListQuery::normalizePageSize(-5));
+		$this->assertSame(100, RestplusListQuery::normalizePageSize(0));
+		$this->assertSame(100, RestplusListQuery::normalizePageSize(-5));
 	}
 
 	public function testPageSizeAboveMaxIsClamped(): void
 	{
 		// An unbounded page size would let one request dump the whole table.
-		$this->assertSame(1000, DolibridgeListQuery::normalizePageSize(5000));
-		$this->assertSame(25, DolibridgeListQuery::normalizePageSize(25));
+		$this->assertSame(1000, RestplusListQuery::normalizePageSize(5000));
+		$this->assertSame(25, RestplusListQuery::normalizePageSize(25));
 	}
 
 	public function testSortfieldMapsWhitelistedNameToSqlColumn(): void
 	{
-		$this->assertSame('t.ref', DolibridgeListQuery::normalizeSortfield('ref', self::SORTFIELDS, 'rowid'));
+		$this->assertSame('t.ref', RestplusListQuery::normalizeSortfield('ref', self::SORTFIELDS, 'rowid'));
 	}
 
 	public function testEmptySortfieldFallsBackToDefault(): void
 	{
-		$this->assertSame('t.rowid', DolibridgeListQuery::normalizeSortfield('', self::SORTFIELDS, 'rowid'));
+		$this->assertSame('t.rowid', RestplusListQuery::normalizeSortfield('', self::SORTFIELDS, 'rowid'));
 	}
 
 	public function testUnknownSortfieldThrows400(): void
 	{
 		// The sortfield reaches SQL, so anything outside the whitelist is rejected.
 		try {
-			DolibridgeListQuery::normalizeSortfield('t.rowid; DROP TABLE llx_facture', self::SORTFIELDS, 'rowid');
+			RestplusListQuery::normalizeSortfield('t.rowid; DROP TABLE llx_facture', self::SORTFIELDS, 'rowid');
 			$this->fail('Expected RestException');
 		} catch (RestException $e) {
 			$this->assertSame(400, $e->getCode());
@@ -111,15 +111,15 @@ final class ListQueryTest extends TestCase
 
 	public function testSortorderAcceptsAscAndDescCaseInsensitively(): void
 	{
-		$this->assertSame('ASC', DolibridgeListQuery::normalizeSortorder('asc'));
-		$this->assertSame('DESC', DolibridgeListQuery::normalizeSortorder('DESC'));
-		$this->assertSame('ASC', DolibridgeListQuery::normalizeSortorder(''));
+		$this->assertSame('ASC', RestplusListQuery::normalizeSortorder('asc'));
+		$this->assertSame('DESC', RestplusListQuery::normalizeSortorder('DESC'));
+		$this->assertSame('ASC', RestplusListQuery::normalizeSortorder(''));
 	}
 
 	public function testUnknownSortorderThrows400(): void
 	{
 		try {
-			DolibridgeListQuery::normalizeSortorder('DESC; DROP');
+			RestplusListQuery::normalizeSortorder('DESC; DROP');
 			$this->fail('Expected RestException');
 		} catch (RestException $e) {
 			$this->assertSame(400, $e->getCode());
@@ -128,11 +128,11 @@ final class ListQueryTest extends TestCase
 
 	public function testInvoiceStatusMapsToSqlFragment(): void
 	{
-		$this->assertSame(' AND t.fk_statut IN (0)', DolibridgeListQuery::invoiceStatusSql('draft'));
-		$this->assertSame(' AND t.fk_statut IN (1)', DolibridgeListQuery::invoiceStatusSql('validated'));
-		$this->assertSame(' AND t.fk_statut IN (2)', DolibridgeListQuery::invoiceStatusSql('paid'));
-		$this->assertSame(' AND t.fk_statut IN (3)', DolibridgeListQuery::invoiceStatusSql('cancelled'));
-		$this->assertSame('', DolibridgeListQuery::invoiceStatusSql(''));
+		$this->assertSame(' AND t.fk_statut IN (0)', RestplusListQuery::invoiceStatusSql('draft'));
+		$this->assertSame(' AND t.fk_statut IN (1)', RestplusListQuery::invoiceStatusSql('validated'));
+		$this->assertSame(' AND t.fk_statut IN (2)', RestplusListQuery::invoiceStatusSql('paid'));
+		$this->assertSame(' AND t.fk_statut IN (3)', RestplusListQuery::invoiceStatusSql('cancelled'));
+		$this->assertSame('', RestplusListQuery::invoiceStatusSql(''));
 	}
 
 	public function testUnknownInvoiceStatusThrows400(): void
@@ -140,7 +140,7 @@ final class ListQueryTest extends TestCase
 		// Core accepts unpaid where this API says validated. Silently mapping one
 		// to the other would filter on the wrong status without any error.
 		try {
-			DolibridgeListQuery::invoiceStatusSql('unpaid');
+			RestplusListQuery::invoiceStatusSql('unpaid');
 			$this->fail('Expected RestException');
 		} catch (RestException $e) {
 			$this->assertSame(400, $e->getCode());
@@ -149,15 +149,15 @@ final class ListQueryTest extends TestCase
 
 	public function testThirdpartyStatusMapsToSqlFragment(): void
 	{
-		$this->assertSame(' AND t.status = 1', DolibridgeListQuery::thirdpartyStatusSql('active'));
-		$this->assertSame(' AND t.status = 0', DolibridgeListQuery::thirdpartyStatusSql('inactive'));
-		$this->assertSame('', DolibridgeListQuery::thirdpartyStatusSql(''));
+		$this->assertSame(' AND t.status = 1', RestplusListQuery::thirdpartyStatusSql('active'));
+		$this->assertSame(' AND t.status = 0', RestplusListQuery::thirdpartyStatusSql('inactive'));
+		$this->assertSame('', RestplusListQuery::thirdpartyStatusSql(''));
 	}
 
 	public function testUnknownThirdpartyStatusThrows400(): void
 	{
 		try {
-			DolibridgeListQuery::thirdpartyStatusSql(' Prospect ');
+			RestplusListQuery::thirdpartyStatusSql(' Prospect ');
 			$this->fail('Expected RestException');
 		} catch (RestException $e) {
 			$this->assertSame(400, $e->getCode());
@@ -166,21 +166,21 @@ final class ListQueryTest extends TestCase
 
 	public function testPagingOnFirstPageHasNoPreviousUrl(): void
 	{
-		$paging = DolibridgeListQuery::buildPaging(0, 100, 250, 'https://example.com/api/index.php/dolibridge/v1/invoices', []);
+		$paging = RestplusListQuery::buildPaging(0, 100, 250, 'https://example.com/api/index.php/restplus/v1/invoices', []);
 
 		$this->assertSame(0, $paging['page']);
 		$this->assertSame(100, $paging['pageSize']);
 		$this->assertSame(250, $paging['total']);
 		$this->assertSame(3, $paging['pageCount']);
-		$this->assertSame('https://example.com/api/index.php/dolibridge/v1/invoices?page=0', $paging['firstUrl']);
+		$this->assertSame('https://example.com/api/index.php/restplus/v1/invoices?page=0', $paging['firstUrl']);
 		$this->assertNull($paging['previousUrl']);
-		$this->assertSame('https://example.com/api/index.php/dolibridge/v1/invoices?page=1', $paging['nextUrl']);
-		$this->assertSame('https://example.com/api/index.php/dolibridge/v1/invoices?page=2', $paging['lastUrl']);
+		$this->assertSame('https://example.com/api/index.php/restplus/v1/invoices?page=1', $paging['nextUrl']);
+		$this->assertSame('https://example.com/api/index.php/restplus/v1/invoices?page=2', $paging['lastUrl']);
 	}
 
 	public function testPagingOnMiddlePageHasBothNeighborUrls(): void
 	{
-		$paging = DolibridgeListQuery::buildPaging(1, 100, 250, 'https://example.com/x', []);
+		$paging = RestplusListQuery::buildPaging(1, 100, 250, 'https://example.com/x', []);
 
 		$this->assertSame('https://example.com/x?page=0', $paging['previousUrl']);
 		$this->assertSame('https://example.com/x?page=2', $paging['nextUrl']);
@@ -188,7 +188,7 @@ final class ListQueryTest extends TestCase
 
 	public function testPagingOnLastPageHasNoNextUrl(): void
 	{
-		$paging = DolibridgeListQuery::buildPaging(2, 100, 250, 'https://example.com/x', []);
+		$paging = RestplusListQuery::buildPaging(2, 100, 250, 'https://example.com/x', []);
 
 		$this->assertSame('https://example.com/x?page=1', $paging['previousUrl']);
 		$this->assertNull($paging['nextUrl']);
@@ -198,7 +198,7 @@ final class ListQueryTest extends TestCase
 	public function testPagingOnSinglePageHasNullNeighborsButKeepFirstAndLast(): void
 	{
 		// Consumers follow firstUrl and lastUrl unconditionally, so they stay set.
-		$paging = DolibridgeListQuery::buildPaging(0, 100, 42, 'https://example.com/x', []);
+		$paging = RestplusListQuery::buildPaging(0, 100, 42, 'https://example.com/x', []);
 
 		$this->assertSame(1, $paging['pageCount']);
 		$this->assertNull($paging['previousUrl']);
@@ -209,7 +209,7 @@ final class ListQueryTest extends TestCase
 
 	public function testPagingWithEmptyTotalReportsZeroPages(): void
 	{
-		$paging = DolibridgeListQuery::buildPaging(0, 100, 0, 'https://example.com/x', []);
+		$paging = RestplusListQuery::buildPaging(0, 100, 0, 'https://example.com/x', []);
 
 		$this->assertSame(0, $paging['pageCount']);
 		$this->assertNull($paging['previousUrl']);
@@ -220,7 +220,7 @@ final class ListQueryTest extends TestCase
 	public function testPagingUrlsPreserveTheCurrentQueryParams(): void
 	{
 		// A paging link that drops the status filter would silently widen the list.
-		$paging = DolibridgeListQuery::buildPaging(
+		$paging = RestplusListQuery::buildPaging(
 			1,
 			50,
 			250,

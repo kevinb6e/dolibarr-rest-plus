@@ -24,18 +24,18 @@ use PHPUnit\Framework\TestCase;
 require_once __DIR__.'/../../class/deliveryworker.class.php';
 
 /**
- * Unit tests for DolibridgeDeliveryWorker.
+ * Unit tests for RestplusDeliveryWorker.
  *
  * No database. No network. Only the pure decision methods are covered here.
  * The HTTP loop itself is exercised by the capture script seam later.
  */
 final class DeliveryWorkerTest extends TestCase
 {
-	private DolibridgeDeliveryWorker $worker;
+	private RestplusDeliveryWorker $worker;
 
 	protected function setUp(): void
 	{
-		$this->worker = new DolibridgeDeliveryWorker(null);
+		$this->worker = new RestplusDeliveryWorker(null);
 	}
 
 	public function testSignatureHeaderMatchesKnownHmacVector(): void

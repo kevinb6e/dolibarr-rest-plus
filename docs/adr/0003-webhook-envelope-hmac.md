@@ -19,7 +19,7 @@ event notifications (Stripe, GitHub, Shopify patterns).
 - `created`: ISO 8601 UTC timestamp.
 - `data.object`: clean resource from the shared whitelist serializer (same shape as REST responses).
 
-**Signature**: `X-Dolibridge-Signature: t=<unix_ts>,v1=<hex>` where
+**Signature**: `X-Restplus-Signature: t=<unix_ts>,v1=<hex>` where
 `v1 = HMAC-SHA256(secret, t + "." + raw_body)`. 300s tolerance window for replay protection.
 
 **Secret**: per webhook target, 32 random bytes, shown once at creation, rotatable from admin UI.

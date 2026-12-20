@@ -1,17 +1,17 @@
-# Contributing to dolibarr-api-bridge
+# Contributing to dolibarr-rest-plus
 
 Thanks for your interest in contributing. This module follows Dolibarr project
 conventions strictly — read `AGENTS.md` before writing any code.
 
 ## Development setup
 
-1. Clone this repo into `htdocs/custom/dolibridge/` on a Dolibarr 20.0+ install.
-2. Enable the module in **Home → Modules/Applications → Interface → Dolibridge**.
+1. Clone this repo into `htdocs/custom/restplus/` on a Dolibarr 20.0+ install.
+2. Enable the module in **Home → Modules/Applications → Interface → Restplus**.
 3. Run tests: `vendor/bin/phpunit test/phpunit/` (unit tests, no DB required).
 
 ## Running the integration suite
 
-The hurl suite under `test/hurl/api/dolibridge/` runs against a real
+The hurl suite under `test/hurl/api/restplus/` runs against a real
 Dolibarr instance spun up by the docker harness in `test/docker/`.
 See `test/docker/README.md` for the full documentation.
 

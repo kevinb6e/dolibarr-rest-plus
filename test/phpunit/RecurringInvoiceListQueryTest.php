@@ -20,7 +20,7 @@ declare(strict_types=1);
 use PHPUnit\Framework\TestCase;
 
 /**
- * Unit tests for the recurring invoice rules of DolibridgeListQuery.
+ * Unit tests for the recurring invoice rules of RestplusListQuery.
  *
  * No database. No Dolibarr. The status mapping is pure boundary logic.
  */
@@ -28,21 +28,21 @@ final class RecurringInvoiceListQueryTest extends TestCase
 {
 	public function testEmptyStatusProducesNoFilter(): void
 	{
-		$this->assertSame('', DolibridgeListQuery::recurringInvoiceStatusSql(''));
-		$this->assertSame('', DolibridgeListQuery::recurringInvoiceStatusSql('   '));
+		$this->assertSame('', RestplusListQuery::recurringInvoiceStatusSql(''));
+		$this->assertSame('', RestplusListQuery::recurringInvoiceStatusSql('   '));
 	}
 
 	public function testDraftFiltersOnMissingFrequency(): void
 	{
 		// A draft is a template that never got a frequency, whatever its suspended flag.
-		$this->assertSame(' AND t.frequency IS NULL', DolibridgeListQuery::recurringInvoiceStatusSql('draft'));
+		$this->assertSame(' AND t.frequency IS NULL', RestplusListQuery::recurringInvoiceStatusSql('draft'));
 	}
 
 	public function testActiveFiltersOnSuspendedFlagAndFrequency(): void
 	{
 		$this->assertSame(
 			' AND t.suspended = 0 AND t.frequency IS NOT NULL',
-			DolibridgeListQuery::recurringInvoiceStatusSql('active')
+			RestplusListQuery::recurringInvoiceStatusSql('active')
 		);
 	}
 
@@ -50,19 +50,19 @@ final class RecurringInvoiceListQueryTest extends TestCase
 	{
 		$this->assertSame(
 			' AND t.suspended = 1 AND t.frequency IS NOT NULL',
-			DolibridgeListQuery::recurringInvoiceStatusSql('suspended')
+			RestplusListQuery::recurringInvoiceStatusSql('suspended')
 		);
 	}
 
 	public function testStatusNameIsCaseInsensitive(): void
 	{
-		$this->assertSame(' AND t.frequency IS NULL', DolibridgeListQuery::recurringInvoiceStatusSql('DRAFT'));
+		$this->assertSame(' AND t.frequency IS NULL', RestplusListQuery::recurringInvoiceStatusSql('DRAFT'));
 	}
 
 	public function testUnknownStatusIsRejected(): void
 	{
 		// An unknown value would silently return the whole list as if it were the filtered one.
 		$this->expectException(\Luracast\Restler\RestException::class);
-		DolibridgeListQuery::recurringInvoiceStatusSql('bogus');
+		RestplusListQuery::recurringInvoiceStatusSql('bogus');
 	}
 }

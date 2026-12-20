@@ -1,9 +1,9 @@
 #!/bin/bash
-# Integration test runner for dolibarr-api-bridge (ticket #12).
+# Integration test runner for dolibarr-rest-plus (ticket #12).
 #
 # Starts a real Dolibarr instance with docker compose, waits for the auto
 # install, runs test/docker/setup.php inside the web container, then runs
-# the hurl suite under test/hurl/api/dolibridge/ against the live API.
+# the hurl suite under test/hurl/api/restplus/ against the live API.
 #
 # Usage:
 #   test/docker/run.sh [image]
@@ -29,7 +29,7 @@ PORT="${DOLI_HTTP_PORT:-8080}"
 HOSTNP="localhost:${PORT}"
 
 # One compose project per image so several versions can run side by side.
-PROJECT="dolibridge-it-$(echo "${IMAGE}" | tr '/:.' '---' | tr 'A-Z' 'a-z')"
+PROJECT="restplus-it-$(echo "${IMAGE}" | tr '/:.' '---' | tr 'A-Z' 'a-z')"
 
 cd "${MYDIR}"
 
@@ -73,7 +73,7 @@ fi
 
 echo "[run] instance is up, running setup.php"
 SETUP_OUTPUT=$(docker compose -p "${PROJECT}" exec -T -u www-data web \
-	php /var/www/html/custom/dolibridge/test/docker/setup.php)
+	php /var/www/html/custom/restplus/test/docker/setup.php)
 echo "${SETUP_OUTPUT}" | grep -E '^(DOLAPIKEY|DOLAPIKEY_RESTRICTED|SOCID|INVOICEID)=' || {
 	echo "[run] ERROR: setup.php did not return its variables" >&2
 	exit 1
@@ -95,6 +95,6 @@ hurl --test \
 	--variable "socid=${SOCID}" \
 	--variable "invoiceid=${INVOICEID}" \
 	--variable "runid=${RUNID}" \
-	test/hurl/api/dolibridge/*.hurl
+	test/hurl/api/restplus/*.hurl
 
 echo "[run] SUCCESS: hurl suite passed on ${IMAGE}"

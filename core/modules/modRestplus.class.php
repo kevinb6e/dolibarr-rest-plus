@@ -16,12 +16,12 @@
  */
 
 /**
- * \defgroup   dolibridge     Module Dolibridge
- * \brief      Dolibridge module descriptor.
+ * \defgroup   restplus     Module Restplus
+ * \brief      Restplus module descriptor.
  *
- * \file       htdocs/custom/dolibridge/core/modules/modDolibridge.class.php
- * \ingroup    dolibridge
- * \brief      Description and activation file for module Dolibridge
+ * \file       htdocs/custom/restplus/core/modules/modRestplus.class.php
+ * \ingroup    restplus
+ * \brief      Description and activation file for module Restplus
  */
 
 declare(strict_types=1);
@@ -30,9 +30,9 @@ include_once DOL_DOCUMENT_ROOT.'/core/modules/DolibarrModules.class.php';
 require_once DOL_DOCUMENT_ROOT . '/core/lib/functions.lib.php';
 
 /**
- * Description and activation class for module Dolibridge
+ * Description and activation class for module Restplus
  */
-class modDolibridge extends DolibarrModules
+class modRestplus extends DolibarrModules
 {
 	/**
 	 * Constructor. Define names, constants, directories, boxes, permissions
@@ -51,7 +51,7 @@ class modDolibridge extends DolibarrModules
 		$this->numero = 145330;
 
 		// Key text used to identify module (for permissions, menus, etc...)
-		$this->rights_class = 'dolibridge';
+		$this->rights_class = 'restplus';
 
 		// Family can be 'base' (core modules),'crm','financial','hr','projects','products','ecm','technic' (transverse modules),'interface' (link with external tools),'other','...'
 		$this->family = "interface";
@@ -59,16 +59,16 @@ class modDolibridge extends DolibarrModules
 		// Module position in the family on 2 digits ('01', '10', '20', ...)
 		$this->module_position = '90';
 
-		// Module label (no space allowed), used if translation string 'ModuleDolibridgeName' not found
+		// Module label (no space allowed), used if translation string 'ModuleRestplusName' not found
 		$this->name = preg_replace('/^mod/i', '', get_class($this));
 
-		// Module description, used if translation string 'ModuleDolibridgeDesc' not found
-		$this->description = "DolibridgeDescription";
+		// Module description, used if translation string 'ModuleRestplusDesc' not found
+		$this->description = "RestplusDescription";
 		$this->descriptionlong = "Signed webhooks, fixed invoice create with nested lines, idempotency keys, and raw document download for the Dolibarr REST API.";
 
 		// Author
 		$this->editor_name = 'Kevin Bataille';
-		$this->editor_url = 'https://github.com/kevinb6e/dolibarr-api-bridge';
+		$this->editor_url = 'https://github.com/kevinb6e/dolibarr-rest-plus';
 
 		// Possible values for version are: 'development', 'experimental', 'dolibarr', 'dolibarr_deprecated', 'experimental_deprecated' or a version string like 'x.y.z'
 		$this->version = '1.0.0';
@@ -100,22 +100,22 @@ class modDolibridge extends DolibarrModules
 
 		// Data directories to create when module is enabled
 		$this->dirs = array(
-			"/dolibridge/temp",
+			"/restplus/temp",
 		);
 
 		// Config pages (admin setup)
-		$this->config_page_url = array("setup.php@dolibridge");
+		$this->config_page_url = array("setup.php@restplus");
 
 		// Dependencies
 		$this->hidden = false;
 		$this->depends = array('modApi'); // Requires Dolibarr API module
 		$this->requiredby = array();
 		$this->conflictwith = array();
-		$this->langfiles = array("dolibridge@dolibridge");
+		$this->langfiles = array("restplus@restplus");
 		$this->phpmin = array(8, 1);
 		$this->need_dolibarr_version = array(20, 0);
 		$this->lastupdates = '2026-12-20';
-		$this->forcelangdir = array('dolibridge');
+		$this->forcelangdir = array('restplus');
 
 		// Constants deployed at module enable
 		$this->const = array();
@@ -125,15 +125,15 @@ class modDolibridge extends DolibarrModules
 		// reads 'method', so the wrong key would silently register no method.
 		$this->cronjobs = array(
 			0 => array(
-				'label' => 'DolibridgeWebhookDelivery',
+				'label' => 'RestplusWebhookDelivery',
 				'jobtype' => 'method',
-				'class' => '/dolibridge/class/deliveryworker.class.php',
-				'objectname' => 'DolibridgeDeliveryWorker',
+				'class' => '/restplus/class/deliveryworker.class.php',
+				'objectname' => 'RestplusDeliveryWorker',
 				'method' => 'processDeliveries',
 				'frequency' => 5,
 				'unitfrequency' => 60, // every 5 minutes
 				'status' => 1,
-				'test' => 'isModEnabled("dolibridge")',
+				'test' => 'isModEnabled("restplus")',
 				'priority' => 50,
 			),
 		);
@@ -159,17 +159,17 @@ class modDolibridge extends DolibarrModules
 		// defines for the documents directory. The conf property of the same
 		// name does not exist, so reading it warned and targeted the
 		// filesystem root instead of the documents directory.
-		if (!is_dir(DOL_DATA_ROOT . '/dolibridge')) {
-			dol_mkdir(DOL_DATA_ROOT . '/dolibridge');
+		if (!is_dir(DOL_DATA_ROOT . '/restplus')) {
+			dol_mkdir(DOL_DATA_ROOT . '/restplus');
 		}
-		if (!is_dir(DOL_DATA_ROOT . '/dolibridge/temp')) {
-			dol_mkdir(DOL_DATA_ROOT . '/dolibridge/temp');
+		if (!is_dir(DOL_DATA_ROOT . '/restplus/temp')) {
+			dol_mkdir(DOL_DATA_ROOT . '/restplus/temp');
 		}
 
 		// Table creation is delegated to _load_tables so future tickets only add SQL files.
 		// It runs llx_*.sql files then llx_*.key.sql files from sql/.
 		// The idempotency table of ticket #07 lands in the same directory later.
-		$result = $this->_load_tables('/dolibridge/sql/');
+		$result = $this->_load_tables('/restplus/sql/');
 		if ($result < 0) {
 			return -1; // Do not activate module if error 'not allowed' returned when loading module SQL queries
 		}

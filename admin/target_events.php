@@ -16,8 +16,8 @@
  */
 
 /**
- * \file    dolibridge/admin/target_events.php
- * \ingroup dolibridge
+ * \file    restplus/admin/target_events.php
+ * \ingroup restplus
  * \brief   Event type subscriptions of one webhook target.
  */
 
@@ -42,7 +42,7 @@ require_once DOL_DOCUMENT_ROOT.'/core/lib/admin.lib.php';
 require_once DOL_DOCUMENT_ROOT.'/core/class/html.form.class.php';
 require_once __DIR__.'/../class/targetadmin.class.php';
 
-$langs->loadLangs(array("admin", "dolibridge@dolibridge"));
+$langs->loadLangs(array("admin", "restplus@restplus"));
 
 // Access control: admin only
 if (!$user->admin) {
@@ -52,7 +52,7 @@ if (!$user->admin) {
 $action = GETPOST('action', 'aZ09');
 $id = GETPOSTINT('id');
 
-$targetAdmin = new DolibridgeTargetAdmin($db);
+$targetAdmin = new RestplusTargetAdmin($db);
 
 $target = $id > 0 ? $targetAdmin->fetchTarget($id, $conf->entity) : null;
 if ($target === null) {
@@ -67,7 +67,7 @@ if ($action === 'save') {
 	// Posted checkboxes are client input, the helper keeps known types only.
 	$posted = GETPOST('event_types', 'array');
 	$targetAdmin->saveSubscriptions($id, is_array($posted) ? $posted : array());
-	setEventMessages($langs->trans('DolibridgeSubscriptionsSaved'), null, 'mesgs');
+	setEventMessages($langs->trans('RestplusSubscriptionsSaved'), null, 'mesgs');
 	header('Location: '.$_SERVER['PHP_SELF'].'?id='.$id);
 	exit;
 }
@@ -81,11 +81,11 @@ $subscribed = $targetAdmin->getSubscribedEventTypes($id);
 $groups = $targetAdmin->eventTypesGroupedByResource();
 
 $help_url = '';
-$page_name = 'DolibridgeEventSubscriptions';
+$page_name = 'RestplusEventSubscriptions';
 
 llxHeader('', $langs->trans($page_name), $help_url);
 
-$linkback = '<a href="targets.php">'.$langs->trans('DolibridgeBackToTargets').'</a>';
+$linkback = '<a href="targets.php">'.$langs->trans('RestplusBackToTargets').'</a>';
 print load_fiche_titre($langs->trans($page_name).' - '.dol_escape_htmltag($target->label), $linkback, 'title_setup');
 
 print '<form action="'.$_SERVER['PHP_SELF'].'" method="POST">';

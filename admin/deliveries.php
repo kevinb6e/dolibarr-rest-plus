@@ -16,8 +16,8 @@
  */
 
 /**
- * \file    dolibridge/admin/deliveries.php
- * \ingroup dolibridge
+ * \file    restplus/admin/deliveries.php
+ * \ingroup restplus
  * \brief   Webhook delivery log with filters and manual replay of failed deliveries.
  */
 
@@ -42,7 +42,7 @@ require_once DOL_DOCUMENT_ROOT.'/core/lib/admin.lib.php';
 require_once DOL_DOCUMENT_ROOT.'/core/class/html.form.class.php';
 require_once __DIR__.'/../class/targetadmin.class.php';
 
-$langs->loadLangs(array("admin", "dolibridge@dolibridge"));
+$langs->loadLangs(array("admin", "restplus@restplus"));
 
 // Access control: admin only
 if (!$user->admin) {
@@ -52,7 +52,7 @@ if (!$user->admin) {
 $action = GETPOST('action', 'aZ09');
 $id = GETPOSTINT('id');
 
-$targetAdmin = new DolibridgeTargetAdmin($db);
+$targetAdmin = new RestplusTargetAdmin($db);
 
 // Filters are request input, unknown values drop back to "no filter".
 $filterTarget = GETPOSTINT('filter_target') > 0 ? GETPOSTINT('filter_target') : null;
@@ -66,10 +66,10 @@ $filterEventType = $targetAdmin->sanitizeEventTypeFilter(GETPOST('filter_event_t
 if ($action === 'replay' && $id > 0) {
 	$replayed = $targetAdmin->replayDelivery($id, $conf->entity);
 	if ($replayed) {
-		setEventMessages($langs->trans('DolibridgeDeliveryReplayed'), null, 'mesgs');
+		setEventMessages($langs->trans('RestplusDeliveryReplayed'), null, 'mesgs');
 	} else {
 		// The status guard in the query refuses replays of sent or pending rows.
-		setEventMessages($langs->trans('DolibridgeDeliveryNotReplayable'), null, 'errors');
+		setEventMessages($langs->trans('RestplusDeliveryNotReplayable'), null, 'errors');
 	}
 	$redirect = $_SERVER['PHP_SELF'];
 	$query = array();
@@ -96,23 +96,23 @@ if ($action === 'replay' && $id > 0) {
 $form = new Form($db);
 
 $help_url = '';
-$page_name = 'DolibridgeDeliveries';
+$page_name = 'RestplusDeliveries';
 
 llxHeader('', $langs->trans($page_name), $help_url);
 
 $linkback = '<a href="'.DOL_URL_ROOT.'/admin/modules.php?restore_lastsearch_values=1">'.$langs->trans('BackToModuleList').'</a>';
 print load_fiche_titre($langs->trans($page_name), $linkback, 'title_setup');
 
-print '<a href="setup.php">'.$langs->trans('DolibridgeSetup').'</a> &nbsp; | &nbsp; ';
-print '<a href="targets.php">'.$langs->trans('DolibridgeTargets').'</a><br><br>';
+print '<a href="setup.php">'.$langs->trans('RestplusSetup').'</a> &nbsp; | &nbsp; ';
+print '<a href="targets.php">'.$langs->trans('RestplusTargets').'</a><br><br>';
 
 // Filter form, GET so filtered views stay bookmarkable.
 print '<form action="'.$_SERVER['PHP_SELF'].'" method="GET">';
 print '<table class="noborder centpercent">';
 print '<tr class="liste_titre">';
-print '<td>'.$langs->trans('DolibridgeFilterTarget').'</td>';
-print '<td>'.$langs->trans('DolibridgeFilterStatus').'</td>';
-print '<td>'.$langs->trans('DolibridgeFilterEventType').'</td>';
+print '<td>'.$langs->trans('RestplusFilterTarget').'</td>';
+print '<td>'.$langs->trans('RestplusFilterStatus').'</td>';
+print '<td>'.$langs->trans('RestplusFilterEventType').'</td>';
 print '<td></td>';
 print '</tr>';
 print '<tr class="oddeven">';
@@ -132,7 +132,7 @@ print '<select name="filter_status" class="flat minwidth150">';
 print '<option value="">-- '.$langs->trans('All').' --</option>';
 foreach (array('pending', 'sent', 'failed') as $status) {
 	print '<option value="'.$status.'"'.($filterStatus === $status ? ' selected' : '').'>';
-	print $langs->trans('DolibridgeStatus'.ucfirst($status)).'</option>';
+	print $langs->trans('RestplusStatus'.ucfirst($status)).'</option>';
 }
 print '</select>';
 print '</td>';
@@ -162,18 +162,18 @@ print '<br>';
 print '<table class="noborder centpercent">';
 print '<tr class="liste_titre">';
 print '<th>'.$langs->trans('Date').'</th>';
-print '<th>'.$langs->trans('DolibridgeDeliveryEvent').'</th>';
-print '<th>'.$langs->trans('DolibridgeFilterEventType').'</th>';
-print '<th>'.$langs->trans('DolibridgeTarget').'</th>';
-print '<th class="center">'.$langs->trans('DolibridgeDeliveryStatus').'</th>';
-print '<th class="center">'.$langs->trans('DolibridgeDeliveryAttempts').'</th>';
-print '<th class="center">'.$langs->trans('DolibridgeDeliveryLastHttpCode').'</th>';
-print '<th>'.$langs->trans('DolibridgeDeliveryLastError').'</th>';
+print '<th>'.$langs->trans('RestplusDeliveryEvent').'</th>';
+print '<th>'.$langs->trans('RestplusFilterEventType').'</th>';
+print '<th>'.$langs->trans('RestplusTarget').'</th>';
+print '<th class="center">'.$langs->trans('RestplusDeliveryStatus').'</th>';
+print '<th class="center">'.$langs->trans('RestplusDeliveryAttempts').'</th>';
+print '<th class="center">'.$langs->trans('RestplusDeliveryLastHttpCode').'</th>';
+print '<th>'.$langs->trans('RestplusDeliveryLastError').'</th>';
 print '<th class="center">'.$langs->trans('Action').'</th>';
 print '</tr>'."\n";
 
 if (empty($deliveries)) {
-	print '<tr class="oddeven"><td colspan="9" class="opacitymedium">'.$langs->trans('DolibridgeNoDelivery').'</td></tr>'."\n";
+	print '<tr class="oddeven"><td colspan="9" class="opacitymedium">'.$langs->trans('RestplusNoDelivery').'</td></tr>'."\n";
 }
 
 foreach ($deliveries as $delivery) {
@@ -183,7 +183,7 @@ foreach ($deliveries as $delivery) {
 	print '<td>'.dol_escape_htmltag($delivery->event_type).'</td>';
 	// The target may be deleted, the log keeps the last known label or the id.
 	print '<td>'.($delivery->target_label !== null ? dol_escape_htmltag($delivery->target_label) : '#'.((int) $delivery->fk_target)).'</td>';
-	print '<td class="center">'.$langs->trans('DolibridgeStatus'.ucfirst($delivery->status)).'</td>';
+	print '<td class="center">'.$langs->trans('RestplusStatus'.ucfirst($delivery->status)).'</td>';
 	print '<td class="center">'.((int) $delivery->attempts).'</td>';
 	print '<td class="center">'.($delivery->last_http_code !== null ? ((int) $delivery->last_http_code) : '').'</td>';
 	print '<td class="opacitymedium">'.dol_escape_htmltag((string) $delivery->last_error).'</td>';
@@ -203,7 +203,7 @@ foreach ($deliveries as $delivery) {
 		if ($filterEventType !== null) {
 			print '<input type="hidden" name="filter_event_type" value="'.dol_escape_htmltag($filterEventType).'">';
 		}
-		print '<input type="submit" class="button small" value="'.$langs->trans('DolibridgeDeliveryReplay').'">';
+		print '<input type="submit" class="button small" value="'.$langs->trans('RestplusDeliveryReplay').'">';
 		print '</form>';
 	}
 	print '</td>';

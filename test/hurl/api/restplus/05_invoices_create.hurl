@@ -1,6 +1,6 @@
-# test/hurl/api/dolibridge/05_invoices_create.hurl
-# POST tests for the Dolibridge invoice create-with-lines endpoint.
-# Preconditions: the dolibridge module is deployed and enabled, and the
+# test/hurl/api/restplus/05_invoices_create.hurl
+# POST tests for the Restplus invoice create-with-lines endpoint.
+# Preconditions: the restplus module is deployed and enabled, and the
 #   runner supplies hostnport, dolapikey, dolapikey_restricted, socid and
 #   runid variables. A thirdparty with id {{socid}} must exist and be
 #   readable by the API key user. The runid variable keeps idempotency
@@ -13,7 +13,7 @@
 #   against a real instance.
 
 # Unknown header field is rejected with a collected error list.
-POST http://{{hostnport}}/api/index.php/dolibridge/v1/invoices
+POST http://{{hostnport}}/api/index.php/restplus/v1/invoices
 DOLAPIKEY: {{dolapikey}}
 Content-Type: application/json
 {
@@ -30,7 +30,7 @@ body not contains "Warning:"
 body not contains "Notice:"
 
 # Missing required socid is rejected.
-POST http://{{hostnport}}/api/index.php/dolibridge/v1/invoices
+POST http://{{hostnport}}/api/index.php/restplus/v1/invoices
 DOLAPIKEY: {{dolapikey}}
 Content-Type: application/json
 {
@@ -43,7 +43,7 @@ body contains "socid"
 body not contains "xdebug-error"
 
 # Unknown line field is rejected.
-POST http://{{hostnport}}/api/index.php/dolibridge/v1/invoices
+POST http://{{hostnport}}/api/index.php/restplus/v1/invoices
 DOLAPIKEY: {{dolapikey}}
 Content-Type: application/json
 {
@@ -60,7 +60,7 @@ body contains "bad_field"
 body not contains "xdebug-error"
 
 # Nonexistent thirdparty returns 404.
-POST http://{{hostnport}}/api/index.php/dolibridge/v1/invoices
+POST http://{{hostnport}}/api/index.php/restplus/v1/invoices
 DOLAPIKEY: {{dolapikey}}
 Content-Type: application/json
 {
@@ -74,7 +74,7 @@ body not contains "xdebug-error"
 
 # Happy path: one call creates the header and its lines atomically and
 # returns the full resource with money in integer minor units.
-POST http://{{hostnport}}/api/index.php/dolibridge/v1/invoices
+POST http://{{hostnport}}/api/index.php/restplus/v1/invoices
 DOLAPIKEY: {{dolapikey}}
 Content-Type: application/json
 {
@@ -101,13 +101,13 @@ body not contains "Warning:"
 
 # Atomicity: a rejected line leaves no partial invoice behind. The list
 # total must not move across the failed create.
-GET http://{{hostnport}}/api/index.php/dolibridge/v1/invoices
+GET http://{{hostnport}}/api/index.php/restplus/v1/invoices
 DOLAPIKEY: {{dolapikey}}
 HTTP 200
 [Captures]
 total_before: jsonpath "$.meta.paging.total"
 
-POST http://{{hostnport}}/api/index.php/dolibridge/v1/invoices
+POST http://{{hostnport}}/api/index.php/restplus/v1/invoices
 DOLAPIKEY: {{dolapikey}}
 Content-Type: application/json
 {
@@ -122,7 +122,7 @@ HTTP 400
 [Asserts]
 body contains "bad_field"
 
-GET http://{{hostnport}}/api/index.php/dolibridge/v1/invoices
+GET http://{{hostnport}}/api/index.php/restplus/v1/invoices
 DOLAPIKEY: {{dolapikey}}
 HTTP 200
 [Asserts]
@@ -130,7 +130,7 @@ jsonpath "$.meta.paging.total" == {{total_before}}
 
 # Idempotency: the first request with a key creates, a retry with the
 # same key and payload replays the stored response.
-POST http://{{hostnport}}/api/index.php/dolibridge/v1/invoices
+POST http://{{hostnport}}/api/index.php/restplus/v1/invoices
 DOLAPIKEY: {{dolapikey}}
 Idempotency-Key: ci-{{runid}}-replay
 Content-Type: application/json
@@ -147,7 +147,7 @@ idem_id: jsonpath "$.id"
 [Asserts]
 jsonpath "$.total_ht" == 5000
 
-POST http://{{hostnport}}/api/index.php/dolibridge/v1/invoices
+POST http://{{hostnport}}/api/index.php/restplus/v1/invoices
 DOLAPIKEY: {{dolapikey}}
 Idempotency-Key: ci-{{runid}}-replay
 Content-Type: application/json
@@ -160,12 +160,12 @@ Content-Type: application/json
 }
 HTTP 201
 [Asserts]
-header "X-Dolibridge-Idempotent-Replay" == "true"
+header "X-Restplus-Idempotent-Replay" == "true"
 jsonpath "$.id" == {{idem_id}}
 jsonpath "$.total_ht" == 5000
 
 # Idempotency: the same key with a different payload is rejected.
-POST http://{{hostnport}}/api/index.php/dolibridge/v1/invoices
+POST http://{{hostnport}}/api/index.php/restplus/v1/invoices
 DOLAPIKEY: {{dolapikey}}
 Idempotency-Key: ci-{{runid}}-replay
 Content-Type: application/json
@@ -182,7 +182,7 @@ body contains "Idempotency"
 body not contains "xdebug-error"
 
 # An API key without the facture create right is rejected with 403.
-POST http://{{hostnport}}/api/index.php/dolibridge/v1/invoices
+POST http://{{hostnport}}/api/index.php/restplus/v1/invoices
 DOLAPIKEY: {{dolapikey_restricted}}
 Content-Type: application/json
 {

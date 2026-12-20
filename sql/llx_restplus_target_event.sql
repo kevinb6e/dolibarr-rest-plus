@@ -14,7 +14,7 @@
 -- along with this program. If not, see https://www.gnu.org/licenses/.
 
 
-CREATE TABLE llx_dolibridge_target_event(
+CREATE TABLE llx_restplus_target_event(
 	rowid INTEGER AUTO_INCREMENT PRIMARY KEY,
 	fk_target INTEGER NOT NULL,
 	event_type VARCHAR(64) NOT NULL

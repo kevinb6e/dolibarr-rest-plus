@@ -32,7 +32,7 @@ require_once __DIR__.'/datenormalizer.class.php';
  * The type checking helpers are protected so sibling input classes reuse
  * them instead of duplicating the boundary rules.
  */
-class DolibridgeInvoiceInput
+class RestplusInvoiceInput
 {
 	public const TYPE_INT = 'int';
 	public const TYPE_MONEY = 'money';
@@ -273,7 +273,7 @@ class DolibridgeInvoiceInput
 				}
 				break;
 			case self::TYPE_DATE:
-				if (DolibridgeDateNormalizer::fromInput($value) === null) {
+				if (RestplusDateNormalizer::fromInput($value) === null) {
 					return [$label.' must be a date (epoch, Y-m-d H:i:s, or ISO 8601)'];
 				}
 				break;
@@ -310,7 +310,7 @@ class DolibridgeInvoiceInput
 			case self::TYPE_NUMBER:
 				return (float) $value;
 			case self::TYPE_DATE:
-				return DolibridgeDateNormalizer::fromInput($value);
+				return RestplusDateNormalizer::fromInput($value);
 			case self::TYPE_STRING:
 				return (string) $value;
 			default:

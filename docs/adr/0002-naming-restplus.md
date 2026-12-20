@@ -1,4 +1,4 @@
-# ADR 0002: Naming chain — `dolibridge`
+# ADR 0002: Naming chain — `restplus`
 
 ## Status
 
@@ -15,17 +15,17 @@ external `aibridge` module exists.
 
 ## Decision
 
-Technical root word: **`dolibridge`**.
+Technical root word: **`restplus`**.
 
-- Directory: `htdocs/custom/dolibridge/`
-- Descriptor: `modDolibridge.class.php`
-- API class file: `api_dolibridge.class.php`
-- API class: `Dolibridge`
-- URL root: `/dolibridge/v1/`
-- Signature header: `X-Dolibridge-Signature`
-- Tables: `llx_dolibridge_*`
+- Directory: `htdocs/custom/restplus/`
+- Descriptor: `modRestplus.class.php`
+- API class file: `api_restplus.class.php`
+- API class: `Restplus`
+- URL root: `/restplus/v1/`
+- Signature header: `X-Restplus-Signature`
+- Tables: `llx_restplus_*`
 
-Repo/brand name stays `dolibarr-api-bridge` (GitHub repo name).
+Repo/brand name stays `dolibarr-rest-plus` (GitHub repo name).
 
 ## Consequences
 
@@ -36,4 +36,4 @@ Repo/brand name stays `dolibarr-api-bridge` (GitHub repo name).
 ## Alternatives considered
 
 - **`apibridge`**: rejected — one letter from `aibridge`, confusable in a directory listing.
-- **`restbridge`**: viable but less memorable; `dolibridge` ties to the Dolibarr ecosystem.
+- **`restbridge`**: viable but less memorable; `restplus` ties to the Dolibarr ecosystem.

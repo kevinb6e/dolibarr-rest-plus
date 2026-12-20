@@ -26,9 +26,9 @@ No module-specific right gating endpoints in v1.
 
 - Least surprise for Dolibarr admins — existing user permissions work unchanged.
 - No new permission matrix to manage.
-- A future `dolibridge->use` master right is a v1.1 candidate if defense-in-depth is needed.
+- A future `restplus->use` master right is a v1.1 candidate if defense-in-depth is needed.
 
 ## Alternatives considered
 
-- **Module-specific rights** (`dolibridge->read`, `dolibridge->write`): rejected for v1 —
+- **Module-specific rights** (`restplus->read`, `restplus->write`): rejected for v1 —
   adds a permission matrix without clear benefit; core rights already guard the operations.

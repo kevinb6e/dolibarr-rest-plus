@@ -20,18 +20,18 @@ declare(strict_types=1);
 use PHPUnit\Framework\TestCase;
 
 /**
- * Unit tests for DolibridgeRecurringInvoiceInput.
+ * Unit tests for RestplusRecurringInvoiceInput.
  *
  * No database. No Dolibarr. The class under test is pure boundary logic,
  * so every acceptance rule of the recurring invoice endpoints is checked here.
  */
 final class RecurringInvoiceInputTest extends TestCase
 {
-	private DolibridgeRecurringInvoiceInput $input;
+	private RestplusRecurringInvoiceInput $input;
 
 	protected function setUp(): void
 	{
-		$this->input = new DolibridgeRecurringInvoiceInput();
+		$this->input = new RestplusRecurringInvoiceInput();
 	}
 
 	public function testValidCreatePayloadCollectsNoError(): void

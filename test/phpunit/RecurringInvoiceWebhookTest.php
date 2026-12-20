@@ -20,7 +20,7 @@ declare(strict_types=1);
 use PHPUnit\Framework\TestCase;
 
 /**
- * Unit tests for the recurring invoice webhook events of DolibridgeWebhookEnqueue.
+ * Unit tests for the recurring invoice webhook events of RestplusWebhookEnqueue.
  *
  * No database. No Dolibarr. Business objects are stdClass mocks carrying an
  * element property, because the enqueue helper dispatches on that string
@@ -28,11 +28,11 @@ use PHPUnit\Framework\TestCase;
  */
 final class RecurringInvoiceWebhookTest extends TestCase
 {
-	private DolibridgeWebhookEnqueue $enqueue;
+	private RestplusWebhookEnqueue $enqueue;
 
 	protected function setUp(): void
 	{
-		$this->enqueue = new DolibridgeWebhookEnqueue(null);
+		$this->enqueue = new RestplusWebhookEnqueue(null);
 	}
 
 	/**
@@ -58,9 +58,9 @@ final class RecurringInvoiceWebhookTest extends TestCase
 
 	public function testEventTypeConstantsExist(): void
 	{
-		$this->assertSame('recurringinvoice.created', DolibridgeWebhookEnqueue::EVENT_RECURRINGINVOICE_CREATED);
-		$this->assertSame('recurringinvoice.updated', DolibridgeWebhookEnqueue::EVENT_RECURRINGINVOICE_UPDATED);
-		$this->assertSame('recurringinvoice.deleted', DolibridgeWebhookEnqueue::EVENT_RECURRINGINVOICE_DELETED);
+		$this->assertSame('recurringinvoice.created', RestplusWebhookEnqueue::EVENT_RECURRINGINVOICE_CREATED);
+		$this->assertSame('recurringinvoice.updated', RestplusWebhookEnqueue::EVENT_RECURRINGINVOICE_UPDATED);
+		$this->assertSame('recurringinvoice.deleted', RestplusWebhookEnqueue::EVENT_RECURRINGINVOICE_DELETED);
 	}
 
 	public function testUnmappedTriggerCodeStillReturnsNull(): void

@@ -6,7 +6,7 @@
 	failOnRisky="true"
 	failOnWarning="true">
 	<testsuites>
-		<testsuite name="dolibridge">
+		<testsuite name="restplus">
 			<directory>test/phpunit</directory>
 		</testsuite>
 	</testsuites>

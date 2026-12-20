@@ -20,18 +20,18 @@ declare(strict_types=1);
 use PHPUnit\Framework\TestCase;
 
 /**
- * Unit tests for DolibridgeInvoiceInput.
+ * Unit tests for RestplusInvoiceInput.
  *
  * No database. No Dolibarr. The class under test is pure boundary logic,
  * so every acceptance rule of the create endpoint is checked here.
  */
 final class InvoiceInputTest extends TestCase
 {
-	private DolibridgeInvoiceInput $input;
+	private RestplusInvoiceInput $input;
 
 	protected function setUp(): void
 	{
-		$this->input = new DolibridgeInvoiceInput();
+		$this->input = new RestplusInvoiceInput();
 	}
 
 	public function testValidPayloadCollectsNoError(): void

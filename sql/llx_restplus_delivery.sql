@@ -11,8 +11,19 @@
 -- GNU General Public License for more details.
 --
 -- You should have received a copy of the GNU General Public License
--- along with this program.  If not, see <https://www.gnu.org/licenses/>.
+-- along with this program. If not, see https://www.gnu.org/licenses/.
 
--- The unique index is the idempotency decision itself. Concurrent claims
--- collapse here, so no application level lock is needed.
-ALTER TABLE llx_dolibridge_idempotencykey ADD UNIQUE INDEX uk_dolibridge_idempotencykey (entity, user_id, endpoint, key_hash);
+
+CREATE TABLE llx_restplus_delivery(
+	rowid INTEGER AUTO_INCREMENT PRIMARY KEY,
+	fk_event VARCHAR(64) NOT NULL,
+	fk_target INTEGER NOT NULL,
+	status VARCHAR(16) DEFAULT 'pending' NOT NULL,
+	attempts INTEGER DEFAULT 0 NOT NULL,
+	next_attempt_at DATETIME,
+	last_http_code INTEGER,
+	last_error VARCHAR(255),
+	last_attempt_at DATETIME,
+	date_creation DATETIME NOT NULL,
+	tms TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=innodb;

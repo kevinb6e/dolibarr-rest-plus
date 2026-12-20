@@ -20,7 +20,7 @@ declare(strict_types=1);
 require_once __DIR__.'/webhookenqueue.class.php';
 
 /**
- * Admin side helper for the Dolibridge module.
+ * Admin side helper for the Restplus module.
  *
  * Holds the target CRUD, subscription and delivery log queries so the admin
  * pages stay thin, plus the pure validation helpers the pages share. Pure
@@ -28,7 +28,7 @@ require_once __DIR__.'/webhookenqueue.class.php';
  * an install. Database methods need a real $db and are covered by the admin
  * pages on a live instance.
  */
-class DolibridgeTargetAdmin
+class RestplusTargetAdmin
 {
 	/**
 	 * @var DoliDB|null Database handler, null in the unit suite
@@ -119,7 +119,7 @@ class DolibridgeTargetAdmin
 	 */
 	public function eventTypes(): array
 	{
-		return array_values(DolibridgeWebhookEnqueue::TRIGGER_EVENT_MAP);
+		return array_values(RestplusWebhookEnqueue::TRIGGER_EVENT_MAP);
 	}
 
 	/**
@@ -166,7 +166,7 @@ class DolibridgeTargetAdmin
 	 */
 	public function isReplayableStatus(string $status): bool
 	{
-		return $status === DolibridgeWebhookEnqueue::STATUS_FAILED;
+		return $status === RestplusWebhookEnqueue::STATUS_FAILED;
 	}
 
 	/**
@@ -178,9 +178,9 @@ class DolibridgeTargetAdmin
 	public function sanitizeStatusFilter(string $status): ?string
 	{
 		$known = array(
-			DolibridgeWebhookEnqueue::STATUS_PENDING,
-			DolibridgeWebhookEnqueue::STATUS_SENT,
-			DolibridgeWebhookEnqueue::STATUS_FAILED,
+			RestplusWebhookEnqueue::STATUS_PENDING,
+			RestplusWebhookEnqueue::STATUS_SENT,
+			RestplusWebhookEnqueue::STATUS_FAILED,
 		);
 		return in_array($status, $known, true) ? $status : null;
 	}
@@ -206,8 +206,8 @@ class DolibridgeTargetAdmin
 	{
 		$sql = 'SELECT t.rowid, t.label, t.url, t.secret, t.active, t.date_creation,';
 		$sql .= ' COUNT(te.rowid) as nb_events';
-		$sql .= ' FROM '.$this->db->prefix().'dolibridge_target t';
-		$sql .= ' LEFT JOIN '.$this->db->prefix().'dolibridge_target_event te ON te.fk_target = t.rowid';
+		$sql .= ' FROM '.$this->db->prefix().'restplus_target t';
+		$sql .= ' LEFT JOIN '.$this->db->prefix().'restplus_target_event te ON te.fk_target = t.rowid';
 		$sql .= ' WHERE t.entity = '.((int) $entity);
 		$sql .= ' GROUP BY t.rowid, t.label, t.url, t.secret, t.active, t.date_creation';
 		$sql .= ' ORDER BY t.rowid DESC';
@@ -225,7 +225,7 @@ class DolibridgeTargetAdmin
 	public function fetchTarget(int $rowid, int $entity): ?object
 	{
 		$sql = 'SELECT rowid, label, url, secret, active, date_creation';
-		$sql .= ' FROM '.$this->db->prefix().'dolibridge_target';
+		$sql .= ' FROM '.$this->db->prefix().'restplus_target';
 		$sql .= ' WHERE rowid = '.((int) $rowid).' AND entity = '.((int) $entity);
 
 		$resql = $this->db->query($sql);
@@ -248,7 +248,7 @@ class DolibridgeTargetAdmin
 	 */
 	public function createTarget(int $entity, string $label, string $url, string $secret, bool $active): int
 	{
-		$sql = 'INSERT INTO '.$this->db->prefix().'dolibridge_target';
+		$sql = 'INSERT INTO '.$this->db->prefix().'restplus_target';
 		$sql .= ' (entity, label, url, secret, active, date_creation)';
 		$sql .= ' VALUES ('.((int) $entity).", '".$this->db->escape($label)."', '".$this->db->escape($url)."'";
 		$sql .= ", '".$this->db->escape($secret)."', ".($active ? 1 : 0).", '".$this->db->idate(dol_now())."')";
@@ -256,7 +256,7 @@ class DolibridgeTargetAdmin
 		if (!$this->db->query($sql)) {
 			throw new RuntimeException('Failed to create webhook target: '.$this->db->lasterror());
 		}
-		return (int) $this->db->last_insert_id($this->db->prefix().'dolibridge_target');
+		return (int) $this->db->last_insert_id($this->db->prefix().'restplus_target');
 	}
 
 	/**
@@ -272,7 +272,7 @@ class DolibridgeTargetAdmin
 	 */
 	public function updateTarget(int $rowid, int $entity, string $label, string $url, bool $active, ?string $secret = null): bool
 	{
-		$sql = 'UPDATE '.$this->db->prefix().'dolibridge_target SET';
+		$sql = 'UPDATE '.$this->db->prefix().'restplus_target SET';
 		$sql .= " label = '".$this->db->escape($label)."', url = '".$this->db->escape($url)."'";
 		$sql .= ', active = '.($active ? 1 : 0);
 		if ($secret !== null) {
@@ -299,7 +299,7 @@ class DolibridgeTargetAdmin
 		// produce a value no one has seen before.
 		$secret = $this->generateSecret();
 
-		$sql = 'UPDATE '.$this->db->prefix().'dolibridge_target';
+		$sql = 'UPDATE '.$this->db->prefix().'restplus_target';
 		$sql .= " SET secret = '".$this->db->escape($secret)."'";
 		$sql .= ' WHERE rowid = '.((int) $rowid).' AND entity = '.((int) $entity);
 
@@ -323,14 +323,14 @@ class DolibridgeTargetAdmin
 	{
 		$this->db->begin();
 
-		$sql = 'DELETE FROM '.$this->db->prefix().'dolibridge_target_event';
+		$sql = 'DELETE FROM '.$this->db->prefix().'restplus_target_event';
 		$sql .= ' WHERE fk_target = '.((int) $rowid);
 		if (!$this->db->query($sql)) {
 			$this->db->rollback();
 			throw new RuntimeException('Failed to delete target subscriptions: '.$this->db->lasterror());
 		}
 
-		$sql = 'DELETE FROM '.$this->db->prefix().'dolibridge_target';
+		$sql = 'DELETE FROM '.$this->db->prefix().'restplus_target';
 		$sql .= ' WHERE rowid = '.((int) $rowid).' AND entity = '.((int) $entity);
 		if (!$this->db->query($sql)) {
 			$this->db->rollback();
@@ -349,7 +349,7 @@ class DolibridgeTargetAdmin
 	 */
 	public function getSubscribedEventTypes(int $targetId): array
 	{
-		$sql = 'SELECT event_type FROM '.$this->db->prefix().'dolibridge_target_event';
+		$sql = 'SELECT event_type FROM '.$this->db->prefix().'restplus_target_event';
 		$sql .= ' WHERE fk_target = '.((int) $targetId).' ORDER BY event_type';
 
 		$types = array();
@@ -372,7 +372,7 @@ class DolibridgeTargetAdmin
 
 		$this->db->begin();
 
-		$sql = 'DELETE FROM '.$this->db->prefix().'dolibridge_target_event';
+		$sql = 'DELETE FROM '.$this->db->prefix().'restplus_target_event';
 		$sql .= ' WHERE fk_target = '.((int) $targetId);
 		if (!$this->db->query($sql)) {
 			$this->db->rollback();
@@ -380,7 +380,7 @@ class DolibridgeTargetAdmin
 		}
 
 		foreach ($valid as $eventType) {
-			$sql = 'INSERT INTO '.$this->db->prefix().'dolibridge_target_event (fk_target, event_type)';
+			$sql = 'INSERT INTO '.$this->db->prefix().'restplus_target_event (fk_target, event_type)';
 			$sql .= " VALUES (".((int) $targetId).", '".$this->db->escape($eventType)."')";
 			if (!$this->db->query($sql)) {
 				$this->db->rollback();
@@ -406,9 +406,9 @@ class DolibridgeTargetAdmin
 		$sql = 'SELECT d.rowid, d.fk_event, d.fk_target, d.status, d.attempts,';
 		$sql .= ' d.next_attempt_at, d.last_http_code, d.last_error, d.last_attempt_at, d.date_creation,';
 		$sql .= ' e.type as event_type, t.label as target_label';
-		$sql .= ' FROM '.$this->db->prefix().'dolibridge_delivery d';
-		$sql .= ' INNER JOIN '.$this->db->prefix().'dolibridge_event e ON e.event_id = d.fk_event';
-		$sql .= ' LEFT JOIN '.$this->db->prefix().'dolibridge_target t ON t.rowid = d.fk_target';
+		$sql .= ' FROM '.$this->db->prefix().'restplus_delivery d';
+		$sql .= ' INNER JOIN '.$this->db->prefix().'restplus_event e ON e.event_id = d.fk_event';
+		$sql .= ' LEFT JOIN '.$this->db->prefix().'restplus_target t ON t.rowid = d.fk_target';
 		$sql .= ' WHERE e.entity = '.((int) $entity);
 		if ($targetId !== null) {
 			$sql .= ' AND d.fk_target = '.((int) $targetId);
@@ -438,13 +438,13 @@ class DolibridgeTargetAdmin
 	 */
 	public function replayDelivery(int $rowid, int $entity): bool
 	{
-		$sql = 'UPDATE '.$this->db->prefix().'dolibridge_delivery d';
-		$sql .= ' INNER JOIN '.$this->db->prefix().'dolibridge_event e ON e.event_id = d.fk_event';
-		$sql .= " SET d.status = '".$this->db->escape(DolibridgeWebhookEnqueue::STATUS_PENDING)."'";
+		$sql = 'UPDATE '.$this->db->prefix().'restplus_delivery d';
+		$sql .= ' INNER JOIN '.$this->db->prefix().'restplus_event e ON e.event_id = d.fk_event';
+		$sql .= " SET d.status = '".$this->db->escape(RestplusWebhookEnqueue::STATUS_PENDING)."'";
 		$sql .= ', d.attempts = 0, d.next_attempt_at = \''.$this->db->idate(dol_now()).'\'';
 		$sql .= ', d.last_http_code = NULL, d.last_error = NULL, d.last_attempt_at = NULL';
 		$sql .= ' WHERE d.rowid = '.((int) $rowid);
-		$sql .= " AND d.status = '".$this->db->escape(DolibridgeWebhookEnqueue::STATUS_FAILED)."'";
+		$sql .= " AND d.status = '".$this->db->escape(RestplusWebhookEnqueue::STATUS_FAILED)."'";
 		$sql .= ' AND e.entity = '.((int) $entity);
 
 		$resql = $this->db->query($sql);
@@ -464,7 +464,7 @@ class DolibridgeTargetAdmin
 	{
 		$resql = $this->db->query($sql);
 		if (!$resql) {
-			throw new RuntimeException('Failed to read dolibridge data: '.$this->db->lasterror());
+			throw new RuntimeException('Failed to read restplus data: '.$this->db->lasterror());
 		}
 		$rows = array();
 		while ($obj = $this->db->fetch_object($resql)) {

@@ -29,10 +29,10 @@ require_once __DIR__.'/idempotency.class.php';
 require_once __DIR__.'/listquery.class.php';
 
 /**
- * API class for the Dolibridge bridge endpoints.
+ * API class for the Restplus bridge endpoints.
  *
  * Core discovery maps the first URL segment to this class through the file
- * name, so api_dolibridge.class.php becomes the /dolibridge route root.
+ * name, so api_restplus.class.php becomes the /restplus route root.
  * Each method carries its own @url annotation with the /v1/ prefix.
  * Authentication and error serialization are the core ones, inherited from
  * DolibarrApi and Restler. Errors are thrown as RestException only.
@@ -43,7 +43,7 @@ require_once __DIR__.'/listquery.class.php';
  * @access protected
  * @class DolibarrApiAccess {@requires user,external}
  */
-class Dolibridge extends DolibarrApi
+class Restplus extends DolibarrApi
 {
 	/** @var string Route identifier scoping idempotency keys for invoice creation */
 	private const IDEMPOTENCY_ENDPOINT_INVOICE = 'v1/invoices';
@@ -78,9 +78,9 @@ class Dolibridge extends DolibarrApi
 	];
 
 	/**
-	 * @var DolibridgeSerializer Shared whitelist serializer for every resource shape
+	 * @var RestplusSerializer Shared whitelist serializer for every resource shape
 	 */
-	private DolibridgeSerializer $serializer;
+	private RestplusSerializer $serializer;
 
 	/**
 	 * Constructor.
@@ -92,7 +92,7 @@ class Dolibridge extends DolibarrApi
 	{
 		global $db;
 		$this->db = $db;
-		$this->serializer = new DolibridgeSerializer();
+		$this->serializer = new RestplusSerializer();
 	}
 
 	/**
@@ -126,10 +126,10 @@ class Dolibridge extends DolibarrApi
 		$original_file = GETPOST('original_file', 'nohtml');
 		$subdir = GETPOST('subdir', 'nohtml');
 
-		DolibridgeDocumentDownload::assertRequiredParams($modulepart, $original_file);
-		$modulepart = DolibridgeDocumentDownload::normalizeModulepart($modulepart, !empty(DolibarrApiAccess::$user->admin));
+		RestplusDocumentDownload::assertRequiredParams($modulepart, $original_file);
+		$modulepart = RestplusDocumentDownload::normalizeModulepart($modulepart, !empty(DolibarrApiAccess::$user->admin));
 
-		$relativefile = DolibridgeDocumentDownload::buildRelativeFile($original_file, $subdir);
+		$relativefile = RestplusDocumentDownload::buildRelativeFile($original_file, $subdir);
 
 		$entity = $conf->entity;
 		$check_access = dol_check_secure_access_document($modulepart, $relativefile, $entity, DolibarrApiAccess::$user, '', 'read');
@@ -137,11 +137,11 @@ class Dolibridge extends DolibarrApi
 		$sqlprotectagainstexternals = $check_access['sqlprotectagainstexternals'];
 		$original_file = $check_access['original_file'];
 
-		DolibridgeDocumentDownload::assertSafePath($original_file);
+		RestplusDocumentDownload::assertSafePath($original_file);
 		if (!$accessallowed) {
 			throw new RestException(403);
 		}
-		if (!DolibridgeDocumentDownload::checkObjectAccess(DolibarrApiAccess::$user, $modulepart, $relativefile)) {
+		if (!RestplusDocumentDownload::checkObjectAccess(DolibarrApiAccess::$user, $modulepart, $relativefile)) {
 			throw new RestException(403, 'Access not allowed to the object of this document');
 		}
 
@@ -183,7 +183,7 @@ class Dolibridge extends DolibarrApi
 		// PassThrough helper Restler uses for files outside the web root.
 		// The exit stops the serializer from replacing the Content-Type header.
 		header('Content-Type: '.dol_mimetype($filename));
-		header('Content-Disposition: '.DolibridgeDocumentDownload::buildContentDisposition($filename));
+		header('Content-Disposition: '.RestplusDocumentDownload::buildContentDisposition($filename));
 		header('Content-Length: '.((int) dol_filesize($original_file)));
 		readfileLowMemory($original_file_osencoded);
 		exit;
@@ -217,13 +217,13 @@ class Dolibridge extends DolibarrApi
 		require_once DOL_DOCUMENT_ROOT.'/societe/class/societe.class.php';
 		require_once DOL_DOCUMENT_ROOT.'/core/lib/company.lib.php';
 
-		$page = DolibridgeListQuery::normalizePage(GETPOSTINT('page'));
-		$pageSize = DolibridgeListQuery::normalizePageSize(GETPOSTINT('pageSize'));
+		$page = RestplusListQuery::normalizePage(GETPOSTINT('page'));
+		$pageSize = RestplusListQuery::normalizePageSize(GETPOSTINT('pageSize'));
 		$status = GETPOST('status', 'nohtml');
 		$thirdpartyId = GETPOSTINT('thirdparty_id');
-		$sortfield = DolibridgeListQuery::normalizeSortfield(GETPOST('sortfield', 'nohtml'), self::INVOICE_SORTFIELDS, 'rowid');
-		$sortorder = DolibridgeListQuery::normalizeSortorder(GETPOST('sortorder', 'nohtml'));
-		$include = DolibridgeListQuery::parseInclude(GETPOST('include', 'nohtml'), array('lines', 'thirdparty'));
+		$sortfield = RestplusListQuery::normalizeSortfield(GETPOST('sortfield', 'nohtml'), self::INVOICE_SORTFIELDS, 'rowid');
+		$sortorder = RestplusListQuery::normalizeSortorder(GETPOST('sortorder', 'nohtml'));
+		$include = RestplusListQuery::parseInclude(GETPOST('include', 'nohtml'), array('lines', 'thirdparty'));
 
 		$sql = 'SELECT t.rowid';
 		$sql .= ' FROM '.$this->db->prefix().'facture AS t';
@@ -238,7 +238,7 @@ class Dolibridge extends DolibarrApi
 		if (!DolibarrApiAccess::$user->socid && !DolibarrApiAccess::$user->hasRight('societe', 'client', 'voir')) {
 			$sql .= ' AND '.getSalesRepresentativeSqlFilter('t.fk_soc', (int) DolibarrApiAccess::$user->id);
 		}
-		$sql .= DolibridgeListQuery::invoiceStatusSql($status);
+		$sql .= RestplusListQuery::invoiceStatusSql($status);
 
 		$sqlTotals = str_replace('SELECT t.rowid', 'SELECT COUNT(t.rowid) as total', $sql);
 
@@ -282,7 +282,7 @@ class Dolibridge extends DolibarrApi
 		return array(
 			'data' => $this->serializer->serializeInvoiceList($invoices, $thirdpartyBySocid),
 			'meta' => array(
-				'paging' => DolibridgeListQuery::buildPaging(
+				'paging' => RestplusListQuery::buildPaging(
 					$page,
 					$pageSize,
 					$total,
@@ -322,7 +322,7 @@ class Dolibridge extends DolibarrApi
 			throw new RestException(403, 'Access not allowed on invoice for login '.DolibarrApiAccess::$user->login);
 		}
 
-		$include = DolibridgeListQuery::parseInclude(GETPOST('include', 'nohtml'), array('lines', 'thirdparty'));
+		$include = RestplusListQuery::parseInclude(GETPOST('include', 'nohtml'), array('lines', 'thirdparty'));
 		$this->applyInvoiceLinesInclude($invoice, $include);
 
 		$thirdparty = null;
@@ -360,12 +360,12 @@ class Dolibridge extends DolibarrApi
 		require_once DOL_DOCUMENT_ROOT.'/societe/class/societe.class.php';
 		require_once DOL_DOCUMENT_ROOT.'/core/lib/company.lib.php';
 
-		$page = DolibridgeListQuery::normalizePage(GETPOSTINT('page'));
-		$pageSize = DolibridgeListQuery::normalizePageSize(GETPOSTINT('pageSize'));
+		$page = RestplusListQuery::normalizePage(GETPOSTINT('page'));
+		$pageSize = RestplusListQuery::normalizePageSize(GETPOSTINT('pageSize'));
 		$status = GETPOST('status', 'nohtml');
-		$sortfield = DolibridgeListQuery::normalizeSortfield(GETPOST('sortfield', 'nohtml'), self::THIRDPARTY_SORTFIELDS, 'rowid');
-		$sortorder = DolibridgeListQuery::normalizeSortorder(GETPOST('sortorder', 'nohtml'));
-		DolibridgeListQuery::parseInclude(GETPOST('include', 'nohtml'), array());
+		$sortfield = RestplusListQuery::normalizeSortfield(GETPOST('sortfield', 'nohtml'), self::THIRDPARTY_SORTFIELDS, 'rowid');
+		$sortorder = RestplusListQuery::normalizeSortorder(GETPOST('sortorder', 'nohtml'));
+		RestplusListQuery::parseInclude(GETPOST('include', 'nohtml'), array());
 
 		$sql = 'SELECT t.rowid';
 		$sql .= ' FROM '.$this->db->prefix().'societe AS t';
@@ -375,7 +375,7 @@ class Dolibridge extends DolibarrApi
 		} elseif (!DolibarrApiAccess::$user->hasRight('societe', 'client', 'voir')) {
 			$sql .= ' AND '.getSalesRepresentativeSqlFilter('t.rowid', (int) DolibarrApiAccess::$user->id);
 		}
-		$sql .= DolibridgeListQuery::thirdpartyStatusSql($status);
+		$sql .= RestplusListQuery::thirdpartyStatusSql($status);
 
 		$sqlTotals = str_replace('SELECT t.rowid', 'SELECT COUNT(t.rowid) as total', $sql);
 
@@ -408,7 +408,7 @@ class Dolibridge extends DolibarrApi
 		return array(
 			'data' => $this->serializer->serializeThirdpartyList($thirdparties),
 			'meta' => array(
-				'paging' => DolibridgeListQuery::buildPaging(
+				'paging' => RestplusListQuery::buildPaging(
 					$page,
 					$pageSize,
 					$total,
@@ -447,7 +447,7 @@ class Dolibridge extends DolibarrApi
 			throw new RestException(403, 'Access not allowed on thirdparty for login '.DolibarrApiAccess::$user->login);
 		}
 
-		$include = DolibridgeListQuery::parseInclude(GETPOST('include', 'nohtml'), array('contacts'));
+		$include = RestplusListQuery::parseInclude(GETPOST('include', 'nohtml'), array('contacts'));
 
 		$contacts = null;
 		if (in_array('contacts', $include, true)) {
@@ -470,7 +470,7 @@ class Dolibridge extends DolibarrApi
 	 * claimed through a unique index before any work starts, so a concurrent
 	 * retry reads as 409 and a reused key with another payload reads as 422.
 	 * A replayed request returns the stored response with the header
-	 * X-Dolibridge-Idempotent-Replay set to true.
+	 * X-Restplus-Idempotent-Replay set to true.
 	 *
 	 * @param array $request_data Core header field names plus an optional lines array
 	 * @return array<string,mixed> Full serialized invoice resource, money in integer minor units
@@ -502,18 +502,18 @@ class Dolibridge extends DolibarrApi
 		$requestHash = '';
 		$userId = (int) DolibarrApiAccess::$user->id;
 		if ($idempotencyKey !== '') {
-			$idempotency = new DolibridgeIdempotency($this->db);
-			$requestHash = DolibridgeIdempotency::hashRequest($data);
+			$idempotency = new RestplusIdempotency($this->db);
+			$requestHash = RestplusIdempotency::hashRequest($data);
 			$decision = $idempotency->check($idempotencyKey, self::IDEMPOTENCY_ENDPOINT_INVOICE, $userId, $requestHash);
-			if ($decision['status'] === DolibridgeIdempotency::STATUS_MISMATCH) {
+			if ($decision['status'] === RestplusIdempotency::STATUS_MISMATCH) {
 				throw new RestException(422, 'Idempotency key was already used with a different payload');
 			}
-			if ($decision['status'] === DolibridgeIdempotency::STATUS_CONCURRENT) {
+			if ($decision['status'] === RestplusIdempotency::STATUS_CONCURRENT) {
 				throw new RestException(409, 'Idempotency key is already being processed');
 			}
-			if ($decision['status'] === DolibridgeIdempotency::STATUS_REPLAY) {
+			if ($decision['status'] === RestplusIdempotency::STATUS_REPLAY) {
 				// The stored body is the exact resource the first request returned.
-				header('X-Dolibridge-Idempotent-Replay: true');
+				header('X-Restplus-Idempotent-Replay: true');
 				return json_decode((string) $decision['response_body'], true);
 			}
 		}
@@ -555,7 +555,7 @@ class Dolibridge extends DolibarrApi
 		require_once DOL_DOCUMENT_ROOT.'/compta/facture/class/facture.class.php';
 		require_once DOL_DOCUMENT_ROOT.'/societe/class/societe.class.php';
 
-		$input = new DolibridgeInvoiceInput();
+		$input = new RestplusInvoiceInput();
 
 		$errors = $input->collectErrors($data);
 		if (!empty($errors)) {
@@ -586,7 +586,7 @@ class Dolibridge extends DolibarrApi
 			if ($field === 'entity') {
 				continue; // Already checked against the API user entity above.
 			}
-			if ($input->headerType($field) === DolibridgeInvoiceInput::TYPE_STRING) {
+			if ($input->headerType($field) === RestplusInvoiceInput::TYPE_STRING) {
 				// Core sanitization remains the reference for text fields.
 				$value = $this->_checkValForAPI($field, $value, $invoice);
 			}
@@ -600,7 +600,7 @@ class Dolibridge extends DolibarrApi
 		// instead of committing early. Any failure below reaches our own rollback.
 		$this->db->begin();
 
-		$forceduedate = empty($data['date_lim_reglement']) ? 0 : (int) DolibridgeDateNormalizer::fromInput($data['date_lim_reglement']);
+		$forceduedate = empty($data['date_lim_reglement']) ? 0 : (int) RestplusDateNormalizer::fromInput($data['date_lim_reglement']);
 		$result = $invoice->create(DolibarrApiAccess::$user, 0, $forceduedate);
 		if ($result < 0) {
 			$this->db->rollback();
@@ -772,12 +772,12 @@ class Dolibridge extends DolibarrApi
 	 * dol_buildpath type 2 prefixes the main URL root with protocol and host,
 	 * so the links resolve from any consumer location.
 	 *
-	 * @param string $route Route inside the dolibridge root, like v1/invoices
+	 * @param string $route Route inside the restplus root, like v1/invoices
 	 * @return string Absolute URL without query string
 	 */
 	private function listBaseUrl(string $route): string
 	{
-		return dol_buildpath('api/index.php/dolibridge/'.$route, 2);
+		return dol_buildpath('api/index.php/restplus/'.$route, 2);
 	}
 
 	/**
@@ -828,13 +828,13 @@ class Dolibridge extends DolibarrApi
 		require_once DOL_DOCUMENT_ROOT.'/compta/facture/class/facture-rec.class.php';
 		require_once DOL_DOCUMENT_ROOT.'/core/lib/company.lib.php';
 
-		$page = DolibridgeListQuery::normalizePage(GETPOSTINT('page'));
-		$pageSize = DolibridgeListQuery::normalizePageSize(GETPOSTINT('pageSize'));
+		$page = RestplusListQuery::normalizePage(GETPOSTINT('page'));
+		$pageSize = RestplusListQuery::normalizePageSize(GETPOSTINT('pageSize'));
 		$status = GETPOST('status', 'nohtml');
 		$thirdpartyId = GETPOSTINT('thirdparty_id');
-		$sortfield = DolibridgeListQuery::normalizeSortfield(GETPOST('sortfield', 'nohtml'), self::RECURRING_INVOICE_SORTFIELDS, 'rowid');
-		$sortorder = DolibridgeListQuery::normalizeSortorder(GETPOST('sortorder', 'nohtml'));
-		$include = DolibridgeListQuery::parseInclude(GETPOST('include', 'nohtml'), array('lines'));
+		$sortfield = RestplusListQuery::normalizeSortfield(GETPOST('sortfield', 'nohtml'), self::RECURRING_INVOICE_SORTFIELDS, 'rowid');
+		$sortorder = RestplusListQuery::normalizeSortorder(GETPOST('sortorder', 'nohtml'));
+		$include = RestplusListQuery::parseInclude(GETPOST('include', 'nohtml'), array('lines'));
 
 		$sql = 'SELECT t.rowid';
 		$sql .= ' FROM '.$this->db->prefix().'facture_rec AS t';
@@ -848,7 +848,7 @@ class Dolibridge extends DolibarrApi
 		if (!DolibarrApiAccess::$user->socid && !DolibarrApiAccess::$user->hasRight('societe', 'client', 'voir')) {
 			$sql .= ' AND '.getSalesRepresentativeSqlFilter('t.fk_soc', (int) DolibarrApiAccess::$user->id);
 		}
-		$sql .= DolibridgeListQuery::recurringInvoiceStatusSql($status);
+		$sql .= RestplusListQuery::recurringInvoiceStatusSql($status);
 
 		$sqlTotals = str_replace('SELECT t.rowid', 'SELECT COUNT(t.rowid) as total', $sql);
 
@@ -882,7 +882,7 @@ class Dolibridge extends DolibarrApi
 		return array(
 			'data' => $this->serializer->serializeRecurringInvoiceList($recurringInvoices),
 			'meta' => array(
-				'paging' => DolibridgeListQuery::buildPaging(
+				'paging' => RestplusListQuery::buildPaging(
 					$page,
 					$pageSize,
 					$total,
@@ -969,18 +969,18 @@ class Dolibridge extends DolibarrApi
 		$requestHash = '';
 		$userId = (int) DolibarrApiAccess::$user->id;
 		if ($idempotencyKey !== '') {
-			$idempotency = new DolibridgeIdempotency($this->db);
-			$requestHash = DolibridgeIdempotency::hashRequest($data);
+			$idempotency = new RestplusIdempotency($this->db);
+			$requestHash = RestplusIdempotency::hashRequest($data);
 			$decision = $idempotency->check($idempotencyKey, self::IDEMPOTENCY_ENDPOINT_RECURRING_INVOICE, $userId, $requestHash);
-			if ($decision['status'] === DolibridgeIdempotency::STATUS_MISMATCH) {
+			if ($decision['status'] === RestplusIdempotency::STATUS_MISMATCH) {
 				throw new RestException(422, 'Idempotency key was already used with a different payload');
 			}
-			if ($decision['status'] === DolibridgeIdempotency::STATUS_CONCURRENT) {
+			if ($decision['status'] === RestplusIdempotency::STATUS_CONCURRENT) {
 				throw new RestException(409, 'Idempotency key is already being processed');
 			}
-			if ($decision['status'] === DolibridgeIdempotency::STATUS_REPLAY) {
+			if ($decision['status'] === RestplusIdempotency::STATUS_REPLAY) {
 				// The stored body is the exact resource the first request returned.
-				header('X-Dolibridge-Idempotent-Replay: true');
+				header('X-Restplus-Idempotent-Replay: true');
 				return json_decode((string) $decision['response_body'], true);
 			}
 		}
@@ -1036,7 +1036,7 @@ class Dolibridge extends DolibarrApi
 
 		$data = is_array($request_data) ? $request_data : array();
 
-		$input = new DolibridgeRecurringInvoiceInput();
+		$input = new RestplusRecurringInvoiceInput();
 		$errors = $input->collectUpdateErrors($data);
 		if (!empty($errors)) {
 			// One response lists every error so the consumer fixes the payload in a single iteration.
@@ -1161,7 +1161,7 @@ class Dolibridge extends DolibarrApi
 		require_once DOL_DOCUMENT_ROOT.'/compta/facture/class/facture-rec.class.php';
 		require_once DOL_DOCUMENT_ROOT.'/societe/class/societe.class.php';
 
-		$input = new DolibridgeRecurringInvoiceInput();
+		$input = new RestplusRecurringInvoiceInput();
 
 		$errors = $input->collectErrors($data);
 		if (!empty($errors)) {
@@ -1419,10 +1419,10 @@ class Dolibridge extends DolibarrApi
 	 *
 	 * @param FactureRec $rec Recurring invoice being updated
 	 * @param array<int,mixed> $lines Raw line payloads, already validated
-	 * @param DolibridgeRecurringInvoiceInput $input Boundary normalizer
+	 * @param RestplusRecurringInvoiceInput $input Boundary normalizer
 	 * @return int 1 on success, a negative value on failure
 	 */
-	private function replaceRecurringInvoiceLines(FactureRec $rec, array $lines, DolibridgeRecurringInvoiceInput $input): int
+	private function replaceRecurringInvoiceLines(FactureRec $rec, array $lines, RestplusRecurringInvoiceInput $input): int
 	{
 		$sql = 'DELETE FROM '.$this->db->prefix().'facturedet_rec_extrafields';
 		$sql .= ' WHERE fk_object IN (SELECT rowid FROM '.$this->db->prefix().'facturedet_rec WHERE fk_facture = '.((int) $rec->id).')';

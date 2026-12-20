@@ -1,7 +1,7 @@
 # Docker integration harness
 
 This directory holds the harness that runs the hurl suite of
-`test/hurl/api/dolibridge/` against a real Dolibarr instance. It exists
+`test/hurl/api/restplus/` against a real Dolibarr instance. It exists
 so the 20.0 to 24.0 compatibility promise is proven in CI instead of
 asserted in the README (ticket #12).
 
@@ -12,18 +12,18 @@ asserted in the README (ticket #12).
 - `mariadb` — the database, with a healthcheck.
 - `web` — the official `dolibarr/dolibarr` image. Its entrypoint auto
   installs Dolibarr on first boot (`DOLI_INSTALL_AUTO=1`). The repository
-  root is bind mounted at `/var/www/html/custom/dolibridge` because the
+  root is bind mounted at `/var/www/html/custom/restplus` because the
   repo root IS the module directory.
 
 Once the install lock exists and the login page answers 200, `run.sh`
 executes `setup.php` inside the web container as `www-data`. The setup
 script activates the core modules the suite needs (`modSociete`,
-`modFacture`), activates `modDolibridge`, sets the admin API key, and
+`modFacture`), activates `modRestplus`, sets the admin API key, and
 creates the fixtures: a thirdparty, a draft invoice, a restricted user
 without rights, and a `ci-fixture.txt` file in the mycompany document
 area. It prints the variables `run.sh` passes to hurl.
 
-Then `run.sh` runs every `*.hurl` file of `test/hurl/api/dolibridge/`
+Then `run.sh` runs every `*.hurl` file of `test/hurl/api/restplus/`
 against the live API and tears the containers down.
 
 ## Usage
@@ -62,7 +62,7 @@ side by side on different ports.
   integer minor units, strict 400 with collected errors, atomicity
   (a rejected line leaves no partial invoice), 404 on unknown thirdparty.
 - Idempotency: replay with the stored response and the
-  `X-Dolibridge-Idempotent-Replay` header, 422 on key reuse with a
+  `X-Restplus-Idempotent-Replay` header, 422 on key reuse with a
   different payload.
 - Raw document download: 400 on missing params, traversal neutralized,
   404 on missing file, 200 with raw bytes and proper headers.

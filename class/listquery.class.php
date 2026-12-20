@@ -20,7 +20,7 @@ declare(strict_types=1);
 use Luracast\Restler\RestException;
 
 /**
- * List boundary rules for the Dolibridge read endpoints.
+ * List boundary rules for the Restplus read endpoints.
  *
  * Every rule that turns query parameters into SQL fragments or response
  * metadata lives here as pure static methods, so the API class stays a thin
@@ -28,7 +28,7 @@ use Luracast\Restler\RestException;
  * carries the module prefix because Dolibarr loads module code in the shared
  * global namespace, where a generic name could collide.
  */
-class DolibridgeListQuery
+class RestplusListQuery
 {
 	/** @var int Page size applied when the parameter is absent or not positive */
 	public const DEFAULT_PAGE_SIZE = 100;

@@ -1,11 +1,11 @@
-# dolibarr-api-bridge — Specification
+# dolibarr-rest-plus — Specification
 
 - **Status:** ready-for-agent (design settled via grilling rounds 1–3, 2026-12-20; aligned with root `AGENTS.md` same day)
-- **Module:** `dolibarr-api-bridge` (brand) / technical root word `dolibridge` — module ID **145330**
+- **Module:** `dolibarr-rest-plus` (brand) / technical root word `restplus` — module ID **145330**
 - **License:** GPL-3.0 (matches Dolibarr)
 - **Targets:** Dolibarr **20.0 → 24.0** stable (+ best-effort develop), PHP **8.1+** with `declare(strict_types=1)`, PSR-12, TAB indentation, English comments
 - **Nature:** PUBLIC community module, strictly additive
-- **Repo layout:** the repo root IS the module directory — deploy = copy the repo into `htdocs/custom/dolibridge/` on the Dolibarr server. Engineering conventions live in root `AGENTS.md`.
+- **Repo layout:** the repo root IS the module directory — deploy = copy the repo into `htdocs/custom/restplus/` on the Dolibarr server. Engineering conventions live in root `AGENTS.md`.
 
 ---
 
@@ -27,13 +27,13 @@ Gaps 4, 5 (the `num_paiement` quirk), and 8 are **core-wide behaviors** that a m
 
 ## Solution
 
-A **strictly additive** public Dolibarr module that ADDS endpoints under its own root `/dolibridge/v1/...` and new capabilities (signed, retried webhooks; idempotency keys) **without modifying any core behavior**. Uninstalling leaves zero behavioral trace. Consistency (ISO 8601 dates, documented error format, strict validation) is delivered on the module's **own** endpoints; core-wide consistency gaps are addressed by filing upstream issues as this project's community contribution.
+A **strictly additive** public Dolibarr module that ADDS endpoints under its own root `/restplus/v1/...` and new capabilities (signed, retried webhooks; idempotency keys) **without modifying any core behavior**. Uninstalling leaves zero behavioral trace. Consistency (ISO 8601 dates, documented error format, strict validation) is delivered on the module's **own** endpoints; core-wide consistency gaps are addressed by filing upstream issues as this project's community contribution.
 
 **v1 scope:**
 - Webhook engine: 17 trigger-derived event types + `ping`, Stripe-style event envelope, HMAC-SHA256 signatures with per-target secrets, asynchronous cron delivery with exponential backoff retry, delivery log + manual replay, admin setup UI.
-- `POST /dolibridge/v1/invoices` — create an invoice **with lines atomically** in one call, strict validation, returns the **full resource** (201).
+- `POST /restplus/v1/invoices` — create an invoice **with lines atomically** in one call, strict validation, returns the **full resource** (201).
 - `Idempotency-Key` support on all bridge POST endpoints (24h TTL, replay / 422 / 409 semantics).
-- `GET /dolibridge/v1/documents/download` — raw-byte document download, drop-in replacement for core's base64 envelope endpoint.
+- `GET /restplus/v1/documents/download` — raw-byte document download, drop-in replacement for core's base64 envelope endpoint.
 
 **v1.1 fast-follow (out of v1):** unified payments endpoint, credit-notes alias endpoint, REST management API for webhook targets.
 
@@ -81,17 +81,17 @@ A **strictly additive** public Dolibarr module that ADDS endpoints under its own
 
 ### Naming and namespace
 
-- Brand/project name: **`dolibarr-api-bridge`** (GitHub repo). Technical root word: **`dolibridge`**.
-- One root word drives the whole Dolibarr discovery chain: module directory `custom/dolibridge/` (the repo root, copied there at deploy time), descriptor `modDolibridge`, API class `Dolibridge` (in `api_dolibridge.class.php`, extends `DolibarrApi`), endpoint root `/dolibridge`, signature header `X-Dolibridge-Signature`.
+- Brand/project name: **`dolibarr-rest-plus`** (GitHub repo). Technical root word: **`restplus`**.
+- One root word drives the whole Dolibarr discovery chain: module directory `custom/restplus/` (the repo root, copied there at deploy time), descriptor `modRestplus`, API class `Restplus` (in `api_restplus.class.php`, extends `DolibarrApi`), endpoint root `/restplus`, signature header `X-Restplus-Signature`.
 - Chosen to avoid collisions verified on 2026-12-20: core `htdocs/ai/tools/api_bridge.class.php` (class `ToolApiBridge`, MCP "API bridge" tooling) and the external module `caos30/dolibarr-aibridge` ("AI-Bridge"). Root words ending in `api` are mangled by the API dispatcher and are avoided.
-- All endpoints carry an explicit **`/v1/` prefix** (`/dolibridge/v1/...`) so a future v2 can change contracts without breaking v1 consumers.
+- All endpoints carry an explicit **`/v1/` prefix** (`/restplus/v1/...`) so a future v2 can change contracts without breaking v1 consumers.
 
 ### REST API contracts (v1)
 
 - **Authentication:** identical to core — `DOLAPIKEY` header (or Bearer / `api_key` param); API class annotation `{@requires user,external}` per the modulebuilder template.
 - **Shared serializer:** one helper class with an **explicit field whitelist** per resource type produces the clean resource shape used by BOTH REST responses and webhook `data.object` — **one whitelist, two surfaces**; internal Dolibarr properties never leak. Dates: **ISO 8601 UTC out, liberal in** (input accepts epoch, `Y-m-d H:i:s`, or ISO 8601).
 
-**`POST /dolibridge/v1/invoices`** — create invoice with lines:
+**`POST /restplus/v1/invoices`** — create invoice with lines:
 - Request: same JSON body as core `POST /invoices` (all header fields, same names) **plus** an optional `lines` array whose items use core `POST /invoices/{id}/lines` field names.
 - Strict validation: unknown fields → 400; **all** validation errors (header + every line) collected into a single error response; nothing is created on validation failure.
 - Atomicity: invoice + all lines created inside **one DB transaction**; any failure rolls back everything (all-or-nothing).
@@ -101,16 +101,16 @@ A **strictly additive** public Dolibarr module that ADDS endpoints under its own
 - Honors `Idempotency-Key` (below).
 - Money per AGENTS.md invariant: integer minor units at module boundaries, one conversion at the API edge; accepted input format documented in the README endpoint reference.
 
-**`GET /dolibridge/v1/documents/download`** — raw document download:
+**`GET /restplus/v1/documents/download`** — raw document download:
 - Accepts **exactly the same query parameters as core `GET /documents/download`** (`modulepart`, `original_file`, `subdir`, …) — a drop-in replacement (one path segment changes).
 - Response: raw bytes with `Content-Type` from `dol_mimetype()`, `Content-Disposition: attachment; filename="…"`, `Content-Length`.
 - Same access checks as core; failures returned as standard JSON 4xx errors. No base64 variant.
 
 **Idempotency** (all bridge POST endpoints):
 - Header `Idempotency-Key: <client-generated unique string, e.g. UUID>`.
-- Scope: per **(API user + endpoint route + key)**. Storage: table `llx_dolibridge_idempotencykey` (user, endpoint, key hash SHA-256, request hash SHA-256 of raw body, response code + body snapshot, created/expires) with a **unique index on (user, endpoint, key hash)** — the database decides.
+- Scope: per **(API user + endpoint route + key)**. Storage: table `llx_restplus_idempotencykey` (user, endpoint, key hash SHA-256, request hash SHA-256 of raw body, response code + body snapshot, created/expires) with a **unique index on (user, endpoint, key hash)** — the database decides.
 - TTL **24h**; expired rows purged by a module cron job.
-- Same key + identical request → stored response replayed with header `X-Dolibridge-Idempotent-Replay: true`.
+- Same key + identical request → stored response replayed with header `X-Restplus-Idempotent-Replay: true`.
 - Same key + different payload → **422**. Concurrent in-flight same key → **409** (caught by the unique index).
 
 **Errors:** throw `RestException` exactly like core endpoints and inherit Restler's standard error serialization — no custom envelope, so consumers' existing Dolibarr error handling keeps working. Documented statuses: `400` (validation, with collected error list), `404`, `409` (idempotency in-flight), `422` (idempotency key reused with different payload).
@@ -135,18 +135,18 @@ A **strictly additive** public Dolibarr module that ADDS endpoints under its own
 
 - **Envelope** (JSON POST body): `{"id": "evt_…", "type": "invoice.created", "created": "<ISO 8601 UTC>", "data": {"object": {…}}}`. `data.object` = clean resource in the same shape as REST responses (invoice **with lines** for `BILL_*`), built by the shared whitelist serializer. No event-specific extras in v1 (additive fields later don't break consumers).
 - **Cardinality:** one occurrence → one event row → one delivery per subscribed target, all deliveries sharing the same event `id` (stable across retries → receiver dedupe).
-- **Subscriptions:** each target subscribes to a set of event types (normalized table `llx_dolibridge_target_event`).
-- **Signature:** headers `X-Dolibridge-Signature: t=<unix seconds>,v1=<64 hex>` where `v1 = HMAC-SHA256(per-target secret, t + "." + raw request body)`; plus `X-Dolibridge-Event-Id` mirroring the envelope id. Documented receiver verification tolerance: **300s** (replay protection). Secret: 32 random bytes per target, generated by the module, stored server-side (plain in DB — Dolibarr convention, DB is trusted), masked in UI lists, rotatable from the admin UI.
+- **Subscriptions:** each target subscribes to a set of event types (normalized table `llx_restplus_target_event`).
+- **Signature:** headers `X-Restplus-Signature: t=<unix seconds>,v1=<64 hex>` where `v1 = HMAC-SHA256(per-target secret, t + "." + raw request body)`; plus `X-Restplus-Event-Id` mirroring the envelope id. Documented receiver verification tolerance: **300s** (replay protection). Secret: 32 random bytes per target, generated by the module, stored server-side (plain in DB — Dolibarr convention, DB is trusted), masked in UI lists, rotatable from the admin UI.
 - **Delivery model:** the trigger handler **never performs HTTP** (Dolibarr triggers run inside the object's DB transaction; provider I/O never inside a transaction) — it only inserts event + delivery rows in the same transaction (atomic with the object change). A module-declared **cron job** (descriptor `cronjobs`, default every 5 minutes, configurable) performs deliveries outside any transaction.
 - **Retry policy:** attempt timeout 10s (configurable); success = any 2xx; on failure retry with backoff **+5min, +30min, +2h, +8h, +24h** (5 retries, ~24h window; configurable constants). Semantics: **at-least-once, ordering not guaranteed** — receivers must dedupe on event `id` (documented prominently in README).
 - **Exhaustion:** delivery marked `failed` with full attempt history (HTTP code, error, duration) retained; **manual replay** from the admin UI re-queues the delivery, sending the **stored payload with a fresh signature timestamp**.
-- **Schema** — 5 tables, all `llx_dolibridge_*` prefix, SQL files per modulebuilder convention (`llx_*.sql` + `.key.sql` + `data.sql` + `dolibarr_allversions.sql` for version migrations):
-  1. `llx_dolibridge_target` — rowid, entity, label, url, secret, active, date fields.
-  2. `llx_dolibridge_target_event` — fk_target, event_type; unique (fk_target, event_type).
-  3. `llx_dolibridge_event` — event_id (PK), entity, type, payload (JSON, stored once per occurrence), date_creation.
-  4. `llx_dolibridge_delivery` — fk_event, fk_target, status (pending/sent/failed), attempts, next_attempt_at, last_http_code, last_error, last_attempt_at, date fields; unique (fk_event, fk_target). Serves as both queue and log.
-  5. `llx_dolibridge_idempotencykey` — see Idempotency above.
-- **Admin UI:** one setup page, admin-only (`$user->admin`), three sections: (1) **Targets** — CRUD (label, URL, active), secret lifecycle (auto-generated on create, masked in list, rotate button), event-type checkboxes grouped by resource, "send test ping" button; (2) **Deliveries** — log list (event type, target, status, attempts, last HTTP code, created) with filters, detail view with full attempt history, replay button; (3) **Settings** — cron frequency, retry backoff schedule, timeout, idempotency TTL, signature tolerance, stored as Dolibarr constants with code defaults. **No REST config endpoints in v1** (v1.1 candidate: `/dolibridge/v1/webhooks`).
+- **Schema** — 5 tables, all `llx_restplus_*` prefix, SQL files per modulebuilder convention (`llx_*.sql` + `.key.sql` + `data.sql` + `dolibarr_allversions.sql` for version migrations):
+  1. `llx_restplus_target` — rowid, entity, label, url, secret, active, date fields.
+  2. `llx_restplus_target_event` — fk_target, event_type; unique (fk_target, event_type).
+  3. `llx_restplus_event` — event_id (PK), entity, type, payload (JSON, stored once per occurrence), date_creation.
+  4. `llx_restplus_delivery` — fk_event, fk_target, status (pending/sent/failed), attempts, next_attempt_at, last_http_code, last_error, last_attempt_at, date fields; unique (fk_event, fk_target). Serves as both queue and log.
+  5. `llx_restplus_idempotencykey` — see Idempotency above.
+- **Admin UI:** one setup page, admin-only (`$user->admin`), three sections: (1) **Targets** — CRUD (label, URL, active), secret lifecycle (auto-generated on create, masked in list, rotate button), event-type checkboxes grouped by resource, "send test ping" button; (2) **Deliveries** — log list (event type, target, status, attempts, last HTTP code, created) with filters, detail view with full attempt history, replay button; (3) **Settings** — cron frequency, retry backoff schedule, timeout, idempotency TTL, signature tolerance, stored as Dolibarr constants with code defaults. **No REST config endpoints in v1** (v1.1 candidate: `/restplus/v1/webhooks`).
 
 ### Permissions
 
@@ -175,7 +175,7 @@ Issues 2–6 filed at v1 release. **Dolistore submission deferred to post-v1** (
 
 ### Repository and documentation
 
-- **Deploy model:** repo root IS the module directory; deploy = copy the repo into `htdocs/custom/dolibridge/`.
+- **Deploy model:** repo root IS the module directory; deploy = copy the repo into `htdocs/custom/restplus/`.
 - **Issue tracker:** tickets are staged as local files under `.scratch/api-bridge/issues/` (orchestrator instruction, local tracker format). Root `AGENTS.md` names GitHub (driven with the `gh` CLI) as the tracker — publishing the staged tickets to GitHub issues is a follow-up step, not part of v1 scope.
 - `README.md` (pitch: the 9 gaps and which are fixed in-module vs upstream; install; quickstart with curl examples; endpoint reference; webhook guide **including a PHP signature-verification example**; idempotency guide; error reference; compatibility matrix; license), `docs/SPEC.md` (this document), `docs/adr/` (settled decisions, one page each), `docs/upstream-issues.md` (live tracker with links + status), `CHANGELOG.md` (Prometheus format, see conventions below), `LICENSE` (GPL-3.0 text), `CONTRIBUTING.md`.
 
@@ -205,7 +205,7 @@ Issues 2–6 filed at v1 release. **Dolistore submission deferred to post-v1** (
 
 - Any modification, shadowing, or patching of core endpoints or behavior (strictly additive by design).
 - In-module fixes for core-wide consistency gaps (zero-match semantics, date formats, `num_paiement`) — handled via upstream issues instead.
-- **v1.1 fast-follow (not in v1):** unified payments endpoint, credit-notes alias endpoint, REST management API for webhook targets (`/dolibridge/v1/webhooks`), bridge GET mirror endpoints, event-specific payload extras, custom static headers on targets, per-target strict ordering.
+- **v1.1 fast-follow (not in v1):** unified payments endpoint, credit-notes alias endpoint, REST management API for webhook targets (`/restplus/v1/webhooks`), bridge GET mirror endpoints, event-specific payload extras, custom static headers on targets, per-target strict ordering.
 - Exactly-once delivery (at-least-once + receiver-side dedupe on event id instead).
 - Dolistore submission (post-v1 decision).
 - Multi-entity behavior beyond standard entity columns/filtering on the module's tables.
@@ -214,7 +214,7 @@ Issues 2–6 filed at v1 release. **Dolistore submission deferred to post-v1** (
 ## Further Notes
 
 - **Verified facts** (local Dolibarr develop checkout, post-24.0.4, 2026-12-20): `POST /invoices` lines handling is commented out in source and returns `(int) id`; `GET /documents/download` returns the base64 JSON envelope; core `modWebhook` (numero 68305) sends `json_encode($object)` via `getURLContent()` with no HMAC/retry (it does keep a trigger history and strips the `db` property); Restler remains the REST engine (`htdocs/core/rest/` does not exist); API discovery runs through `dolGetApiEndpoints()` and `dol_buildpath()`, which resolves `htdocs/custom/` first — the basis for the additive-only decision.
-- **Naming collision research** (2026-12-20): core `ai/tools/api_bridge.class.php` (`ToolApiBridge`, MCP tooling); external `caos30/dolibarr-aibridge`; `dolibridge` / `restbridge` unused at research time.
+- **Naming collision research** (2026-12-20): core `ai/tools/api_bridge.class.php` (`ToolApiBridge`, MCP tooling); external `caos30/dolibarr-aibridge`; `restplus` / `restbridge` unused at research time.
 - **Manual step:** reserving module ID range 145330–145349 on the Dolibarr wiki requires the maintainer's wiki account — tracked as its own ticket.
 - **Security notes:** webhook secrets stored plain in DB (Dolibarr convention, cf. API keys) with admin-only UI visibility; 300s signature tolerance limits replay; target URLs restricted to http/https via `getURLContent`; target management is admin-only, which mitigates SSRF risk — all documented in README.
 - **Coordination note for implementers:** the shared whitelist serializer helper lands with the first consumer (REST create response or webhook payloads) and is reused by the second — do not duplicate serializer logic across tickets.

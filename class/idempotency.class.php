@@ -32,7 +32,7 @@ use Luracast\Restler\RestException;
  * carries the module prefix because Dolibarr loads module code in the shared
  * global namespace, where a generic name could collide.
  */
-class DolibridgeIdempotency
+class RestplusIdempotency
 {
 	/** @var int Seconds a key stays valid before it is treated as new */
 	public const TTL_SECONDS = 86400;
@@ -92,8 +92,8 @@ class DolibridgeIdempotency
 	 */
 	public static function ttlSeconds(): int
 	{
-		return DolibridgeSettings::sanitizeIdempotencyTtl(
-			DolibridgeSettings::globalInt(DolibridgeSettings::IDEMPOTENCY_TTL, 0)
+		return RestplusSettings::sanitizeIdempotencyTtl(
+			RestplusSettings::globalInt(RestplusSettings::IDEMPOTENCY_TTL, 0)
 		);
 	}
 
@@ -201,7 +201,7 @@ class DolibridgeIdempotency
 	{
 		global $conf;
 
-		$sql = 'UPDATE '.$this->db->prefix().'dolibridge_idempotencykey SET';
+		$sql = 'UPDATE '.$this->db->prefix().'restplus_idempotencykey SET';
 		$sql .= " request_hash = '".$this->db->escape($requestHash)."',";
 		$sql .= ' response_code = '.((int) $responseCode).',';
 		$sql .= " response_body = '".$this->db->escape($responseBody)."'";
@@ -235,7 +235,7 @@ class DolibridgeIdempotency
 	{
 		global $conf;
 
-		$sql = 'DELETE FROM '.$this->db->prefix().'dolibridge_idempotencykey';
+		$sql = 'DELETE FROM '.$this->db->prefix().'restplus_idempotencykey';
 		$sql .= ' WHERE entity = '.((int) $conf->entity);
 		$sql .= ' AND user_id = '.((int) $userId);
 		$sql .= " AND endpoint = '".$this->db->escape($endpoint)."'";
@@ -258,7 +258,7 @@ class DolibridgeIdempotency
 	private function fetchRow(int $entity, int $userId, string $endpoint, string $keyHash): ?array
 	{
 		$sql = 'SELECT rowid, request_hash, response_code, response_body, date_creation';
-		$sql .= ' FROM '.$this->db->prefix().'dolibridge_idempotencykey';
+		$sql .= ' FROM '.$this->db->prefix().'restplus_idempotencykey';
 		$sql .= ' WHERE entity = '.((int) $entity);
 		$sql .= ' AND user_id = '.((int) $userId);
 		$sql .= " AND endpoint = '".$this->db->escape($endpoint)."'";
@@ -295,7 +295,7 @@ class DolibridgeIdempotency
 	 */
 	private function insertPlaceholder(int $entity, int $userId, string $endpoint, string $keyHash, string $requestHash, int $now): int
 	{
-		$sql = 'INSERT INTO '.$this->db->prefix().'dolibridge_idempotencykey';
+		$sql = 'INSERT INTO '.$this->db->prefix().'restplus_idempotencykey';
 		$sql .= ' (entity, user_id, endpoint, key_hash, request_hash, response_code, response_body, date_creation)';
 		$sql .= ' VALUES ('.((int) $entity).', '.((int) $userId).',';
 		$sql .= " '".$this->db->escape($endpoint)."',";
@@ -315,7 +315,7 @@ class DolibridgeIdempotency
 	 */
 	private function deleteRow(int $rowid): void
 	{
-		$sql = 'DELETE FROM '.$this->db->prefix().'dolibridge_idempotencykey';
+		$sql = 'DELETE FROM '.$this->db->prefix().'restplus_idempotencykey';
 		$sql .= ' WHERE rowid = '.((int) $rowid);
 
 		$this->db->query($sql);

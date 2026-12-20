@@ -20,18 +20,18 @@ declare(strict_types=1);
 use PHPUnit\Framework\TestCase;
 
 /**
- * Unit tests for DolibridgeSerializer.
+ * Unit tests for RestplusSerializer.
  *
  * No database. No Dolibarr. Business objects are replaced by stdClass mocks
  * carrying the same property names, so the whitelist is tested against realistic shapes.
  */
 final class SerializerTest extends TestCase
 {
-	private DolibridgeSerializer $serializer;
+	private RestplusSerializer $serializer;
 
 	protected function setUp(): void
 	{
-		$this->serializer = new DolibridgeSerializer();
+		$this->serializer = new RestplusSerializer();
 	}
 
 	/**

@@ -20,18 +20,18 @@ declare(strict_types=1);
 use PHPUnit\Framework\TestCase;
 
 /**
- * Unit tests for the recurring invoice surface of DolibridgeSerializer.
+ * Unit tests for the recurring invoice surface of RestplusSerializer.
  *
  * No database. No Dolibarr. Business objects are stdClass mocks carrying
  * the property names FactureRec and FactureLigneRec expose after fetch.
  */
 final class RecurringInvoiceSerializerTest extends TestCase
 {
-	private DolibridgeSerializer $serializer;
+	private RestplusSerializer $serializer;
 
 	protected function setUp(): void
 	{
-		$this->serializer = new DolibridgeSerializer();
+		$this->serializer = new RestplusSerializer();
 	}
 
 	/**

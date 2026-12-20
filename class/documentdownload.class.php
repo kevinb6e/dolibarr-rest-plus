@@ -28,7 +28,7 @@ use Luracast\Restler\RestException;
  * The class name carries the module prefix because Dolibarr loads module
  * code in the shared global namespace, where a generic name could collide.
  */
-class DolibridgeDocumentDownload
+class RestplusDocumentDownload
 {
 	/**
 	 * Reject empty required parameters with the core error messages.

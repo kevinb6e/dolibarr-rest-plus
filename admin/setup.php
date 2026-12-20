@@ -16,9 +16,9 @@
  */
 
 /**
- * \file    dolibridge/admin/setup.php
- * \ingroup dolibridge
- * \brief   Setup page for the Dolibridge module.
+ * \file    restplus/admin/setup.php
+ * \ingroup restplus
+ * \brief   Setup page for the Restplus module.
  *
  * Entry point of the admin UI: links to the target management and the
  * delivery log, plus module information.
@@ -43,10 +43,10 @@ if (!$res) {
 
 require_once DOL_DOCUMENT_ROOT.'/core/lib/admin.lib.php';
 require_once DOL_DOCUMENT_ROOT.'/core/class/html.form.class.php';
-require_once __DIR__.'/../core/modules/modDolibridge.class.php';
+require_once __DIR__.'/../core/modules/modRestplus.class.php';
 require_once __DIR__.'/../class/settings.class.php';
 
-$langs->loadLangs(array("admin", "dolibridge@dolibridge"));
+$langs->loadLangs(array("admin", "restplus@restplus"));
 
 // Access control: admin only
 if (!$user->admin) {
@@ -60,25 +60,25 @@ $action = GETPOST('action', 'aZ09');
  */
 
 if ($action === 'update_settings') {
-	$retrySchedule = DolibridgeSettings::sanitizeRetryScheduleInput(GETPOST('retry_schedule', 'alphanohtml'));
+	$retrySchedule = RestplusSettings::sanitizeRetryScheduleInput(GETPOST('retry_schedule', 'alphanohtml'));
 	if ($retrySchedule === null) {
-		setEventMessages($langs->trans('DolibridgeErrorBadRetrySchedule'), null, 'errors');
+		setEventMessages($langs->trans('RestplusErrorBadRetrySchedule'), null, 'errors');
 		$action = '';
 	} else {
 		// An empty field reads as 0 and falls back to the code default on sanitize.
-		$cronFrequency = DolibridgeSettings::sanitizeCronFrequency(GETPOSTINT('cron_frequency'));
-		dolibarr_set_const($db, DolibridgeSettings::CRON_FREQUENCY, $cronFrequency, 'chaine', 0, '', $conf->entity);
-		dolibarr_set_const($db, DolibridgeSettings::RETRY_SCHEDULE, $retrySchedule, 'chaine', 0, '', $conf->entity);
-		dolibarr_set_const($db, DolibridgeSettings::TIMEOUT, DolibridgeSettings::sanitizeTimeout(GETPOSTINT('timeout')), 'chaine', 0, '', $conf->entity);
-		dolibarr_set_const($db, DolibridgeSettings::IDEMPOTENCY_TTL, DolibridgeSettings::sanitizeIdempotencyTtl(GETPOSTINT('idempotency_ttl')), 'chaine', 0, '', $conf->entity);
-		dolibarr_set_const($db, DolibridgeSettings::SIGNATURE_TOLERANCE, DolibridgeSettings::sanitizeSignatureTolerance(GETPOSTINT('signature_tolerance')), 'chaine', 0, '', $conf->entity);
+		$cronFrequency = RestplusSettings::sanitizeCronFrequency(GETPOSTINT('cron_frequency'));
+		dolibarr_set_const($db, RestplusSettings::CRON_FREQUENCY, $cronFrequency, 'chaine', 0, '', $conf->entity);
+		dolibarr_set_const($db, RestplusSettings::RETRY_SCHEDULE, $retrySchedule, 'chaine', 0, '', $conf->entity);
+		dolibarr_set_const($db, RestplusSettings::TIMEOUT, RestplusSettings::sanitizeTimeout(GETPOSTINT('timeout')), 'chaine', 0, '', $conf->entity);
+		dolibarr_set_const($db, RestplusSettings::IDEMPOTENCY_TTL, RestplusSettings::sanitizeIdempotencyTtl(GETPOSTINT('idempotency_ttl')), 'chaine', 0, '', $conf->entity);
+		dolibarr_set_const($db, RestplusSettings::SIGNATURE_TOLERANCE, RestplusSettings::sanitizeSignatureTolerance(GETPOSTINT('signature_tolerance')), 'chaine', 0, '', $conf->entity);
 
 		// The descriptor reads its frequency only at activation, so the cron
 		// row is updated too for the change to apply without reactivation.
-		$settings = new DolibridgeSettings($db);
+		$settings = new RestplusSettings($db);
 		$settings->applyCronFrequency($cronFrequency, $conf->entity);
 
-		setEventMessages($langs->trans('DolibridgeSettingsSaved'), null, 'mesgs');
+		setEventMessages($langs->trans('RestplusSettingsSaved'), null, 'mesgs');
 		header('Location: '.$_SERVER['PHP_SELF']);
 		exit;
 	}
@@ -90,26 +90,26 @@ if ($action === 'update_settings') {
 
 $form = new Form($db);
 $help_url = '';
-$page_name = "DolibridgeSetup";
+$page_name = "RestplusSetup";
 
 llxHeader('', $langs->trans($page_name), $help_url);
 
 $linkback = '<a href="'.DOL_URL_ROOT.'/admin/modules.php?restore_lastsearch_values=1">'.$langs->trans("BackToModuleList").'</a>';
 print load_fiche_titre($langs->trans($page_name), $linkback, 'title_setup');
 
-print '<span class="opacitymedium">'.$langs->trans("DolibridgeSetupDescription").'</span><br><br>';
+print '<span class="opacitymedium">'.$langs->trans("RestplusSetupDescription").'</span><br><br>';
 
 print '<table class="noborder centpercent">';
-print '<tr class="liste_titre"><td>'.$langs->trans('DolibridgeSetup').'</td><td>'.$langs->trans('Description').'</td></tr>';
+print '<tr class="liste_titre"><td>'.$langs->trans('RestplusSetup').'</td><td>'.$langs->trans('Description').'</td></tr>';
 
 print '<tr class="oddeven">';
-print '<td><a href="targets.php">'.$langs->trans('DolibridgeTargets').'</a></td>';
-print '<td class="opacitymedium">'.$langs->trans('DolibridgeSetupTargetsLink').'</td>';
+print '<td><a href="targets.php">'.$langs->trans('RestplusTargets').'</a></td>';
+print '<td class="opacitymedium">'.$langs->trans('RestplusSetupTargetsLink').'</td>';
 print '</tr>'."\n";
 
 print '<tr class="oddeven">';
-print '<td><a href="deliveries.php">'.$langs->trans('DolibridgeDeliveries').'</a></td>';
-print '<td class="opacitymedium">'.$langs->trans('DolibridgeSetupDeliveriesLink').'</td>';
+print '<td><a href="deliveries.php">'.$langs->trans('RestplusDeliveries').'</a></td>';
+print '<td class="opacitymedium">'.$langs->trans('RestplusSetupDeliveriesLink').'</td>';
 print '</tr>'."\n";
 
 print '</table>';
@@ -119,14 +119,14 @@ print '</table>';
  */
 
 // Effective values are shown, so an unset constant displays its code default.
-$settingsCronFrequency = DolibridgeSettings::sanitizeCronFrequency(DolibridgeSettings::globalInt(DolibridgeSettings::CRON_FREQUENCY, 0));
-$settingsRetrySchedule = implode(',', DolibridgeSettings::parseRetrySchedule(DolibridgeSettings::globalString(DolibridgeSettings::RETRY_SCHEDULE, '')));
-$settingsTimeout = DolibridgeSettings::sanitizeTimeout(DolibridgeSettings::globalInt(DolibridgeSettings::TIMEOUT, 0));
-$settingsIdempotencyTtl = DolibridgeSettings::sanitizeIdempotencyTtl(DolibridgeSettings::globalInt(DolibridgeSettings::IDEMPOTENCY_TTL, 0));
-$settingsSignatureTolerance = DolibridgeSettings::sanitizeSignatureTolerance(DolibridgeSettings::globalInt(DolibridgeSettings::SIGNATURE_TOLERANCE, 0));
+$settingsCronFrequency = RestplusSettings::sanitizeCronFrequency(RestplusSettings::globalInt(RestplusSettings::CRON_FREQUENCY, 0));
+$settingsRetrySchedule = implode(',', RestplusSettings::parseRetrySchedule(RestplusSettings::globalString(RestplusSettings::RETRY_SCHEDULE, '')));
+$settingsTimeout = RestplusSettings::sanitizeTimeout(RestplusSettings::globalInt(RestplusSettings::TIMEOUT, 0));
+$settingsIdempotencyTtl = RestplusSettings::sanitizeIdempotencyTtl(RestplusSettings::globalInt(RestplusSettings::IDEMPOTENCY_TTL, 0));
+$settingsSignatureTolerance = RestplusSettings::sanitizeSignatureTolerance(RestplusSettings::globalInt(RestplusSettings::SIGNATURE_TOLERANCE, 0));
 
 print '<br>';
-print load_fiche_titre($langs->trans('DolibridgeSettings'), '', '');
+print load_fiche_titre($langs->trans('RestplusSettings'), '', '');
 
 print '<form action="'.$_SERVER['PHP_SELF'].'" method="POST">';
 print '<input type="hidden" name="token" value="'.newToken().'">';
@@ -135,29 +135,29 @@ print '<input type="hidden" name="action" value="update_settings">';
 print '<table class="noborder centpercent">';
 print '<tr class="liste_titre"><td>'.$langs->trans('Parameter').'</td><td>'.$langs->trans('Value').'</td></tr>';
 
-print '<tr class="oddeven"><td>'.$langs->trans('DolibridgeSettingCronFrequency').'</td><td>';
+print '<tr class="oddeven"><td>'.$langs->trans('RestplusSettingCronFrequency').'</td><td>';
 print '<input type="text" name="cron_frequency" size="6" value="'.((int) $settingsCronFrequency).'">';
-print ' <span class="opacitymedium">'.$langs->trans('DolibridgeSettingCronFrequencyHelp').'</span>';
+print ' <span class="opacitymedium">'.$langs->trans('RestplusSettingCronFrequencyHelp').'</span>';
 print '</td></tr>'."\n";
 
-print '<tr class="oddeven"><td>'.$langs->trans('DolibridgeSettingRetrySchedule').'</td><td>';
+print '<tr class="oddeven"><td>'.$langs->trans('RestplusSettingRetrySchedule').'</td><td>';
 print '<input type="text" name="retry_schedule" class="minwidth400" value="'.dol_escape_htmltag($settingsRetrySchedule).'">';
-print ' <span class="opacitymedium">'.$langs->trans('DolibridgeSettingRetryScheduleHelp').'</span>';
+print ' <span class="opacitymedium">'.$langs->trans('RestplusSettingRetryScheduleHelp').'</span>';
 print '</td></tr>'."\n";
 
-print '<tr class="oddeven"><td>'.$langs->trans('DolibridgeSettingTimeout').'</td><td>';
+print '<tr class="oddeven"><td>'.$langs->trans('RestplusSettingTimeout').'</td><td>';
 print '<input type="text" name="timeout" size="6" value="'.((int) $settingsTimeout).'">';
-print ' <span class="opacitymedium">'.$langs->trans('DolibridgeSettingTimeoutHelp').'</span>';
+print ' <span class="opacitymedium">'.$langs->trans('RestplusSettingTimeoutHelp').'</span>';
 print '</td></tr>'."\n";
 
-print '<tr class="oddeven"><td>'.$langs->trans('DolibridgeSettingIdempotencyTtl').'</td><td>';
+print '<tr class="oddeven"><td>'.$langs->trans('RestplusSettingIdempotencyTtl').'</td><td>';
 print '<input type="text" name="idempotency_ttl" size="8" value="'.((int) $settingsIdempotencyTtl).'">';
-print ' <span class="opacitymedium">'.$langs->trans('DolibridgeSettingIdempotencyTtlHelp').'</span>';
+print ' <span class="opacitymedium">'.$langs->trans('RestplusSettingIdempotencyTtlHelp').'</span>';
 print '</td></tr>'."\n";
 
-print '<tr class="oddeven"><td>'.$langs->trans('DolibridgeSettingSignatureTolerance').'</td><td>';
+print '<tr class="oddeven"><td>'.$langs->trans('RestplusSettingSignatureTolerance').'</td><td>';
 print '<input type="text" name="signature_tolerance" size="6" value="'.((int) $settingsSignatureTolerance).'">';
-print ' <span class="opacitymedium">'.$langs->trans('DolibridgeSettingSignatureToleranceHelp').'</span>';
+print ' <span class="opacitymedium">'.$langs->trans('RestplusSettingSignatureToleranceHelp').'</span>';
 print '</td></tr>'."\n";
 
 print '</table>';
@@ -168,11 +168,11 @@ print '</div>';
 print '</form>';
 
 // Version is read from the descriptor so the page never drifts from the code.
-$module = new modDolibridge($db);
+$module = new modRestplus($db);
 print '<br>';
 print '<table class="noborder centpercent">';
-print '<tr class="liste_titre"><td colspan="2">'.$langs->trans('ModuleDolibridgeName').'</td></tr>';
-print '<tr class="oddeven"><td>'.$langs->trans('DolibridgeModuleVersion').'</td><td>'.dol_escape_htmltag($module->getVersion()).'</td></tr>';
+print '<tr class="liste_titre"><td colspan="2">'.$langs->trans('ModuleRestplusName').'</td></tr>';
+print '<tr class="oddeven"><td>'.$langs->trans('RestplusModuleVersion').'</td><td>'.dol_escape_htmltag($module->getVersion()).'</td></tr>';
 print '<tr class="oddeven"><td>'.$langs->trans('Description').'</td><td class="opacitymedium">'.dol_escape_htmltag($module->getDescLong()).'</td></tr>';
 print '</table>';
 

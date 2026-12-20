@@ -20,7 +20,7 @@ declare(strict_types=1);
 use PHPUnit\Framework\TestCase;
 
 /**
- * Unit tests for DolibridgeWebhookEnqueue.
+ * Unit tests for RestplusWebhookEnqueue.
  *
  * No database. No Dolibarr. Business objects are stdClass mocks carrying an
  * element property, because the enqueue helper dispatches on that string
@@ -28,11 +28,11 @@ use PHPUnit\Framework\TestCase;
  */
 final class WebhookEnqueueTest extends TestCase
 {
-	private DolibridgeWebhookEnqueue $enqueue;
+	private RestplusWebhookEnqueue $enqueue;
 
 	protected function setUp(): void
 	{
-		$this->enqueue = new DolibridgeWebhookEnqueue(null);
+		$this->enqueue = new RestplusWebhookEnqueue(null);
 	}
 
 	/**
@@ -74,7 +74,7 @@ final class WebhookEnqueueTest extends TestCase
 			'BILLREC_DELETE' => 'recurringinvoice.deleted',
 		];
 
-		$this->assertCount(20, DolibridgeWebhookEnqueue::TRIGGER_EVENT_MAP);
+		$this->assertCount(20, RestplusWebhookEnqueue::TRIGGER_EVENT_MAP);
 		foreach ($expected as $code => $eventType) {
 			$this->assertSame($eventType, $this->enqueue->eventTypeForTrigger($code), 'Mapping for '.$code);
 		}
@@ -206,7 +206,7 @@ final class WebhookEnqueueTest extends TestCase
 		$this->assertSame('2026-12-20T14:30:00Z', $envelope['created']);
 		$this->assertSame(['object'], array_keys($envelope['data']));
 		// A ping carries no business data, receivers only verify signature and connectivity.
-		$this->assertSame(['message' => 'Dolibridge test ping'], $envelope['data']['object']);
+		$this->assertSame(['message' => 'Restplus test ping'], $envelope['data']['object']);
 	}
 
 	public function testPingEnvelopeGeneratesEventIdWhenAbsent(): void
@@ -223,9 +223,9 @@ final class WebhookEnqueueTest extends TestCase
 	public function testPingIsNotATriggerDerivedEventType(): void
 	{
 		// ping comes from the admin test button only, receivers never subscribe to it.
-		$this->assertSame('ping', DolibridgeWebhookEnqueue::EVENT_PING);
-		$this->assertNotContains('ping', array_values(DolibridgeWebhookEnqueue::TRIGGER_EVENT_MAP));
-		foreach (array_keys(DolibridgeWebhookEnqueue::TRIGGER_EVENT_MAP) as $code) {
+		$this->assertSame('ping', RestplusWebhookEnqueue::EVENT_PING);
+		$this->assertNotContains('ping', array_values(RestplusWebhookEnqueue::TRIGGER_EVENT_MAP));
+		foreach (array_keys(RestplusWebhookEnqueue::TRIGGER_EVENT_MAP) as $code) {
 			$this->assertNotSame('ping', $this->enqueue->eventTypeForTrigger($code), 'Mapping for '.$code);
 		}
 	}

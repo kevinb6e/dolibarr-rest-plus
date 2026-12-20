@@ -19,14 +19,14 @@
  * CLI setup script for the Docker integration harness (ticket #12).
  *
  * Runs inside the Dolibarr web container once the auto install finished.
- * It activates the dolibridge module, sets the admin API key and creates
+ * It activates the restplus module, sets the admin API key and creates
  * the fixtures the hurl suite needs. The last stdout lines are the
  * DOLAPIKEY and SOCID variables that run.sh passes to hurl. Progress
  * messages go to STDERR so run.sh can capture stdout cleanly.
  *
  * Usage:
  *   docker exec -u www-data <webcontainer> \
- *     php /var/www/html/custom/dolibridge/test/docker/setup.php
+ *     php /var/www/html/custom/restplus/test/docker/setup.php
  */
 
 declare(strict_types=1);
@@ -46,7 +46,7 @@ if (!defined('NOLOGIN')) {
 	define('NOLOGIN', '1');
 }
 
-// The module directory is <htdocs>/custom/dolibridge, so the htdocs root
+// The module directory is <htdocs>/custom/restplus, so the htdocs root
 // is four levels above this script.
 require_once dirname(__DIR__, 4).'/master.inc.php';
 require_once DOL_DOCUMENT_ROOT.'/core/lib/admin.lib.php';
@@ -75,7 +75,7 @@ function setupFail(string $msg): void
 }
 
 $adminLogin = getenv('DOLI_ADMIN_LOGIN') ?: 'admin';
-$apiKey = getenv('DOLIBRIDGE_API_KEY') ?: 'dolibridge-ci-api-key';
+$apiKey = getenv('RESTPLUS_API_KEY') ?: 'restplus-ci-api-key';
 
 // Load the admin user. Several Dolibarr APIs read the global $user, so
 // the global is set even though this script runs without a session.
@@ -104,9 +104,9 @@ foreach (array('modSociete', 'modFacture') as $coreModule) {
 // Activate the module. activateModule loads the descriptor from the
 // custom directory, runs init() which creates the module tables, and
 // inserts the activation constant.
-setupLog('activating module modDolibridge');
+setupLog('activating module modRestplus');
 try {
-	$result = activateModule('modDolibridge');
+	$result = activateModule('modRestplus');
 } catch (Throwable $e) {
 	setupFail('activation threw: '.$e->getMessage());
 }
@@ -128,7 +128,7 @@ if (!$db->query($sql)) {
 // run twice on the same instance.
 require_once DOL_DOCUMENT_ROOT.'/societe/class/societe.class.php';
 
-$fixtureName = 'Dolibridge CI Customer';
+$fixtureName = 'Restplus CI Customer';
 $socid = 0;
 $sql = "SELECT rowid FROM ".MAIN_DB_PREFIX."societe WHERE nom = '".$db->escape($fixtureName)."'";
 $resql = $db->query($sql);
@@ -158,7 +158,7 @@ if (empty($fixtureDir)) {
 if (!is_dir($fixtureDir)) {
 	dol_mkdir($fixtureDir);
 }
-$fixtureContent = "dolibridge ci download fixture\n";
+$fixtureContent = "restplus ci download fixture\n";
 if (file_put_contents($fixtureDir.'/ci-fixture.txt', $fixtureContent) === false) {
 	setupFail('failed to write the download fixture file');
 }
@@ -169,7 +169,7 @@ setupLog('wrote download fixture in '.$fixtureDir);
 require_once DOL_DOCUMENT_ROOT.'/compta/facture/class/facture.class.php';
 
 $invoiceId = 0;
-$sql = "SELECT rowid FROM ".MAIN_DB_PREFIX."facture WHERE note_public = '".$db->escape('Dolibridge CI fixture')."'";
+$sql = "SELECT rowid FROM ".MAIN_DB_PREFIX."facture WHERE note_public = '".$db->escape('Restplus CI fixture')."'";
 $resql = $db->query($sql);
 if ($resql && $db->num_rows($resql) > 0) {
 	$obj = $db->fetch_object($resql);
@@ -180,7 +180,7 @@ if ($resql && $db->num_rows($resql) > 0) {
 	$invoice->socid = $socid;
 	$invoice->type = 0;
 	$invoice->date = dol_now();
-	$invoice->note_public = 'Dolibridge CI fixture';
+	$invoice->note_public = 'Restplus CI fixture';
 	$invoiceId = $invoice->create($user);
 	if ($invoiceId <= 0) {
 		setupFail('failed to create the invoice fixture: '.$invoice->error);
@@ -191,8 +191,8 @@ if ($resql && $db->num_rows($resql) > 0) {
 // Create the restricted user. It carries an API key but no module right,
 // so the suite can pin the 403 answers. The password is irrelevant
 // because API authentication only reads the API key.
-$restrictedLogin = 'dolibridge-ci-restricted';
-$restrictedKey = 'dolibridge-ci-restricted-key';
+$restrictedLogin = 'restplus-ci-restricted';
+$restrictedKey = 'restplus-ci-restricted-key';
 $restrictedId = 0;
 $sql = "SELECT rowid FROM ".MAIN_DB_PREFIX."user WHERE login = '".$db->escape($restrictedLogin)."'";
 $resql = $db->query($sql);
@@ -205,7 +205,7 @@ if ($resql && $db->num_rows($resql) > 0) {
 	$restricted->login = $restrictedLogin;
 	$restricted->lastname = 'CI';
 	$restricted->firstname = 'Restricted';
-	$restricted->pass_crypted = md5('dolibridge-ci-restricted');
+	$restricted->pass_crypted = md5('restplus-ci-restricted');
 	$restricted->statut = 1;
 	$restricted->admin = 0;
 	$restrictedId = $restricted->create($user);

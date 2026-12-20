@@ -20,7 +20,7 @@ real-world users and the upstream issues filed by this project have maintainer f
 ## Consequences
 
 - The v1.0.0 release is a git tag on `main` plus the CHANGELOG entry, not a Dolistore package.
-- Install instructions in the README target a manual copy into `htdocs/custom/dolibridge/`.
+- Install instructions in the README target a manual copy into `htdocs/custom/restplus/`.
 - A Dolistore submission ADR will be written when the decision is revisited; this ADR
   records the deferral so it is not relitigated at each release.
 

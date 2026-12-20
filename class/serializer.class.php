@@ -20,14 +20,14 @@ declare(strict_types=1);
 require_once __DIR__.'/datenormalizer.class.php';
 
 /**
- * Shared whitelist serializer for Dolibridge resources.
+ * Shared whitelist serializer for Restplus resources.
  *
  * One whitelist feeds both REST responses and webhook payloads, so the two
  * surfaces cannot drift apart. Only listed properties are read, which keeps
  * internal Dolibarr properties out of the output by construction.
  * Money leaves as integer cents because this class is the single conversion boundary.
  */
-class DolibridgeSerializer
+class RestplusSerializer
 {
 	/**
 	 * @var array<string,string> Map of source property to conversion type
@@ -358,7 +358,7 @@ class DolibridgeSerializer
 			'int' => (int) $value,
 			'string' => (string) $value,
 			'float' => (float) $value,
-			'date' => DolibridgeDateNormalizer::toIso8601($value),
+			'date' => RestplusDateNormalizer::toIso8601($value),
 			'money' => (int) round(((float) $value) * 100),
 		};
 	}

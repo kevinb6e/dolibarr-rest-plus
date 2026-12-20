@@ -12,7 +12,7 @@ Both are unsupported and order-dependent.
 
 ## Decision
 
-This module is **strictly additive**. It only ADDS endpoints under `/dolibridge/v1/`.
+This module is **strictly additive**. It only ADDS endpoints under `/restplus/v1/`.
 It never shadows, patches, or modifies core Dolibarr behavior. Uninstall leaves zero
 behavioral trace.
 

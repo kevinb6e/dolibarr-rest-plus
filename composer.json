@@ -1,5 +1,5 @@
 {
-	"name": "dolibarr-api-bridge/dolibridge",
+	"name": "dolibarr-rest-plus/restplus",
 	"description": "Public Dolibarr module providing signed webhooks, fixed invoice create with nested lines, idempotency keys, and raw document download.",
 	"type": "dolibarr-module",
 	"license": "GPL-3.0-only",

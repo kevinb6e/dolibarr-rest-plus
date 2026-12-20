@@ -25,11 +25,11 @@ require_once __DIR__.'/invoiceinput.class.php';
  * Core only exposes recurring invoices through GET templates, so no core
  * input contract exists to mirror. The whitelist follows the FactureRec
  * property names and the core card-rec form fields. The type checking
- * machinery is inherited from DolibridgeInvoiceInput, so both boundaries
+ * machinery is inherited from RestplusInvoiceInput, so both boundaries
  * reject the same malformed values. Money enters as integer minor units
  * and leaves as major units, the single conversion boundary.
  */
-class DolibridgeRecurringInvoiceInput extends DolibridgeInvoiceInput
+class RestplusRecurringInvoiceInput extends RestplusInvoiceInput
 {
 	/**
 	 * @var array<int,string> Units the core recurring invoice form offers

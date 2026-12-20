@@ -1,6 +1,6 @@
-# test/hurl/api/dolibridge/20_recurring_invoices.hurl
-# Tests for the Dolibridge recurring invoice endpoints.
-# Preconditions: the dolibridge module is deployed and enabled, and the
+# test/hurl/api/restplus/20_recurring_invoices.hurl
+# Tests for the Restplus recurring invoice endpoints.
+# Preconditions: the restplus module is deployed and enabled, and the
 #   runner supplies hostnport, dolapikey and socid variables. A thirdparty
 #   with id {{socid}} must exist and be readable by the API key user.
 # Run with (easiest through the harness):
@@ -14,7 +14,7 @@
 #   version. Tracked in issue #16.
 
 # Unknown header field is rejected with a collected error list.
-POST http://{{hostnport}}/api/index.php/dolibridge/v1/recurring-invoices
+POST http://{{hostnport}}/api/index.php/restplus/v1/recurring-invoices
 DOLAPIKEY: {{dolapikey}}
 Content-Type: application/json
 {
@@ -31,7 +31,7 @@ body not contains "Warning:"
 body not contains "Notice:"
 
 # Missing required title is rejected.
-POST http://{{hostnport}}/api/index.php/dolibridge/v1/recurring-invoices
+POST http://{{hostnport}}/api/index.php/restplus/v1/recurring-invoices
 DOLAPIKEY: {{dolapikey}}
 Content-Type: application/json
 {
@@ -44,7 +44,7 @@ body contains "title"
 body not contains "xdebug-error"
 
 # Missing required socid is rejected.
-POST http://{{hostnport}}/api/index.php/dolibridge/v1/recurring-invoices
+POST http://{{hostnport}}/api/index.php/restplus/v1/recurring-invoices
 DOLAPIKEY: {{dolapikey}}
 Content-Type: application/json
 {
@@ -57,7 +57,7 @@ body contains "socid"
 body not contains "xdebug-error"
 
 # Frequency without unit is rejected, like core setFrequencyAndUnit.
-POST http://{{hostnport}}/api/index.php/dolibridge/v1/recurring-invoices
+POST http://{{hostnport}}/api/index.php/restplus/v1/recurring-invoices
 DOLAPIKEY: {{dolapikey}}
 Content-Type: application/json
 {
@@ -72,7 +72,7 @@ body contains "unit_frequency"
 body not contains "xdebug-error"
 
 # Unknown line field is rejected.
-POST http://{{hostnport}}/api/index.php/dolibridge/v1/recurring-invoices
+POST http://{{hostnport}}/api/index.php/restplus/v1/recurring-invoices
 DOLAPIKEY: {{dolapikey}}
 Content-Type: application/json
 {
@@ -89,7 +89,7 @@ body contains "bad_field"
 body not contains "xdebug-error"
 
 # Money as float is rejected: minor units must be integers.
-POST http://{{hostnport}}/api/index.php/dolibridge/v1/recurring-invoices
+POST http://{{hostnport}}/api/index.php/restplus/v1/recurring-invoices
 DOLAPIKEY: {{dolapikey}}
 Content-Type: application/json
 {
@@ -106,7 +106,7 @@ body contains "subprice"
 body not contains "xdebug-error"
 
 # Nonexistent thirdparty returns 404.
-POST http://{{hostnport}}/api/index.php/dolibridge/v1/recurring-invoices
+POST http://{{hostnport}}/api/index.php/restplus/v1/recurring-invoices
 DOLAPIKEY: {{dolapikey}}
 Content-Type: application/json
 {
@@ -119,13 +119,13 @@ body contains "not found"
 body not contains "xdebug-error"
 
 # Unknown recurring invoice id returns 404 on GET, PUT and DELETE.
-GET http://{{hostnport}}/api/index.php/dolibridge/v1/recurring-invoices/999999999
+GET http://{{hostnport}}/api/index.php/restplus/v1/recurring-invoices/999999999
 DOLAPIKEY: {{dolapikey}}
 HTTP 404
 [Asserts]
 body not contains "xdebug-error"
 
-PUT http://{{hostnport}}/api/index.php/dolibridge/v1/recurring-invoices/999999999
+PUT http://{{hostnport}}/api/index.php/restplus/v1/recurring-invoices/999999999
 DOLAPIKEY: {{dolapikey}}
 Content-Type: application/json
 {
@@ -135,14 +135,14 @@ HTTP 404
 [Asserts]
 body not contains "xdebug-error"
 
-DELETE http://{{hostnport}}/api/index.php/dolibridge/v1/recurring-invoices/999999999
+DELETE http://{{hostnport}}/api/index.php/restplus/v1/recurring-invoices/999999999
 DOLAPIKEY: {{dolapikey}}
 HTTP 404
 [Asserts]
 body not contains "xdebug-error"
 
 # Bad status filter on the list returns 400.
-GET http://{{hostnport}}/api/index.php/dolibridge/v1/recurring-invoices?status=bogus
+GET http://{{hostnport}}/api/index.php/restplus/v1/recurring-invoices?status=bogus
 DOLAPIKEY: {{dolapikey}}
 HTTP 400
 [Asserts]

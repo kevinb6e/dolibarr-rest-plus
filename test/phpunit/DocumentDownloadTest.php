@@ -21,7 +21,7 @@ use Luracast\Restler\RestException;
 use PHPUnit\Framework\TestCase;
 
 /**
- * Unit tests for DolibridgeDocumentDownload.
+ * Unit tests for RestplusDocumentDownload.
  *
  * No database. No Dolibarr. The class under test holds the pure decision
  * logic of the raw download endpoint, so every rule the endpoint applies
@@ -32,7 +32,7 @@ final class DocumentDownloadTest extends TestCase
 	public function testEmptyModulepartIsRejectedWith400(): void
 	{
 		try {
-			DolibridgeDocumentDownload::assertRequiredParams('', 'FA2026-0042/FA2026-0042.pdf');
+			RestplusDocumentDownload::assertRequiredParams('', 'FA2026-0042/FA2026-0042.pdf');
 			$this->fail('An empty modulepart must throw');
 		} catch (RestException $e) {
 			$this->assertSame(400, $e->getCode());
@@ -43,7 +43,7 @@ final class DocumentDownloadTest extends TestCase
 	public function testEmptyOriginalFileIsRejectedWith400(): void
 	{
 		try {
-			DolibridgeDocumentDownload::assertRequiredParams('facture', '');
+			RestplusDocumentDownload::assertRequiredParams('facture', '');
 			$this->fail('An empty original_file must throw');
 		} catch (RestException $e) {
 			$this->assertSame(400, $e->getCode());
@@ -53,28 +53,28 @@ final class DocumentDownloadTest extends TestCase
 
 	public function testValidParamsPassRequiredCheck(): void
 	{
-		DolibridgeDocumentDownload::assertRequiredParams('facture', 'FA2026-0042/FA2026-0042.pdf');
+		RestplusDocumentDownload::assertRequiredParams('facture', 'FA2026-0042/FA2026-0042.pdf');
 		$this->addToAssertionCount(1);
 	}
 
 	public function testTaskAliasNormalizesToProjectTask(): void
 	{
 		// Core serves task documents under the project_task area only.
-		$this->assertSame('project_task', DolibridgeDocumentDownload::normalizeModulepart('task', false));
-		$this->assertSame('project_task', DolibridgeDocumentDownload::normalizeModulepart('project_task', false));
+		$this->assertSame('project_task', RestplusDocumentDownload::normalizeModulepart('task', false));
+		$this->assertSame('project_task', RestplusDocumentDownload::normalizeModulepart('project_task', false));
 	}
 
 	public function testAgendaMapsToActionsForNonAdmin(): void
 	{
 		// The agenda area is admin only in core, so other users read actions instead.
-		$this->assertSame('actions', DolibridgeDocumentDownload::normalizeModulepart('agenda', false));
-		$this->assertSame('agenda', DolibridgeDocumentDownload::normalizeModulepart('agenda', true));
+		$this->assertSame('actions', RestplusDocumentDownload::normalizeModulepart('agenda', false));
+		$this->assertSame('agenda', RestplusDocumentDownload::normalizeModulepart('agenda', true));
 	}
 
 	public function testOtherModulepartsPassThroughUnchanged(): void
 	{
-		$this->assertSame('facture', DolibridgeDocumentDownload::normalizeModulepart('facture', false));
-		$this->assertSame('supplier_invoice', DolibridgeDocumentDownload::normalizeModulepart('supplier_invoice', true));
+		$this->assertSame('facture', RestplusDocumentDownload::normalizeModulepart('facture', false));
+		$this->assertSame('supplier_invoice', RestplusDocumentDownload::normalizeModulepart('supplier_invoice', true));
 	}
 
 	public function testRelativeFileWithoutSubdirIsUnchanged(): void
@@ -82,7 +82,7 @@ final class DocumentDownloadTest extends TestCase
 		// Core callers pass the full relative path and leave subdir empty.
 		$this->assertSame(
 			'FA2026-0042/FA2026-0042.pdf',
-			DolibridgeDocumentDownload::buildRelativeFile('FA2026-0042/FA2026-0042.pdf', '')
+			RestplusDocumentDownload::buildRelativeFile('FA2026-0042/FA2026-0042.pdf', '')
 		);
 	}
 
@@ -90,7 +90,7 @@ final class DocumentDownloadTest extends TestCase
 	{
 		$this->assertSame(
 			'tmp/FA2026-0042.pdf',
-			DolibridgeDocumentDownload::buildRelativeFile('FA2026-0042.pdf', 'tmp')
+			RestplusDocumentDownload::buildRelativeFile('FA2026-0042.pdf', 'tmp')
 		);
 	}
 
@@ -99,7 +99,7 @@ final class DocumentDownloadTest extends TestCase
 		// Double slashes would reach the filesystem path unresolved on some systems.
 		$this->assertSame(
 			'tmp/FA2026-0042.pdf',
-			DolibridgeDocumentDownload::buildRelativeFile('/FA2026-0042.pdf', '/tmp/')
+			RestplusDocumentDownload::buildRelativeFile('/FA2026-0042.pdf', '/tmp/')
 		);
 	}
 
@@ -108,7 +108,7 @@ final class DocumentDownloadTest extends TestCase
 		// Core refuses any resolved path containing a dot dot sequence.
 		foreach (['../secret.pdf', 'a/../../b.pdf', 'a..b/..', '..'] as $path) {
 			try {
-				DolibridgeDocumentDownload::assertSafePath($path);
+				RestplusDocumentDownload::assertSafePath($path);
 				$this->fail('Path '.$path.' must throw');
 			} catch (RestException $e) {
 				$this->assertSame(403, $e->getCode(), 'Path '.$path);
@@ -121,7 +121,7 @@ final class DocumentDownloadTest extends TestCase
 		// Pipes and brackets are refused because they feed shell and HTML contexts downstream.
 		foreach (['a|b.pdf', 'a<b.pdf', 'a>b.pdf'] as $path) {
 			try {
-				DolibridgeDocumentDownload::assertSafePath($path);
+				RestplusDocumentDownload::assertSafePath($path);
 				$this->fail('Path '.$path.' must throw');
 			} catch (RestException $e) {
 				$this->assertSame(403, $e->getCode(), 'Path '.$path);
@@ -136,7 +136,7 @@ final class DocumentDownloadTest extends TestCase
 			'FA2026-0042/FA2026-0042.pdf',
 			'my file (copy).pdf',
 		] as $path) {
-			DolibridgeDocumentDownload::assertSafePath($path);
+			RestplusDocumentDownload::assertSafePath($path);
 		}
 		$this->addToAssertionCount(1);
 	}
@@ -145,7 +145,7 @@ final class DocumentDownloadTest extends TestCase
 	{
 		$this->assertSame(
 			'attachment; filename="FA2026-0042.pdf"',
-			DolibridgeDocumentDownload::buildContentDisposition('FA2026-0042.pdf')
+			RestplusDocumentDownload::buildContentDisposition('FA2026-0042.pdf')
 		);
 	}
 
@@ -155,7 +155,7 @@ final class DocumentDownloadTest extends TestCase
 		// breaks must never survive into the value.
 		$this->assertSame(
 			'attachment; filename="FA2026X-Evil: 1.pdf"',
-			DolibridgeDocumentDownload::buildContentDisposition("FA\"2026\r\nX-Evil: 1\\.pdf")
+			RestplusDocumentDownload::buildContentDisposition("FA\"2026\r\nX-Evil: 1\\.pdf")
 		);
 	}
 
@@ -166,6 +166,6 @@ final class DocumentDownloadTest extends TestCase
 		// Dolibarr 20.0 situation, where the helper must answer true.
 		$this->assertFalse(function_exists('checkUserAccessToDocumentObject'));
 		$user = new \stdClass();
-		$this->assertTrue(DolibridgeDocumentDownload::checkObjectAccess($user, 'mycompany', 'ci-fixture.txt'));
+		$this->assertTrue(RestplusDocumentDownload::checkObjectAccess($user, 'mycompany', 'ci-fixture.txt'));
 	}
 }

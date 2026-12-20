@@ -1,14 +1,14 @@
-# dolibarr-api-bridge
+# dolibarr-rest-plus
 
 Public Dolibarr module providing signed webhooks, fixed invoice create with nested lines,
 idempotency keys, and raw document download. Built for the Dolibarr community.
 v1 scope: webhooks, create-with-lines, idempotency, raw download. v1.1: unified payments, credit notes.
 
 PHP 8.1+ / Dolibarr 20.0+. Repo root **is** the module directory — deploy = copy into
-`htdocs/custom/dolibridge/` on the Dolibarr server.
+`htdocs/custom/restplus/` on the Dolibarr server.
 
-Technical root word: `dolibridge` (dir, descriptor `modDolibridge`, API class `api_dolibridge`,
-URL root `/dolibridge/v1/`). Repo/brand name: `dolibarr-api-bridge`.
+Technical root word: `restplus` (dir, descriptor `modRestplus`, API class `api_restplus`,
+URL root `/restplus/v1/`). Repo/brand name: `dolibarr-rest-plus`.
 Module numeric ID: **145330** (planned — wiki reservation pending, see issue #02).
 
 ## Repo state
@@ -36,7 +36,7 @@ Implementation starts at the first ticket.
 - **PSR-12**, TAB indentation, English comments, `declare(strict_types=1)` in every PHP file.
 - **Action/View separation**: action logic separate from rendering.
 - **Hooks first**: check `$hookmanager->executeHooks()` before adding core-touching logic.
-- **Strictly additive**: this module only ADDS endpoints under `/dolibridge/v1/`. It never shadows,
+- **Strictly additive**: this module only ADDS endpoints under `/restplus/v1/`. It never shadows,
   patches, or modifies core Dolibarr behavior. Uninstall leaves zero behavioral trace.
 - **Stable APIs only**: depend on business classes (`Facture`, `Societe`, `Contact`), triggers,
   cron, `$db`, `GETPOST`, `getURLContent`, `DolibarrApi` + Restler annotations. Never reference

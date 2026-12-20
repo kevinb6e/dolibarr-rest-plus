@@ -14,9 +14,7 @@
 -- along with this program. If not, see https://www.gnu.org/licenses/.
 
 
--- One delivery per event and target. The database rejects duplicates, so a
--- retried trigger cannot enqueue the same receiver twice.
-ALTER TABLE llx_dolibridge_delivery ADD UNIQUE INDEX uk_dolibridge_delivery_event_target (fk_event, fk_target);
--- The delivery cron scans pending rows due now, so both columns index together.
-ALTER TABLE llx_dolibridge_delivery ADD INDEX idx_dolibridge_delivery_status_next (status, next_attempt_at);
-ALTER TABLE llx_dolibridge_delivery ADD INDEX idx_dolibridge_delivery_target (fk_target);
+-- The unique index makes duplicate subscriptions impossible at the database level.
+ALTER TABLE llx_restplus_target_event ADD UNIQUE INDEX uk_restplus_target_event (fk_target, event_type);
+-- The cron joins targets through this column, so the lookup needs its own index.
+ALTER TABLE llx_restplus_target_event ADD INDEX idx_restplus_target_event_type (event_type);

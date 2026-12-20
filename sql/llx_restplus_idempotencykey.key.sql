@@ -11,10 +11,8 @@
 -- GNU General Public License for more details.
 --
 -- You should have received a copy of the GNU General Public License
--- along with this program. If not, see https://www.gnu.org/licenses/.
+-- along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-
--- The unique index makes duplicate subscriptions impossible at the database level.
-ALTER TABLE llx_dolibridge_target_event ADD UNIQUE INDEX uk_dolibridge_target_event (fk_target, event_type);
--- The cron joins targets through this column, so the lookup needs its own index.
-ALTER TABLE llx_dolibridge_target_event ADD INDEX idx_dolibridge_target_event_type (event_type);
+-- The unique index is the idempotency decision itself. Concurrent claims
+-- collapse here, so no application level lock is needed.
+ALTER TABLE llx_restplus_idempotencykey ADD UNIQUE INDEX uk_restplus_idempotencykey (entity, user_id, endpoint, key_hash);

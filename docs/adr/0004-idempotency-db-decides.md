@@ -12,11 +12,11 @@ which is fragile.
 
 ## Decision
 
-`Idempotency-Key` header on all bridge POST endpoints. Table `llx_dolibridge_idempotencykey`
+`Idempotency-Key` header on all bridge POST endpoints. Table `llx_restplus_idempotencykey`
 with **unique index on (user, endpoint, key_hash)** — the database decides, not an
 in-process check.
 
-- Same key + same request hash → replay stored response with `X-Dolibridge-Idempotent-Replay: true`.
+- Same key + same request hash → replay stored response with `X-Restplus-Idempotent-Replay: true`.
 - Same key + different request hash → 422.
 - Concurrent in-flight same key → 409 (caught by unique index).
 - TTL 24h, expired rows purged by cron.

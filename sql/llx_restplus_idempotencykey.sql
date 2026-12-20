@@ -11,16 +11,17 @@
 -- GNU General Public License for more details.
 --
 -- You should have received a copy of the GNU General Public License
--- along with this program. If not, see https://www.gnu.org/licenses/.
+-- along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-
-CREATE TABLE llx_dolibridge_target(
-	rowid INTEGER AUTO_INCREMENT PRIMARY KEY,
-	entity INTEGER DEFAULT 1 NOT NULL,
-	label VARCHAR(255) NOT NULL,
-	url VARCHAR(255) NOT NULL,
-	secret VARCHAR(128) NOT NULL,
-	active INTEGER DEFAULT 1 NOT NULL,
-	date_creation DATETIME NOT NULL,
-	tms TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+-- A NULL response_code marks a claimed key whose request is still running.
+CREATE TABLE llx_restplus_idempotencykey (
+  rowid integer AUTO_INCREMENT PRIMARY KEY,
+  entity integer NOT NULL DEFAULT 1,
+  user_id integer NOT NULL,
+  endpoint varchar(128) NOT NULL,
+  key_hash varchar(64) NOT NULL,
+  request_hash varchar(64) NOT NULL,
+  response_code integer DEFAULT NULL,
+  response_body text,
+  date_creation datetime NOT NULL
 ) ENGINE=innodb;

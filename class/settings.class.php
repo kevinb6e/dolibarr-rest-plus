@@ -18,7 +18,7 @@
 declare(strict_types=1);
 
 /**
- * Settings helper for the Dolibridge module.
+ * Settings helper for the Restplus module.
  *
  * Delivery behavior is tunable from the setup page without code changes.
  * Each setting lives in a Dolibarr constant, read at runtime so a change
@@ -27,13 +27,13 @@ declare(strict_types=1);
  * deliveries. Pure methods stay free of Dolibarr dependencies so the
  * unit suite runs without an install.
  */
-class DolibridgeSettings
+class RestplusSettings
 {
-	public const CRON_FREQUENCY = 'DOLIBRIDGE_CRON_FREQUENCY';
-	public const RETRY_SCHEDULE = 'DOLIBRIDGE_RETRY_SCHEDULE';
-	public const TIMEOUT = 'DOLIBRIDGE_TIMEOUT';
-	public const IDEMPOTENCY_TTL = 'DOLIBRIDGE_IDEMPOTENCY_TTL';
-	public const SIGNATURE_TOLERANCE = 'DOLIBRIDGE_SIGNATURE_TOLERANCE';
+	public const CRON_FREQUENCY = 'RESTPLUS_CRON_FREQUENCY';
+	public const RETRY_SCHEDULE = 'RESTPLUS_RETRY_SCHEDULE';
+	public const TIMEOUT = 'RESTPLUS_TIMEOUT';
+	public const IDEMPOTENCY_TTL = 'RESTPLUS_IDEMPOTENCY_TTL';
+	public const SIGNATURE_TOLERANCE = 'RESTPLUS_SIGNATURE_TOLERANCE';
 
 	public const DEFAULT_CRON_FREQUENCY = 5;
 	public const DEFAULT_RETRY_SCHEDULE = '300,1800,7200,28800,86400';
@@ -271,7 +271,7 @@ class DolibridgeSettings
 
 		$sql = 'UPDATE '.$this->db->prefix().'cronjob SET';
 		$sql .= ' frequency = '.((int) $minutes).', unitfrequency = 60';
-		$sql .= " WHERE classname LIKE '%dolibridge%deliveryworker%'";
+		$sql .= " WHERE classname LIKE '%restplus%deliveryworker%'";
 		$sql .= ' AND entity = '.((int) $entity);
 
 		if (!$this->db->query($sql)) {

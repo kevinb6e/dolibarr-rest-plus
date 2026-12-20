@@ -25,18 +25,18 @@ require_once __DIR__.'/../../class/webhookenqueue.class.php';
 require_once __DIR__.'/../../class/targetadmin.class.php';
 
 /**
- * Unit tests for the pure helpers of DolibridgeTargetAdmin.
+ * Unit tests for the pure helpers of RestplusTargetAdmin.
  *
  * No database. No Dolibarr. The database methods of the helper are exercised
  * only through the admin pages on a real install.
  */
 final class TargetAdminTest extends TestCase
 {
-	private DolibridgeTargetAdmin $admin;
+	private RestplusTargetAdmin $admin;
 
 	protected function setUp(): void
 	{
-		$this->admin = new DolibridgeTargetAdmin(null);
+		$this->admin = new RestplusTargetAdmin(null);
 	}
 
 	public function testGenerateSecretReturns64HexChars(): void

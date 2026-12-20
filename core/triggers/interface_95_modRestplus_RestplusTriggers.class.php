@@ -16,8 +16,8 @@
  */
 
 /**
- * \file    core/triggers/interface_95_modDolibridge_DolibridgeTriggers.class.php
- * \ingroup dolibridge
+ * \file    core/triggers/interface_95_modRestplus_RestplusTriggers.class.php
+ * \ingroup restplus
  * \brief   Trigger that enqueues webhook events for Dolibarr business events.
  */
 
@@ -27,13 +27,13 @@ require_once DOL_DOCUMENT_ROOT.'/core/triggers/dolibarrtriggers.class.php';
 require_once __DIR__.'/../../class/webhookenqueue.class.php';
 
 /**
- * Class of triggers for the Dolibridge module.
+ * Class of triggers for the Restplus module.
  *
  * The handler only inserts event and delivery rows. It never performs HTTP
  * because triggers run inside the business object transaction, and provider
  * IO inside a transaction would hold database locks during network calls.
  */
-class InterfaceDolibridgeTriggers extends DolibarrTriggers
+class InterfaceRestplusTriggers extends DolibarrTriggers
 {
 	/**
 	 * Constructor.
@@ -45,7 +45,7 @@ class InterfaceDolibridgeTriggers extends DolibarrTriggers
 		parent::__construct($db);
 
 		$this->name = preg_replace('/^Interface/i', '', get_class($this));
-		$this->family = 'dolibridge';
+		$this->family = 'restplus';
 		$this->description = 'Enqueue signed webhook events on Dolibarr business events.';
 		$this->version = self::VERSIONS['prod'];
 		$this->picto = 'technic';
@@ -63,11 +63,11 @@ class InterfaceDolibridgeTriggers extends DolibarrTriggers
 	 */
 	public function runTrigger($action, $object, User $user, Translate $langs, Conf $conf)
 	{
-		if (!isModEnabled('dolibridge')) {
+		if (!isModEnabled('restplus')) {
 			return 0;
 		}
 
-		$enqueue = new DolibridgeWebhookEnqueue($this->db);
+		$enqueue = new RestplusWebhookEnqueue($this->db);
 		$eventType = $enqueue->eventTypeForTrigger((string) $action);
 		if ($eventType === null) {
 			return 0;
@@ -78,7 +78,7 @@ class InterfaceDolibridgeTriggers extends DolibarrTriggers
 		} catch (Throwable $e) {
 			// A webhook failure must never block the Dolibarr action it observes.
 			// The dispatcher treats a negative return as blocking, so failures return 0.
-			dol_syslog('Dolibridge trigger '.$action.' enqueue failed: '.$e->getMessage(), LOG_ERR);
+			dol_syslog('Restplus trigger '.$action.' enqueue failed: '.$e->getMessage(), LOG_ERR);
 			return 0;
 		}
 

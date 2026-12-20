@@ -14,4 +14,10 @@
 -- along with this program. If not, see https://www.gnu.org/licenses/.
 
 
-ALTER TABLE llx_dolibridge_target ADD INDEX idx_dolibridge_target_entity (entity);
+CREATE TABLE llx_restplus_event(
+	event_id VARCHAR(64) NOT NULL PRIMARY KEY,
+	entity INTEGER DEFAULT 1 NOT NULL,
+	type VARCHAR(64) NOT NULL,
+	payload TEXT NOT NULL,
+	date_creation DATETIME NOT NULL
+) ENGINE=innodb;

@@ -15,6 +15,6 @@
 
 
 -- The admin delivery log filters on type, so the scan needs an index.
-ALTER TABLE llx_dolibridge_event ADD INDEX idx_dolibridge_event_type (type);
+ALTER TABLE llx_restplus_event ADD INDEX idx_restplus_event_type (type);
 -- The purge cron scans on age, so old events are found without a full table scan.
-ALTER TABLE llx_dolibridge_event ADD INDEX idx_dolibridge_event_date_creation (date_creation);
+ALTER TABLE llx_restplus_event ADD INDEX idx_restplus_event_date_creation (date_creation);

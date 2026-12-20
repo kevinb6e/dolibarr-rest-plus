@@ -1,13 +1,13 @@
-# Integration test harness for dolibarr-api-bridge (ticket #12).
+# Integration test harness for dolibarr-rest-plus (ticket #12).
 # Spins up a real Dolibarr instance from the official dolibarr/dolibarr
-# image with this repository mounted as the custom/dolibridge module.
+# image with this repository mounted as the custom/restplus module.
 # Driven by test/docker/run.sh. See test/docker/README.md.
 
 services:
   mariadb:
     image: mariadb:11
     environment:
-      MYSQL_ROOT_PASSWORD: dolibridgeci
+      MYSQL_ROOT_PASSWORD: restplusci
       MYSQL_DATABASE: dolidb
       MYSQL_USER: dolidbuser
       MYSQL_PASSWORD: dolidbpass
@@ -28,7 +28,7 @@ services:
       DOLI_URL_ROOT: ${DOLI_URL_ROOT:-http://localhost:8080}
       DOLI_ADMIN_LOGIN: admin
       DOLI_ADMIN_PASSWORD: adminpassword
-      DOLI_COMPANY_NAME: DolibridgeCI
+      DOLI_COMPANY_NAME: RestplusCI
       # Keep www-data on its image default uid so the entrypoint skips
       # the chown of /var/www/html. That chown would hit the bind mounted
       # module directory and change file ownership on the host.
@@ -38,11 +38,11 @@ services:
       - "${DOLI_HTTP_PORT:-8080}:80"
     volumes:
       # The repository root IS the module directory.
-      - ${MODULE_DIR:-../..}:/var/www/html/custom/dolibridge
-      - dolibridge_documents:/var/www/documents
+      - ${MODULE_DIR:-../..}:/var/www/html/custom/restplus
+      - restplus_documents:/var/www/documents
     depends_on:
       mariadb:
         condition: service_healthy
 
 volumes:
-  dolibridge_documents:
+  restplus_documents:
