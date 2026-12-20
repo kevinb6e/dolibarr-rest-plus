@@ -70,7 +70,17 @@ if (GETPOST('spec', 'aZ09') === '1') {
 	}
 
 	// Rewrite the server URL to point to this Dolibarr instance.
-	$protocol = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
+	// Protocol detection must handle reverse proxy SSL termination
+	// (Traefik, nginx): $_SERVER['HTTPS'] is not set when the proxy
+	// forwards HTTP to the container. Same checks as Dolibarr isHTTPS().
+	$protocol = 'http';
+	if ((!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
+		|| (!empty($_SERVER['HTTP_X_FORWARDED_PROTO']) && $_SERVER['HTTP_X_FORWARDED_PROTO'] === 'https')
+		|| (!empty($_SERVER['HTTP_X_FORWARDED_SSL']) && $_SERVER['HTTP_X_FORWARDED_SSL'] === 'on')
+		|| (isset($_SERVER['SERVER_PORT']) && (int) $_SERVER['SERVER_PORT'] === 443)
+	) {
+		$protocol = 'https';
+	}
 	$host = $_SERVER['HTTP_HOST'] ?? 'localhost';
 	$spec['servers'] = array(
 		array(
@@ -132,6 +142,15 @@ $apiBaseUrl = DOL_URL_ROOT.'/api/index.php/restplus/v1';
 			layout: 'BaseLayout',
 			tryItOutEnabled: true,
 			requestInterceptor: (req) => {
+				// Rewrite URL to current browser origin — bypasses any
+				// reverse proxy protocol detection issues (Traefik, nginx).
+				// The spec may have http:// while the page is https:// (or vice versa).
+				try {
+					const url = new URL(req.url, window.location.origin);
+					url.protocol = window.location.protocol;
+					url.host = window.location.host;
+					req.url = url.toString();
+				} catch (e) { /* keep original URL if parsing fails */ }
 				// Pre-fill DOLAPIKEY from user input stored in localStorage.
 				const key = localStorage.getItem('restplus_dolapikey');
 				if (key && !req.headers.DOLAPIKEY) {
