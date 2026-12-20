@@ -23,6 +23,9 @@
 
 declare(strict_types=1);
 
+// POST actions must carry a valid token, checked by main.inc.php.
+define('CSRFCHECK_WITH_TOKEN', 1);
+
 // Load Dolibarr environment
 $res = 0;
 if (!$res && file_exists("../main.inc.php")) {
@@ -52,24 +55,34 @@ if (!$user->admin) {
 $action = GETPOST('action', 'aZ09');
 $id = GETPOSTINT('id');
 
+// Escaped once for every printed URL. Header redirects keep the raw value.
+$phpSelf = dol_escape_htmltag($_SERVER['PHP_SELF']);
+
 $targetAdmin = new RestplusTargetAdmin($db);
 
 // Filters are request input, unknown values drop back to "no filter".
-$filterTarget = GETPOSTINT('filter_target') > 0 ? GETPOSTINT('filter_target') : null;
+$filterTargetId = GETPOSTINT('filter_target');
+$filterTarget = $filterTargetId > 0 ? $filterTargetId : null;
 $filterStatus = $targetAdmin->sanitizeStatusFilter(GETPOST('filter_status', 'alphanohtml'));
 $filterEventType = $targetAdmin->sanitizeEventTypeFilter(GETPOST('filter_event_type', 'alphanohtml'));
+$page = max(1, GETPOSTINT('page'));
+$limit = 100;
 
 /*
  * Actions
  */
 
 if ($action === 'replay' && $id > 0) {
-	$replayed = $targetAdmin->replayDelivery($id, $conf->entity);
-	if ($replayed) {
-		setEventMessages($langs->trans('RestplusDeliveryReplayed'), null, 'mesgs');
-	} else {
-		// The status guard in the query refuses replays of sent or pending rows.
-		setEventMessages($langs->trans('RestplusDeliveryNotReplayable'), null, 'errors');
+	try {
+		$replayed = $targetAdmin->replayDelivery($id, $conf->entity);
+		if ($replayed) {
+			setEventMessages($langs->trans('RestplusDeliveryReplayed'), null, 'mesgs');
+		} else {
+			// The status guard in the query refuses replays of sent or pending rows.
+			setEventMessages($langs->trans('RestplusDeliveryNotReplayable'), null, 'errors');
+		}
+	} catch (RuntimeException $e) {
+		setEventMessages(dol_escape_htmltag($e->getMessage()), null, 'errors');
 	}
 	$redirect = $_SERVER['PHP_SELF'];
 	$query = array();
@@ -81,6 +94,9 @@ if ($action === 'replay' && $id > 0) {
 	}
 	if ($filterEventType !== null) {
 		$query['filter_event_type'] = $filterEventType;
+	}
+	if ($page > 1) {
+		$query['page'] = $page;
 	}
 	if (!empty($query)) {
 		$redirect .= '?'.http_build_query($query);
@@ -107,7 +123,7 @@ print '<a href="setup.php">'.$langs->trans('RestplusSetup').'</a> &nbsp; | &nbsp
 print '<a href="targets.php">'.$langs->trans('RestplusTargets').'</a><br><br>';
 
 // Filter form, GET so filtered views stay bookmarkable.
-print '<form action="'.$_SERVER['PHP_SELF'].'" method="GET">';
+print '<form action="'.$phpSelf.'" method="GET">';
 print '<table class="noborder centpercent">';
 print '<tr class="liste_titre">';
 print '<td>'.$langs->trans('RestplusFilterTarget').'</td>';
@@ -149,14 +165,19 @@ print '</td>';
 
 print '<td class="center">';
 print '<input type="submit" class="button" value="'.$langs->trans('Search').'">';
-print ' <a href="'.$_SERVER['PHP_SELF'].'">'.$langs->trans('Reset').'</a>';
+print ' <a href="'.$phpSelf.'">'.$langs->trans('Reset').'</a>';
 print '</td>';
 
 print '</tr>';
 print '</table>';
 print '</form>';
 
-$deliveries = $targetAdmin->listDeliveries($conf->entity, $filterTarget, $filterStatus, $filterEventType, 100);
+// One extra row read tells whether a next page exists, without a count query.
+$deliveries = $targetAdmin->listDeliveries($conf->entity, $filterTarget, $filterStatus, $filterEventType, $limit + 1, ($page - 1) * $limit);
+$hasMore = count($deliveries) > $limit;
+if ($hasMore) {
+	$deliveries = array_slice($deliveries, 0, $limit);
+}
 
 print '<br>';
 print '<table class="noborder centpercent">';
@@ -183,17 +204,22 @@ foreach ($deliveries as $delivery) {
 	print '<td>'.dol_escape_htmltag($delivery->event_type).'</td>';
 	// The target may be deleted, the log keeps the last known label or the id.
 	print '<td>'.($delivery->target_label !== null ? dol_escape_htmltag($delivery->target_label) : '#'.((int) $delivery->fk_target)).'</td>';
-	print '<td class="center">'.$langs->trans('RestplusStatus'.ucfirst($delivery->status)).'</td>';
+	// The status comes from the database, only known keys reach the trans call.
+	$statusLabel = $targetAdmin->sanitizeStatusFilter((string) $delivery->status);
+	print '<td class="center">'.($statusLabel !== null ? $langs->trans('RestplusStatus'.ucfirst($statusLabel)) : dol_escape_htmltag((string) $delivery->status)).'</td>';
 	print '<td class="center">'.((int) $delivery->attempts).'</td>';
 	print '<td class="center">'.($delivery->last_http_code !== null ? ((int) $delivery->last_http_code) : '').'</td>';
 	print '<td class="opacitymedium">'.dol_escape_htmltag((string) $delivery->last_error).'</td>';
 	print '<td class="center">';
 	if ($targetAdmin->isReplayableStatus($delivery->status)) {
 		// Replay is a POST so a crawler or prefetch never re-queues a delivery.
-		print '<form action="'.$_SERVER['PHP_SELF'].'" method="POST" class="inline-block">';
+		print '<form action="'.$phpSelf.'" method="POST" class="inline-block">';
 		print '<input type="hidden" name="token" value="'.newToken().'">';
 		print '<input type="hidden" name="action" value="replay">';
 		print '<input type="hidden" name="id" value="'.((int) $delivery->rowid).'">';
+		if ($page > 1) {
+			print '<input type="hidden" name="page" value="'.((int) $page).'">';
+		}
 		if ($filterTarget !== null) {
 			print '<input type="hidden" name="filter_target" value="'.((int) $filterTarget).'">';
 		}
@@ -210,6 +236,31 @@ foreach ($deliveries as $delivery) {
 	print '</tr>'."\n";
 }
 print '</table>';
+
+// Pagination links keep the filters so paged views stay bookmarkable.
+if ($page > 1 || $hasMore) {
+	$baseQuery = array();
+	if ($filterTarget !== null) {
+		$baseQuery['filter_target'] = $filterTarget;
+	}
+	if ($filterStatus !== null) {
+		$baseQuery['filter_status'] = $filterStatus;
+	}
+	if ($filterEventType !== null) {
+		$baseQuery['filter_event_type'] = $filterEventType;
+	}
+	print '<div class="center">';
+	if ($page > 1) {
+		print '<a href="'.$phpSelf.'?'.http_build_query($baseQuery + array('page' => $page - 1)).'">&lt; '.$langs->trans('Previous').'</a>';
+	}
+	if ($page > 1 && $hasMore) {
+		print ' &nbsp; ';
+	}
+	if ($hasMore) {
+		print '<a href="'.$phpSelf.'?'.http_build_query($baseQuery + array('page' => $page + 1)).'">'.$langs->trans('Next').' &gt;</a>';
+	}
+	print '</div>';
+}
 
 llxFooter();
 $db->close();

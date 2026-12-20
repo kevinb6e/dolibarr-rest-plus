@@ -59,28 +59,29 @@ class RestplusTargetAdmin
 	 * Mask a secret for display in lists.
 	 *
 	 * @param string $secret Stored secret
-	 * @return string Masked value, ends visible only when the secret is long enough
+	 * @return string Fixed length mask, empty string for an empty secret
 	 */
 	public function maskSecret(string $secret): string
 	{
-		$length = strlen($secret);
-		if ($length === 0) {
-			return '';
-		}
-		if ($length <= 8) {
-			return str_repeat('*', $length);
-		}
-		return substr($secret, 0, 4).str_repeat('*', $length - 8).substr($secret, -4);
+		// A fixed length mask leaks neither the secret chars nor its length.
+		return $secret === '' ? '' : str_repeat('*', 12);
 	}
 
 	/**
 	 * Tell whether a target URL is deliverable.
 	 *
+	 * Plain http stays allowed on purpose: local receivers without TLS are a
+	 * documented use case. https remains the recommendation in the docs.
+	 *
 	 * @param string $url Candidate URL
-	 * @return bool True for http and https URLs with a host
+	 * @return bool True for http and https URLs with a host, 255 chars max
 	 */
 	public function isValidTargetUrl(string $url): bool
 	{
+		// The url column is VARCHAR(255). A longer URL would truncate silently.
+		if (strlen($url) > 255) {
+			return false;
+		}
 		if ($url === '') {
 			return false;
 		}
@@ -133,7 +134,8 @@ class RestplusTargetAdmin
 		// list silently drops every type of a newly mapped resource.
 		$groups = array();
 		foreach ($this->eventTypes() as $eventType) {
-			$resource = strstr($eventType, '.', true);
+			// A dot-less type lands in "other" instead of crashing on a false key.
+			$resource = strstr($eventType, '.', true) ?: 'other';
 			if (!isset($groups[$resource])) {
 				$groups[$resource] = array();
 			}
@@ -271,7 +273,7 @@ class RestplusTargetAdmin
 	 * @param string $url Delivery URL
 	 * @param bool $active Whether the target receives events
 	 * @param string|null $secret New secret, null keeps the stored one
-	 * @return bool True on success
+	 * @return bool True when a row was updated, false when no row matched
 	 */
 	public function updateTarget(int $rowid, int $entity, string $label, string $url, bool $active, ?string $secret = null): bool
 	{
@@ -283,10 +285,12 @@ class RestplusTargetAdmin
 		}
 		$sql .= ' WHERE rowid = '.((int) $rowid).' AND entity = '.((int) $entity);
 
-		if (!$this->db->query($sql)) {
+		$resql = $this->db->query($sql);
+		if (!$resql) {
 			throw new RuntimeException('Failed to update webhook target: '.$this->db->lasterror());
 		}
-		return true;
+		// Zero rows means the target is missing or owned by another entity.
+		return $this->db->affected_rows($resql) > 0;
 	}
 
 	/**
@@ -294,9 +298,9 @@ class RestplusTargetAdmin
 	 *
 	 * @param int $rowid Target id
 	 * @param int $entity Entity owning the target
-	 * @return string The new secret, shown once to the admin
+	 * @return string|null The new secret, null when no row matched
 	 */
-	public function regenerateSecret(int $rowid, int $entity): string
+	public function regenerateSecret(int $rowid, int $entity): ?string
 	{
 		// Receivers verify signatures with the stored secret, so rotation must
 		// produce a value no one has seen before.
@@ -306,8 +310,13 @@ class RestplusTargetAdmin
 		$sql .= " SET secret = '".$this->db->escape($secret)."'";
 		$sql .= ' WHERE rowid = '.((int) $rowid).' AND entity = '.((int) $entity);
 
-		if (!$this->db->query($sql)) {
+		$resql = $this->db->query($sql);
+		if (!$resql) {
 			throw new RuntimeException('Failed to regenerate target secret: '.$this->db->lasterror());
+		}
+		// Handing out a secret that no row stored would lock the receiver out.
+		if ($this->db->affected_rows($resql) === 0) {
+			return null;
 		}
 		return $secret;
 	}
@@ -320,10 +329,16 @@ class RestplusTargetAdmin
 	 *
 	 * @param int $rowid Target id
 	 * @param int $entity Entity owning the target
-	 * @return bool True on success
+	 * @return bool True when the target was deleted, false when not found in the entity
 	 */
 	public function deleteTarget(int $rowid, int $entity): bool
 	{
+		// The subscription table has no entity column, so this fetch is the
+		// only guard against deleting another entity's subscriptions.
+		if ($this->fetchTarget($rowid, $entity) === null) {
+			return false;
+		}
+
 		$this->db->begin();
 
 		$sql = 'DELETE FROM '.$this->db->prefix().'restplus_target_event';
@@ -335,9 +350,14 @@ class RestplusTargetAdmin
 
 		$sql = 'DELETE FROM '.$this->db->prefix().'restplus_target';
 		$sql .= ' WHERE rowid = '.((int) $rowid).' AND entity = '.((int) $entity);
-		if (!$this->db->query($sql)) {
+		$resql = $this->db->query($sql);
+		if (!$resql) {
 			$this->db->rollback();
 			throw new RuntimeException('Failed to delete webhook target: '.$this->db->lasterror());
+		}
+		if ($this->db->affected_rows($resql) === 0) {
+			$this->db->rollback();
+			return false;
 		}
 
 		$this->db->commit();
@@ -402,9 +422,10 @@ class RestplusTargetAdmin
 	 * @param string|null $status Optional status filter
 	 * @param string|null $eventType Optional event type filter
 	 * @param int $limit Max rows
+	 * @param int $offset Rows to skip for pagination
 	 * @return array<object> Delivery rows joined with event type and target label
 	 */
-	public function listDeliveries(int $entity, ?int $targetId = null, ?string $status = null, ?string $eventType = null, int $limit = 100): array
+	public function listDeliveries(int $entity, ?int $targetId = null, ?string $status = null, ?string $eventType = null, int $limit = 100, int $offset = 0): array
 	{
 		$sql = 'SELECT d.rowid, d.fk_event, d.fk_target, d.status, d.attempts,';
 		$sql .= ' d.next_attempt_at, d.last_http_code, d.last_error, d.last_attempt_at, d.date_creation,';
@@ -423,7 +444,7 @@ class RestplusTargetAdmin
 			$sql .= " AND e.type = '".$this->db->escape($eventType)."'";
 		}
 		$sql .= ' ORDER BY d.date_creation DESC, d.rowid DESC';
-		$sql .= ' LIMIT '.((int) $limit);
+		$sql .= ' LIMIT '.((int) $offset).', '.((int) $limit);
 
 		return $this->fetchAll($sql);
 	}

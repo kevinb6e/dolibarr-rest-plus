@@ -62,6 +62,7 @@ $langs = array(
 	'RestplusTargetUpdated' => 'Target updated.',
 	'RestplusTargetDeleted' => 'Target deleted.',
 	'RestplusErrorBadUrl' => 'The URL must be a valid http or https URL.',
+	'RestplusErrorBadSecretLength' => 'The secret must be between 32 and 128 characters.',
 	'RestplusErrorLabelTooLong' => 'The label must not exceed 255 characters.',
 	'ErrorLabelTooLong' => 'The label must not exceed 255 characters.',
 	'RestplusModuleVersion' => 'Module version',

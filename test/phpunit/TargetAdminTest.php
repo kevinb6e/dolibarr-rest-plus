@@ -53,22 +53,15 @@ final class TargetAdminTest extends TestCase
 		$this->assertNotSame($this->admin->generateSecret(), $this->admin->generateSecret());
 	}
 
-	public function testMaskSecretKeepsOnlyEndsVisible(): void
+	public function testMaskSecretRevealsNothingAndKeepsFixedLength(): void
 	{
-		$secret = 'abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789';
+		// A fixed length mask leaks neither the secret chars nor its length.
+		$long = 'abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789';
 
-		$masked = $this->admin->maskSecret($secret);
-
-		// A list view must never expose a full secret, but ends help identify the key.
-		$this->assertSame('abcd'.str_repeat('*', 56).'6789', $masked);
-		$this->assertStringNotContainsString($secret, $masked);
-	}
-
-	public function testMaskSecretMasksShortSecretsEntirely(): void
-	{
-		// A short secret has no safe visible part, so nothing leaks.
-		$this->assertSame('****', $this->admin->maskSecret('abcd'));
+		$this->assertSame(str_repeat('*', 12), $this->admin->maskSecret($long));
+		$this->assertSame(str_repeat('*', 12), $this->admin->maskSecret('abcd'));
 		$this->assertSame('', $this->admin->maskSecret(''));
+		$this->assertStringNotContainsString($long, $this->admin->maskSecret($long));
 	}
 
 	public function testIsValidTargetUrlAcceptsHttpAndHttps(): void
@@ -88,6 +81,13 @@ final class TargetAdminTest extends TestCase
 		$this->assertFalse($this->admin->isValidTargetUrl('example.com/hook'));
 		$this->assertFalse($this->admin->isValidTargetUrl('https://'));
 		$this->assertFalse($this->admin->isValidTargetUrl(''));
+	}
+
+	public function testIsValidTargetUrlRejectsUrlsAbove255Chars(): void
+	{
+		// The url column is VARCHAR(255). A longer URL would truncate silently.
+		$this->assertTrue($this->admin->isValidTargetUrl('https://example.com/'.str_repeat('a', 235)));
+		$this->assertFalse($this->admin->isValidTargetUrl('https://example.com/'.str_repeat('a', 236)));
 	}
 
 	public function testValidateLabelAcceptsNonEmptyShortLabels(): void

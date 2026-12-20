@@ -23,6 +23,9 @@
 
 declare(strict_types=1);
 
+// POST actions must carry a valid token, checked by main.inc.php.
+define('CSRFCHECK_WITH_TOKEN', 1);
+
 // Load Dolibarr environment
 $res = 0;
 if (!$res && file_exists("../main.inc.php")) {
@@ -52,9 +55,16 @@ if (!$user->admin) {
 $action = GETPOST('action', 'aZ09');
 $id = GETPOSTINT('id');
 
+// Escaped once for every printed URL. Header redirects keep the raw value.
+$phpSelf = dol_escape_htmltag($_SERVER['PHP_SELF']);
+
 $targetAdmin = new RestplusTargetAdmin($db);
 
-$target = $id > 0 ? $targetAdmin->fetchTarget($id, $conf->entity) : null;
+try {
+	$target = $id > 0 ? $targetAdmin->fetchTarget($id, $conf->entity) : null;
+} catch (RuntimeException $e) {
+	accessforbidden(dol_escape_htmltag($e->getMessage()));
+}
 if ($target === null) {
 	accessforbidden($langs->trans('ErrorRecordNotFound'));
 }
@@ -64,10 +74,14 @@ if ($target === null) {
  */
 
 if ($action === 'save') {
-	// Posted checkboxes are client input, the helper keeps known types only.
-	$posted = GETPOST('event_types', 'array');
-	$targetAdmin->saveSubscriptions($id, is_array($posted) ? $posted : array());
-	setEventMessages($langs->trans('RestplusSubscriptionsSaved'), null, 'mesgs');
+	try {
+		// Posted checkboxes are client input, the helper keeps known types only.
+		$posted = GETPOST('event_types', 'array');
+		$targetAdmin->saveSubscriptions($id, is_array($posted) ? $posted : array());
+		setEventMessages($langs->trans('RestplusSubscriptionsSaved'), null, 'mesgs');
+	} catch (RuntimeException $e) {
+		setEventMessages(dol_escape_htmltag($e->getMessage()), null, 'errors');
+	}
 	header('Location: '.$_SERVER['PHP_SELF'].'?id='.$id);
 	exit;
 }
@@ -88,7 +102,7 @@ llxHeader('', $langs->trans($page_name), $help_url);
 $linkback = '<a href="targets.php">'.$langs->trans('RestplusBackToTargets').'</a>';
 print load_fiche_titre($langs->trans($page_name).' - '.dol_escape_htmltag($target->label), $linkback, 'title_setup');
 
-print '<form action="'.$_SERVER['PHP_SELF'].'" method="POST">';
+print '<form action="'.$phpSelf.'" method="POST">';
 print '<input type="hidden" name="token" value="'.newToken().'">';
 print '<input type="hidden" name="action" value="save">';
 print '<input type="hidden" name="id" value="'.((int) $id).'">';

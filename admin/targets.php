@@ -23,6 +23,9 @@
 
 declare(strict_types=1);
 
+// POST actions must carry a valid token, checked by main.inc.php.
+define('CSRFCHECK_WITH_TOKEN', 1);
+
 // Load Dolibarr environment
 $res = 0;
 if (!$res && file_exists("../main.inc.php")) {
@@ -53,6 +56,9 @@ if (!$user->admin) {
 $action = GETPOST('action', 'aZ09');
 $id = GETPOSTINT('id');
 
+// Escaped once for every printed URL. Header redirects keep the raw value.
+$phpSelf = dol_escape_htmltag($_SERVER['PHP_SELF']);
+
 $targetAdmin = new RestplusTargetAdmin($db);
 $form = new Form($db);
 
@@ -70,49 +76,75 @@ if ($action === 'add' || $action === 'update') {
 		$error = 'RestplusErrorBadUrl';
 	}
 
-	if ($error !== null) {
-		setEventMessages($langs->trans($error), null, 'errors');
-		// Redisplay the form with the posted values instead of losing them.
-		$action = ($action === 'add') ? 'create' : 'edit';
-	} elseif ($action === 'add') {
+	$secret = null;
+	if ($error === null && $action === 'add') {
 		$secret = GETPOST('secret', 'alphanohtml');
 		if ($secret === '') {
 			$secret = $targetAdmin->generateSecret();
 		}
-		$targetAdmin->createTarget($conf->entity, $label, $url, $secret, $active);
-		setEventMessages($langs->trans('RestplusTargetCreated'), null, 'mesgs');
-		header('Location: '.$_SERVER['PHP_SELF']);
-		exit;
+		// The secret is the HMAC key on the receiver side. Enforce its length here.
+		if (strlen($secret) < 32 || strlen($secret) > 128) {
+			$error = 'RestplusErrorBadSecretLength';
+		}
+	}
+
+	if ($error !== null) {
+		setEventMessages($langs->trans($error), null, 'errors');
+		// Redisplay the form with the posted values instead of losing them.
+		$action = ($action === 'add') ? 'create' : 'edit';
 	} else {
-		$targetAdmin->updateTarget($id, $conf->entity, $label, $url, $active);
-		setEventMessages($langs->trans('RestplusTargetUpdated'), null, 'mesgs');
-		header('Location: '.$_SERVER['PHP_SELF']);
-		exit;
+		try {
+			if ($action === 'add') {
+				$targetAdmin->createTarget($conf->entity, $label, $url, $secret, $active);
+				setEventMessages($langs->trans('RestplusTargetCreated'), null, 'mesgs');
+			} else {
+				$updated = $targetAdmin->updateTarget($id, $conf->entity, $label, $url, $active);
+				setEventMessages($langs->trans($updated ? 'RestplusTargetUpdated' : 'ErrorRecordNotFound'), null, $updated ? 'mesgs' : 'errors');
+			}
+			header('Location: '.$_SERVER['PHP_SELF']);
+			exit;
+		} catch (RuntimeException $e) {
+			// The event stack survives in session, the form is redisplayed below.
+			setEventMessages(dol_escape_htmltag($e->getMessage()), null, 'errors');
+			$action = ($action === 'add') ? 'create' : 'edit';
+		}
 	}
 }
 
 if ($action === 'regenerate' && $id > 0) {
-	$newSecret = $targetAdmin->regenerateSecret($id, $conf->entity);
-	// The secret is stored masked in lists, so this message is the only
-	// moment the admin can copy the new value.
-	setEventMessages($langs->trans('RestplusSecretRegenerated', $newSecret), null, 'warnings');
+	try {
+		$newSecret = $targetAdmin->regenerateSecret($id, $conf->entity);
+		if ($newSecret === null) {
+			setEventMessages($langs->trans('ErrorRecordNotFound'), null, 'errors');
+		} else {
+			// The secret is stored masked in lists, so this message is the only
+			// moment the admin can copy the new value.
+			setEventMessages($langs->trans('RestplusSecretRegenerated', dol_escape_htmltag($newSecret)), null, 'warnings');
+		}
+	} catch (RuntimeException $e) {
+		setEventMessages(dol_escape_htmltag($e->getMessage()), null, 'errors');
+	}
 	header('Location: '.$_SERVER['PHP_SELF'].'?action=edit&id='.$id);
 	exit;
 }
 
 if ($action === 'delete' && GETPOST('confirm', 'alpha') === 'yes' && $id > 0) {
-	$targetAdmin->deleteTarget($id, $conf->entity);
-	setEventMessages($langs->trans('RestplusTargetDeleted'), null, 'mesgs');
+	try {
+		$deleted = $targetAdmin->deleteTarget($id, $conf->entity);
+		setEventMessages($langs->trans($deleted ? 'RestplusTargetDeleted' : 'ErrorRecordNotFound'), null, $deleted ? 'mesgs' : 'errors');
+	} catch (RuntimeException $e) {
+		setEventMessages(dol_escape_htmltag($e->getMessage()), null, 'errors');
+	}
 	header('Location: '.$_SERVER['PHP_SELF']);
 	exit;
 }
 
 if ($action === 'ping' && $id > 0) {
-	$target = $targetAdmin->fetchTarget($id, $conf->entity);
-	if ($target === null) {
-		setEventMessages($langs->trans('RestplusPingTargetNotFound'), null, 'errors');
-	} else {
-		try {
+	try {
+		$target = $targetAdmin->fetchTarget($id, $conf->entity);
+		if ($target === null) {
+			setEventMessages($langs->trans('RestplusPingTargetNotFound'), null, 'errors');
+		} else {
 			$enqueue = new RestplusWebhookEnqueue($db);
 			$ping = $enqueue->enqueuePing($id, $conf->entity);
 			// The worker sends the ping like any other delivery, so the
@@ -120,13 +152,14 @@ if ($action === 'ping' && $id > 0) {
 			$worker = new RestplusDeliveryWorker($db);
 			$result = $worker->sendNow($ping['delivery_rowid']);
 			if ($result['status'] === RestplusDeliveryWorker::STATUS_SENT) {
-				setEventMessages($langs->trans('RestplusPingSent', $result['http_code']), null, 'mesgs');
+				setEventMessages($langs->trans('RestplusPingSent', (string) ((int) $result['http_code'])), null, 'mesgs');
 			} else {
-				setEventMessages($langs->trans('RestplusPingFailed', (string) $result['error']), null, 'errors');
+				// The error comes from the remote receiver, it must not render as HTML.
+				setEventMessages($langs->trans('RestplusPingFailed', dol_escape_htmltag((string) $result['error'])), null, 'errors');
 			}
-		} catch (RuntimeException $e) {
-			setEventMessages($e->getMessage(), null, 'errors');
 		}
+	} catch (RuntimeException $e) {
+		setEventMessages(dol_escape_htmltag($e->getMessage()), null, 'errors');
 	}
 	header('Location: '.$_SERVER['PHP_SELF']);
 	exit;
@@ -138,9 +171,14 @@ if ($action === 'ping' && $id > 0) {
 
 $editTarget = null;
 if ($action === 'edit' && $id > 0) {
-	$editTarget = $targetAdmin->fetchTarget($id, $conf->entity);
-	if ($editTarget === null) {
-		setEventMessages($langs->trans('ErrorRecordNotFound'), null, 'errors');
+	try {
+		$editTarget = $targetAdmin->fetchTarget($id, $conf->entity);
+		if ($editTarget === null) {
+			setEventMessages($langs->trans('ErrorRecordNotFound'), null, 'errors');
+			$action = '';
+		}
+	} catch (RuntimeException $e) {
+		setEventMessages(dol_escape_htmltag($e->getMessage()), null, 'errors');
 		$action = '';
 	}
 }
@@ -165,7 +203,7 @@ print '<a href="deliveries.php">'.$langs->trans('RestplusDeliveries').'</a><br><
 // Confirmation dialog for deletion, rendered before the list so the link targets it.
 if ($action === 'confirm_delete' && $id > 0) {
 	print $form->formconfirm(
-		$_SERVER['PHP_SELF'].'?id='.$id,
+		$phpSelf.'?id='.$id,
 		$langs->trans('RestplusTargetDelete'),
 		$langs->trans('RestplusTargetDeleteConfirm'),
 		'delete',
@@ -202,11 +240,11 @@ foreach ($targets as $target) {
 	// The secret never leaves the server in clear within a list page.
 	print '<td><span class="opacitymedium">'.dol_escape_htmltag($targetAdmin->maskSecret($target->secret)).'</span></td>';
 	print '<td class="center nowraponall">';
-	print '<a href="'.$_SERVER['PHP_SELF'].'?action=edit&id='.((int) $target->rowid).'">'.img_edit().'</a>';
+	print '<a href="'.$phpSelf.'?action=edit&id='.((int) $target->rowid).'">'.img_edit().'</a>';
 	print ' &nbsp; ';
-	print '<a href="'.$_SERVER['PHP_SELF'].'?action=confirm_delete&id='.((int) $target->rowid).'&token='.newToken().'">'.img_delete().'</a>';
+	print '<a href="'.$phpSelf.'?action=confirm_delete&id='.((int) $target->rowid).'&token='.newToken().'">'.img_delete().'</a>';
 	// The ping is a POST so a crawler or prefetch never sends a webhook.
-	print '<form action="'.$_SERVER['PHP_SELF'].'" method="POST" class="inline-block">';
+	print '<form action="'.$phpSelf.'" method="POST" class="inline-block">';
 	print '<input type="hidden" name="token" value="'.newToken().'">';
 	print '<input type="hidden" name="action" value="ping">';
 	print '<input type="hidden" name="id" value="'.((int) $target->rowid).'">';
@@ -226,7 +264,7 @@ $isEdit = ($action === 'edit' && $editTarget !== null);
 print '<br>';
 print load_fiche_titre($langs->trans($isEdit ? 'RestplusTargetEdit' : 'RestplusTargetNew'), '', '');
 
-print '<form action="'.$_SERVER['PHP_SELF'].'" method="POST">';
+print '<form action="'.$phpSelf.'" method="POST">';
 print '<input type="hidden" name="token" value="'.newToken().'">';
 print '<input type="hidden" name="action" value="'.($isEdit ? 'update' : 'add').'">';
 if ($isEdit) {
@@ -264,7 +302,7 @@ print '</form>';
 if ($isEdit) {
 	// Rotation is a separate action so an accidental save never touches the secret.
 	print '<br>';
-	print '<form action="'.$_SERVER['PHP_SELF'].'" method="POST" class="inline-block">';
+	print '<form action="'.$phpSelf.'" method="POST" class="inline-block">';
 	print '<input type="hidden" name="token" value="'.newToken().'">';
 	print '<input type="hidden" name="action" value="regenerate">';
 	print '<input type="hidden" name="id" value="'.((int) $editTarget->rowid).'">';

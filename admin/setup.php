@@ -26,6 +26,9 @@
 
 declare(strict_types=1);
 
+// POST actions must carry a valid token, checked by main.inc.php.
+define('CSRFCHECK_WITH_TOKEN', 1);
+
 // Load Dolibarr environment
 $res = 0;
 if (!$res && file_exists("../main.inc.php")) {
@@ -55,6 +58,9 @@ if (!$user->admin) {
 
 $action = GETPOST('action', 'aZ09');
 
+// Escaped once for every printed URL. Header redirects keep the raw value.
+$phpSelf = dol_escape_htmltag($_SERVER['PHP_SELF']);
+
 /*
  * Actions
  */
@@ -65,21 +71,25 @@ if ($action === 'update_settings') {
 		setEventMessages($langs->trans('RestplusErrorBadRetrySchedule'), null, 'errors');
 		$action = '';
 	} else {
-		// An empty field reads as 0 and falls back to the code default on sanitize.
-		$cronFrequency = RestplusSettings::sanitizeCronFrequency(GETPOSTINT('cron_frequency'));
-		dolibarr_set_const($db, RestplusSettings::CRON_FREQUENCY, $cronFrequency, 'chaine', 0, '', $conf->entity);
-		dolibarr_set_const($db, RestplusSettings::RETRY_SCHEDULE, $retrySchedule, 'chaine', 0, '', $conf->entity);
-		dolibarr_set_const($db, RestplusSettings::TIMEOUT, RestplusSettings::sanitizeTimeout(GETPOSTINT('timeout')), 'chaine', 0, '', $conf->entity);
-		dolibarr_set_const($db, RestplusSettings::IDEMPOTENCY_TTL, RestplusSettings::sanitizeIdempotencyTtl(GETPOSTINT('idempotency_ttl')), 'chaine', 0, '', $conf->entity);
-		dolibarr_set_const($db, RestplusSettings::SIGNATURE_TOLERANCE, RestplusSettings::sanitizeSignatureTolerance(GETPOSTINT('signature_tolerance')), 'chaine', 0, '', $conf->entity);
-		dolibarr_set_const($db, RestplusSettings::RATE_LIMIT_PER_MINUTE, RestplusSettings::sanitizeRateLimitPerMinute(GETPOSTINT('rate_limit')), 'chaine', 0, '', $conf->entity);
+		try {
+			// An empty field reads as 0 and falls back to the code default on sanitize.
+			$cronFrequency = RestplusSettings::sanitizeCronFrequency(GETPOSTINT('cron_frequency'));
+			dolibarr_set_const($db, RestplusSettings::CRON_FREQUENCY, $cronFrequency, 'chaine', 0, '', $conf->entity);
+			dolibarr_set_const($db, RestplusSettings::RETRY_SCHEDULE, $retrySchedule, 'chaine', 0, '', $conf->entity);
+			dolibarr_set_const($db, RestplusSettings::TIMEOUT, RestplusSettings::sanitizeTimeout(GETPOSTINT('timeout')), 'chaine', 0, '', $conf->entity);
+			dolibarr_set_const($db, RestplusSettings::IDEMPOTENCY_TTL, RestplusSettings::sanitizeIdempotencyTtl(GETPOSTINT('idempotency_ttl')), 'chaine', 0, '', $conf->entity);
+			dolibarr_set_const($db, RestplusSettings::SIGNATURE_TOLERANCE, RestplusSettings::sanitizeSignatureTolerance(GETPOSTINT('signature_tolerance')), 'chaine', 0, '', $conf->entity);
+			dolibarr_set_const($db, RestplusSettings::RATE_LIMIT_PER_MINUTE, RestplusSettings::sanitizeRateLimitPerMinute(GETPOSTINT('rate_limit')), 'chaine', 0, '', $conf->entity);
 
-		// The descriptor reads its frequency only at activation, so the cron
-		// row is updated too for the change to apply without reactivation.
-		$settings = new RestplusSettings($db);
-		$settings->applyCronFrequency($cronFrequency, $conf->entity);
+			// The descriptor reads its frequency only at activation, so the cron
+			// row is updated too for the change to apply without reactivation.
+			$settings = new RestplusSettings($db);
+			$settings->applyCronFrequency($cronFrequency, $conf->entity);
 
-		setEventMessages($langs->trans('RestplusSettingsSaved'), null, 'mesgs');
+			setEventMessages($langs->trans('RestplusSettingsSaved'), null, 'mesgs');
+		} catch (RuntimeException $e) {
+			setEventMessages(dol_escape_htmltag($e->getMessage()), null, 'errors');
+		}
 		header('Location: '.$_SERVER['PHP_SELF']);
 		exit;
 	}
@@ -130,7 +140,7 @@ $settingsRateLimit = RestplusSettings::sanitizeRateLimitPerMinute(RestplusSettin
 print '<br>';
 print load_fiche_titre($langs->trans('RestplusSettings'), '', '');
 
-print '<form action="'.$_SERVER['PHP_SELF'].'" method="POST">';
+print '<form action="'.$phpSelf.'" method="POST">';
 print '<input type="hidden" name="token" value="'.newToken().'">';
 print '<input type="hidden" name="action" value="update_settings">';
 

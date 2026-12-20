@@ -38,6 +38,11 @@ class FakeDoliDB
 	/** @var int Value returned by affected_rows() */
 	public int $affectedRows = 1;
 
+	/** @var int Transaction call counters */
+	public int $begins = 0;
+	public int $commits = 0;
+	public int $rollbacks = 0;
+
 	public function prefix(): string
 	{
 		return 'llx_';
@@ -101,5 +106,25 @@ class FakeDoliDB
 	public function lasterror(): string
 	{
 		return 'fake database error';
+	}
+
+	public function begin(): void
+	{
+		$this->begins++;
+	}
+
+	public function commit(): void
+	{
+		$this->commits++;
+	}
+
+	public function rollback(): void
+	{
+		$this->rollbacks++;
+	}
+
+	public function last_insert_id(string $table): int
+	{
+		return 42;
 	}
 }
