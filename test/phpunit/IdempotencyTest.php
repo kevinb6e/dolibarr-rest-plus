@@ -268,6 +268,44 @@ final class IdempotencyTest extends TestCase
 		unset($GLOBALS['conf']);
 	}
 
+	public function testClaimTtlIsFiveMinutes(): void
+	{
+		$this->assertSame(300, RestplusIdempotency::CLAIM_TTL_SECONDS);
+	}
+
+	public function testDecideStaleClaimIsNew(): void
+	{
+		// A placeholder older than the claim TTL belongs to a dead process.
+		// A SIGKILL leaves no release call, so the row must not block retries for a full day.
+		$row = $this->row(['response_code' => null, 'response_body' => null, 'date_creation' => self::NOW - 301]);
+
+		$this->assertSame(RestplusIdempotency::STATUS_NEW, RestplusIdempotency::decide($row, 'abc', self::NOW));
+	}
+
+	public function testDecideFreshClaimIsStillConcurrent(): void
+	{
+		// A running request keeps its claim inside the claim TTL.
+		$row = $this->row(['response_code' => null, 'response_body' => null, 'date_creation' => self::NOW - 299]);
+
+		$this->assertSame(RestplusIdempotency::STATUS_CONCURRENT, RestplusIdempotency::decide($row, 'abc', self::NOW));
+	}
+
+	public function testDecideStaleClaimWithDifferentHashIsNew(): void
+	{
+		// The dead process never answered, so no payload comparison applies.
+		$row = $this->row(['response_code' => null, 'response_body' => null, 'date_creation' => self::NOW - 301]);
+
+		$this->assertSame(RestplusIdempotency::STATUS_NEW, RestplusIdempotency::decide($row, 'def', self::NOW));
+	}
+
+	public function testDecideStoredResponseOlderThanClaimTtlIsStillReplay(): void
+	{
+		// The claim TTL only reaps placeholders, never a stored answer.
+		$row = $this->row(['date_creation' => self::NOW - 301]);
+
+		$this->assertSame(RestplusIdempotency::STATUS_REPLAY, RestplusIdempotency::decide($row, 'abc', self::NOW));
+	}
+
 	/**
 	 * Build a stored row as fetchRow would return it, with epoch date_creation.
 	 *

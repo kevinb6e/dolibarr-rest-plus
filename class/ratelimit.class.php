@@ -23,11 +23,13 @@ require_once __DIR__.'/pepper.class.php';
 use Luracast\Restler\RestException;
 
 /**
- * Per API key token bucket rate limiting for the bridge write endpoints.
+ * Per user token bucket rate limiting for the bridge write endpoints.
  *
  * The bucket state lives in the database because several PHP processes
  * serve concurrent requests and no in process counter can see the others.
- * Only the hash of the API key reaches the table, so a database leak
+ * The bucket identity derives from the authenticated user id, never from
+ * a request parameter, so a forged key cannot buy a fresh bucket. Only
+ * the hash of that identity reaches the table, so a database leak
  * exposes no usable credential material. The static methods carry the
  * bucket math so they run under PHPUnit without a database. The instance
  * methods only persist what those rules decide. The class name carries
@@ -57,7 +59,7 @@ class RestplusRateLimit
 	 * The HMAC pepper lives outside the database, so a database leak
 	 * exposes no crackable hash of a usable credential.
 	 *
-	 * @param string $apiKey Raw API key as sent by the client
+	 * @param string $apiKey Bucket identity, the authenticated user reference
 	 * @return string 64 lowercase hex characters
 	 */
 	public static function hashKey(string $apiKey): string
@@ -135,7 +137,7 @@ class RestplusRateLimit
 	 * updates can lose one consume, the bucket errs on the lenient side
 	 * under a race, which rate limiting tolerates.
 	 *
-	 * @param string $apiKey Raw API key as sent by the client
+	 * @param string $apiKey Bucket identity, the authenticated user reference
 	 * @return array{allowed: bool, tokens: float, remaining: int, retry_after: int, limit: int}
 	 * @throws RestException 500 When a database query fails
 	 */

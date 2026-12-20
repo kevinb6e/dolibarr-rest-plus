@@ -178,16 +178,17 @@ All POST endpoints accept `Idempotency-Key`. Network retries never create duplic
 - **Same key + same payload:** stored response replayed with `X-Restplus-Idempotent-Replay: true`.
 - **Same key + different payload:** 422.
 - **Concurrent same key:** 409.
+- **Abandoned claim:** a key claimed but never answered is reaped after 5 minutes, so a killed process cannot block retries for a day.
 - **TTL:** 24h (`RESTPLUS_IDEMPOTENCY_TTL`). DB-decides via unique index.
 
 ## Rate limiting
 
-Write endpoints (POST/PUT/DELETE) rate limited per API key. GET endpoints not limited.
+Write endpoints (POST/PUT/DELETE) rate limited per API user. GET endpoints not limited. The bucket identity derives from the authenticated user id, never from a request parameter.
 
 - **Limit:** 100 req/min default (`RESTPLUS_RATELIMIT_PER_MINUTE`, admin-tunable).
 - **Exceeded:** 429 + `Retry-After` header.
 - **Headers:** `X-RateLimit-Limit`, `X-RateLimit-Remaining` on write responses.
-- **Storage:** DB token bucket, SHA-256 key hash only.
+- **Storage:** DB token bucket, hash of the bucket identity only.
 
 ## Error reference
 

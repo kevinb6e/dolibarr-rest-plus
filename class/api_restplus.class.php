@@ -544,11 +544,9 @@ class Restplus extends DolibarrApi
 			throw new RestException(404, 'File not found');
 		}
 
-		// The connection is released before streaming so a slow consumer
-		// does not hold a database slot for the whole transfer.
-		if (is_object($this->db)) {
-			$this->db->close();
-		}
+		// The connection stays open on purpose. The handler is shared with
+		// the Dolibarr shutdown code, which still queries through it, and
+		// PHP returns it at script end anyway.
 
 		// Restler would JSON encode any returned value. The bytes therefore
 		// leave through direct headers and a streamed read. This mirrors the
@@ -665,13 +663,14 @@ class Restplus extends DolibarrApi
 			$thirdpartyBySocid = $this->fetchThirdpartiesBySocid(array_values($socids));
 		}
 
-		$total = 0;
 		$resqlTotals = $this->db->query($sqlTotals);
-		if ($resqlTotals) {
-			$totalObj = $this->db->fetch_object($resqlTotals);
-			$total = $totalObj ? (int) $totalObj->total : 0;
-			$this->db->free($resqlTotals);
+		if (!$resqlTotals) {
+			dol_syslog(__METHOD__.' SQL error when counting invoice list: '.$this->db->lasterror(), LOG_ERR);
+			throw new RestException(503, 'Error when retrieving invoice list');
 		}
+		$totalObj = $this->db->fetch_object($resqlTotals);
+		$total = $totalObj ? (int) $totalObj->total : 0;
+		$this->db->free($resqlTotals);
 
 		return array(
 			'data' => $this->serializer->serializeInvoiceList($invoices, $thirdpartyBySocid),
@@ -822,13 +821,14 @@ class Restplus extends DolibarrApi
 		}
 		$this->db->free($resql);
 
-		$total = 0;
 		$resqlTotals = $this->db->query($sqlTotals);
-		if ($resqlTotals) {
-			$totalObj = $this->db->fetch_object($resqlTotals);
-			$total = $totalObj ? (int) $totalObj->total : 0;
-			$this->db->free($resqlTotals);
+		if (!$resqlTotals) {
+			dol_syslog(__METHOD__.' SQL error when counting thirdparty list: '.$this->db->lasterror(), LOG_ERR);
+			throw new RestException(503, 'Error when retrieving thirdparty list');
 		}
+		$totalObj = $this->db->fetch_object($resqlTotals);
+		$total = $totalObj ? (int) $totalObj->total : 0;
+		$this->db->free($resqlTotals);
 
 		return array(
 			'data' => $this->serializer->serializeThirdpartyList($thirdparties),
@@ -855,6 +855,7 @@ class Restplus extends DolibarrApi
 	 * @throws RestException 400 Bad value for parameter include
 	 * @throws RestException 403 Rights missing or access denied on the thirdparty
 	 * @throws RestException 404 Thirdparty not found
+	 * @throws RestException 503 Database error when retrieving the contacts embed
 	 *
 	 * @OA\Get(
 	 *     path="/restplus/v1/thirdparties/{id}",
@@ -864,7 +865,8 @@ class Restplus extends DolibarrApi
 	 *     @OA\Response(response=200, description="Serialized thirdparty", @OA\JsonContent(ref="#/components/schemas/Thirdparty")),
 	 *     @OA\Response(response=400, description="Bad value for parameter include", @OA\JsonContent(ref="#/components/schemas/Error")),
 	 *     @OA\Response(response=403, description="Rights missing or access denied on the thirdparty", @OA\JsonContent(ref="#/components/schemas/Error")),
-	 *     @OA\Response(response=404, description="Thirdparty not found", @OA\JsonContent(ref="#/components/schemas/Error"))
+	 *     @OA\Response(response=404, description="Thirdparty not found", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=503, description="Database error when retrieving the contacts embed", @OA\JsonContent(ref="#/components/schemas/Error"))
 	 * )
 	 */
 	public function getThirdparty($id)
@@ -985,7 +987,10 @@ class Restplus extends DolibarrApi
 		if ($idempotency !== null) {
 			// The store is best effort because the invoice already exists.
 			// A store failure must not turn a created invoice into an error response.
-			$idempotency->store($idempotencyKey, self::IDEMPOTENCY_ENDPOINT_INVOICE, $userId, $requestHash, 201, (string) json_encode($response));
+			if ($idempotency->store($idempotencyKey, self::IDEMPOTENCY_ENDPOINT_INVOICE, $userId, $requestHash, 201, (string) json_encode($response)) < 0) {
+				// Without the stored body a retry re-executes the create instead of replaying.
+				dol_syslog(__METHOD__.' Failed to store the idempotency response: '.$this->db->lasterror(), LOG_ERR);
+			}
 		}
 
 		return $response;
@@ -1177,15 +1182,17 @@ class Restplus extends DolibarrApi
 		$sql .= ' WHERE rowid IN ('.implode(',', array_map('intval', $socids)).')';
 
 		$resql = $this->db->query($sql);
-		if ($resql) {
-			while ($obj = $this->db->fetch_object($resql)) {
-				$thirdparty = new Societe($this->db);
-				if ($thirdparty->fetch($obj->rowid) > 0) {
-					$thirdparties[(int) $thirdparty->id] = $thirdparty;
-				}
-			}
-			$this->db->free($resql);
+		if (!$resql) {
+			dol_syslog(__METHOD__.' SQL error when fetching thirdparties: '.$this->db->lasterror(), LOG_ERR);
+			throw new RestException(503, 'Error when retrieving thirdparties');
 		}
+		while ($obj = $this->db->fetch_object($resql)) {
+			$thirdparty = new Societe($this->db);
+			if ($thirdparty->fetch($obj->rowid) > 0) {
+				$thirdparties[(int) $thirdparty->id] = $thirdparty;
+			}
+		}
+		$this->db->free($resql);
 
 		return $thirdparties;
 	}
@@ -1207,15 +1214,17 @@ class Restplus extends DolibarrApi
 
 		$contacts = array();
 		$resql = $this->db->query($sql);
-		if ($resql) {
-			while ($obj = $this->db->fetch_object($resql)) {
-				$contact = new Contact($this->db);
-				if ($contact->fetch($obj->rowid) > 0) {
-					$contacts[] = $contact;
-				}
-			}
-			$this->db->free($resql);
+		if (!$resql) {
+			dol_syslog(__METHOD__.' SQL error when fetching contacts: '.$this->db->lasterror(), LOG_ERR);
+			throw new RestException(503, 'Error when retrieving contacts');
 		}
+		while ($obj = $this->db->fetch_object($resql)) {
+			$contact = new Contact($this->db);
+			if ($contact->fetch($obj->rowid) > 0) {
+				$contacts[] = $contact;
+			}
+		}
+		$this->db->free($resql);
 
 		return $contacts;
 	}
@@ -1347,13 +1356,14 @@ class Restplus extends DolibarrApi
 		}
 		$this->db->free($resql);
 
-		$total = 0;
 		$resqlTotals = $this->db->query($sqlTotals);
-		if ($resqlTotals) {
-			$totalObj = $this->db->fetch_object($resqlTotals);
-			$total = $totalObj ? (int) $totalObj->total : 0;
-			$this->db->free($resqlTotals);
+		if (!$resqlTotals) {
+			dol_syslog(__METHOD__.' SQL error when counting recurring invoice list: '.$this->db->lasterror(), LOG_ERR);
+			throw new RestException(503, 'Error when retrieving recurring invoice list');
 		}
+		$totalObj = $this->db->fetch_object($resqlTotals);
+		$total = $totalObj ? (int) $totalObj->total : 0;
+		$this->db->free($resqlTotals);
 
 		return array(
 			'data' => $this->serializer->serializeRecurringInvoiceList($recurringInvoices),
@@ -1502,7 +1512,10 @@ class Restplus extends DolibarrApi
 		if ($idempotency !== null) {
 			// The store is best effort because the recurring invoice already exists.
 			// A store failure must not turn a created template into an error response.
-			$idempotency->store($idempotencyKey, self::IDEMPOTENCY_ENDPOINT_RECURRING_INVOICE, $userId, $requestHash, 201, (string) json_encode($response));
+			if ($idempotency->store($idempotencyKey, self::IDEMPOTENCY_ENDPOINT_RECURRING_INVOICE, $userId, $requestHash, 201, (string) json_encode($response)) < 0) {
+				// Without the stored body a retry re-executes the create instead of replaying.
+				dol_syslog(__METHOD__.' Failed to store the idempotency response: '.$this->db->lasterror(), LOG_ERR);
+			}
 		}
 
 		return $response;
@@ -1586,6 +1599,16 @@ class Restplus extends DolibarrApi
 		}
 
 		$header = $input->normalizeHeader($data);
+		foreach ($header as $field => $value) {
+			if ($field === 'caller' || $field === 'entity') {
+				continue; // Handled below, like the core card does.
+			}
+			if ($input->headerType($field) === RestplusRecurringInvoiceInput::TYPE_STRING) {
+				// Core sanitization remains the reference for text fields.
+				// Without it a title or note stores raw HTML and executes on every render.
+				$header[$field] = $this->_checkValForAPI($field, $value, $rec);
+			}
+		}
 		if (isset($header['caller'])) {
 			// Trigger code filters on this mention to avoid sync loops, same as core create.
 			$rec->context['caller'] = sanitizeVal((string) $header['caller'], 'aZ09');
@@ -1717,6 +1740,16 @@ class Restplus extends DolibarrApi
 		$header = $input->normalizeHeader($data);
 
 		$rec = new FactureRec($this->db);
+		foreach ($header as $field => $value) {
+			if ($field === 'caller' || $field === 'entity') {
+				continue; // Handled below, like the core card does.
+			}
+			if ($input->headerType($field) === RestplusRecurringInvoiceInput::TYPE_STRING) {
+				// Core sanitization remains the reference for text fields.
+				// Without it a title or note stores raw HTML and executes on every render.
+				$header[$field] = $this->_checkValForAPI($field, $value, $rec);
+			}
+		}
 		$rec->socid = $socid;
 		$rec->title = isset($header['title']) ? (string) $header['title'] : '';
 		$rec->titre = $rec->title; // Deprecated twin property, trigger consumers still read it.
@@ -2177,13 +2210,14 @@ class Restplus extends DolibarrApi
 			$thirdpartyBySocid = $this->fetchThirdpartiesBySocid(array_values($socids));
 		}
 
-		$total = 0;
 		$resqlTotals = $this->db->query($sqlTotals);
-		if ($resqlTotals) {
-			$totalObj = $this->db->fetch_object($resqlTotals);
-			$total = $totalObj ? (int) $totalObj->total : 0;
-			$this->db->free($resqlTotals);
+		if (!$resqlTotals) {
+			dol_syslog(__METHOD__.' SQL error when counting order list: '.$this->db->lasterror(), LOG_ERR);
+			throw new RestException(503, 'Error when retrieving order list');
 		}
+		$totalObj = $this->db->fetch_object($resqlTotals);
+		$total = $totalObj ? (int) $totalObj->total : 0;
+		$this->db->free($resqlTotals);
 
 		return array(
 			'data' => $this->serializer->serializeOrderList($orders, $thirdpartyBySocid),
@@ -2343,7 +2377,10 @@ class Restplus extends DolibarrApi
 		if ($idempotency !== null) {
 			// The store is best effort because the order already exists.
 			// A store failure must not turn a created order into an error response.
-			$idempotency->store($idempotencyKey, self::IDEMPOTENCY_ENDPOINT_ORDER, $userId, $requestHash, 201, (string) json_encode($response));
+			if ($idempotency->store($idempotencyKey, self::IDEMPOTENCY_ENDPOINT_ORDER, $userId, $requestHash, 201, (string) json_encode($response)) < 0) {
+				// Without the stored body a retry re-executes the create instead of replaying.
+				dol_syslog(__METHOD__.' Failed to store the idempotency response: '.$this->db->lasterror(), LOG_ERR);
+			}
 		}
 
 		return $response;
@@ -2512,6 +2549,7 @@ class Restplus extends DolibarrApi
 	 * @throws RestException 400 Validation failed, unknown field, or rejected line
 	 * @throws RestException 403 Rights missing or access denied
 	 * @throws RestException 404 Order or thirdparty not found
+	 * @throws RestException 409 Order is not a draft
 	 * @throws RestException 500 Update failed
 	 *
 	 * @OA\Put(
@@ -2524,6 +2562,7 @@ class Restplus extends DolibarrApi
 	 *     @OA\Response(response=400, description="Validation failed, unknown field, or rejected line", @OA\JsonContent(ref="#/components/schemas/Error")),
 	 *     @OA\Response(response=403, description="Rights missing or access denied", @OA\JsonContent(ref="#/components/schemas/Error")),
 	 *     @OA\Response(response=404, description="Order or thirdparty not found", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=409, description="Order is not a draft", @OA\JsonContent(ref="#/components/schemas/Error")),
 	 *     @OA\Response(response=500, description="Update failed", @OA\JsonContent(ref="#/components/schemas/Error"))
 	 * )
 	 */
@@ -2555,6 +2594,12 @@ class Restplus extends DolibarrApi
 		}
 		if (!DolibarrApi::_checkAccessToResource('commande', $order->id)) {
 			throw new RestException(403, 'Access not allowed on order for login '.DolibarrApiAccess::$user->login);
+		}
+
+		if ((int) $order->status !== Commande::STATUS_DRAFT) {
+			// The core card edits draft orders only. A validated order already
+			// feeds the accounting chain, so the refusal happens here.
+			throw new RestException(409, 'Only a draft order can be updated');
 		}
 
 		// A thirdparty change faces the same checks as a create.
@@ -2818,6 +2863,11 @@ class Restplus extends DolibarrApi
 
 		$result = $order->valid(DolibarrApiAccess::$user);
 		if ($result < 0) {
+			if ($order->error === 'NotEnoughPermissions') {
+				// The permission check inside valid can fail where the endpoint
+				// check passed, for example with advanced perms. That is a 403.
+				throw new RestException(403, 'Permission denied to validate this order');
+			}
 			throw new RestException(400, 'Error validating order. '.$order->errorsToString());
 		}
 
@@ -2833,6 +2883,8 @@ class Restplus extends DolibarrApi
 	 * The core cloture method fires ORDER_CLOSE inside its own transaction,
 	 * so the call is reused as is. Closing an already closed order answers
 	 * the current resource, which makes the endpoint safe to retry.
+	 * A draft or cancelled order is refused, because the core update would
+	 * match no row yet still fire the trigger.
 	 *
 	 * @param int $id Order rowid
 	 * @return array<string,mixed> Full serialized order resource
@@ -2841,16 +2893,18 @@ class Restplus extends DolibarrApi
 	 *
 	 * @throws RestException 403 Rights missing or access denied
 	 * @throws RestException 404 Order not found
+	 * @throws RestException 409 Order is a draft or cancelled
 	 * @throws RestException 500 Closure failed
 	 *
 	 * @OA\Post(
 	 *     path="/restplus/v1/orders/{id}/close",
 	 *     summary="Close an order",
-	 *     description="Core Commande::cloture fires ORDER_CLOSE. Closing an already closed order answers the current resource, so the call is safe to retry.",
+	 *     description="Core Commande::cloture fires ORDER_CLOSE. Closing an already closed order answers the current resource, so the call is safe to retry. A draft or cancelled order is refused with 409 because the core update would match no row yet still fire the trigger.",
 	 *     @OA\Parameter(name="id", in="path", required=true, description="Order rowid", @OA\Schema(type="integer")),
 	 *     @OA\Response(response=200, description="Full serialized order", @OA\JsonContent(ref="#/components/schemas/Order")),
 	 *     @OA\Response(response=403, description="Rights missing or access denied", @OA\JsonContent(ref="#/components/schemas/Error")),
 	 *     @OA\Response(response=404, description="Order not found", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=409, description="Order is a draft or cancelled", @OA\JsonContent(ref="#/components/schemas/Error")),
 	 *     @OA\Response(response=500, description="Closure failed", @OA\JsonContent(ref="#/components/schemas/Error"))
 	 * )
 	 */
@@ -2870,6 +2924,13 @@ class Restplus extends DolibarrApi
 		}
 		if (!DolibarrApi::_checkAccessToResource('commande', $order->id)) {
 			throw new RestException(403, 'Access not allowed on order for login '.DolibarrApiAccess::$user->login);
+		}
+
+		if ((int) $order->status <= Commande::STATUS_DRAFT) {
+			// Core cloture updates only rows with fk_statut above draft. On a
+			// draft or cancelled order the update matches nothing yet the
+			// ORDER_CLOSE trigger still fires, so the refusal happens here.
+			throw new RestException(409, 'Only a validated order can be closed');
 		}
 
 		$result = $order->cloture(DolibarrApiAccess::$user);
@@ -2913,7 +2974,7 @@ class Restplus extends DolibarrApi
 	}
 
 	/**
-	 * Enforce the per API key token bucket on a write endpoint.
+	 * Enforce the per user token bucket on a write endpoint.
 	 *
 	 * Read endpoints stay unlimited because they carry a lower abuse risk.
 	 * The limit headers go out on every write response, the Retry-After
@@ -2938,25 +2999,14 @@ class Restplus extends DolibarrApi
 	/**
 	 * Resolve the bucket identity of the calling client.
 	 *
-	 * Core accepts the API key from the DOLAPIKEY header, a Bearer token,
-	 * or the URL, so the bucket follows the same sources to keep one key
-	 * in one bucket. A session authenticated call carries no key, and the
-	 * user id becomes the bucket identity there.
+	 * The bucket follows the authenticated user, never a request parameter.
+	 * A key read from the request body could differ from the one that
+	 * authenticated the call, which would hand every request a fresh bucket.
 	 *
-	 * @return string Raw key material, hashed before it reaches the table
+	 * @return string Bucket identity, hashed before it reaches the table
 	 */
 	private function rateLimitKey(): string
 	{
-		$key = isset($_SERVER['HTTP_DOLAPIKEY']) ? trim((string) $_SERVER['HTTP_DOLAPIKEY']) : '';
-		if ($key === '' && !empty($_SERVER['HTTP_AUTHORIZATION'])) {
-			$key = trim((string) preg_replace('/^Bearer\s+/i', '', (string) $_SERVER['HTTP_AUTHORIZATION']));
-		}
-		if ($key === '') {
-			$key = GETPOST('DOLAPIKEY', 'alphanohtml') ?: GETPOST('api_key', 'alphanohtml');
-		}
-		if ($key === '') {
-			$key = 'user#'.((int) DolibarrApiAccess::$user->id);
-		}
-		return $key;
+		return 'user#'.((int) DolibarrApiAccess::$user->id);
 	}
 }

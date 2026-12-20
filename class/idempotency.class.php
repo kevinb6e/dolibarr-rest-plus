@@ -38,6 +38,13 @@ class RestplusIdempotency
 	/** @var int Seconds a key stays valid before it is treated as new */
 	public const TTL_SECONDS = 86400;
 
+	/**
+	 * @var int Seconds a claimed key without response stays blocking.
+	 * A dead process leaves no release call, so a longer wait would turn
+	 * one SIGKILL into a day of 409 answers for every retry.
+	 */
+	public const CLAIM_TTL_SECONDS = 300;
+
 	public const STATUS_NEW = 'new';
 	public const STATUS_REPLAY = 'replay';
 	public const STATUS_CONCURRENT = 'concurrent';
@@ -144,6 +151,8 @@ class RestplusIdempotency
 	 * Decide the fate of a request from its stored row.
 	 *
 	 * Expiry is evaluated first so a stale row never blocks or replays.
+	 * A placeholder older than the claim TTL is reaped next, because the
+	 * process that owned it can no longer store a response.
 	 * A hash mismatch is evaluated before the response check, because a
 	 * different payload is a client bug and not a retry of a running request.
 	 *
@@ -156,6 +165,10 @@ class RestplusIdempotency
 	public static function decide(?array $row, string $requestHash, int $now, ?int $ttl = null): string
 	{
 		if ($row === null || self::isExpired((int) $row['date_creation'], $now, $ttl)) {
+			return self::STATUS_NEW;
+		}
+		if ($row['response_code'] === null && ($now - (int) $row['date_creation']) >= self::CLAIM_TTL_SECONDS) {
+			// A placeholder this old belongs to a process that died without releasing.
 			return self::STATUS_NEW;
 		}
 		if (!hash_equals((string) $row['request_hash'], $requestHash)) {
