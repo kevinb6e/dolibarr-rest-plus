@@ -64,7 +64,7 @@ class modRestplus extends DolibarrModules
 
 		// Module description, used if translation string 'ModuleRestplusDesc' not found
 		$this->description = "Signed webhooks, atomic create-with-lines, idempotency keys, rate limiting, and raw document download for the Dolibarr REST API";
-		$this->descriptionlong = "Signed webhooks, fixed invoice create with nested lines, idempotency keys, and raw document download for the Dolibarr REST API.";
+		$this->descriptionlong = "Signed webhooks, atomic create-with-lines, idempotency keys, rate limiting, and raw document download for the Dolibarr REST API. Full documentation: https://github.com/kevinb6e/dolibarr-rest-plus";
 
 		// Author
 		$this->editor_name = 'Kevin Bataille';
