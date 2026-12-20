@@ -181,6 +181,7 @@ require_once __DIR__.'/accounting.class.php';
  * )
  * @OA\Schema(
  *     schema="Contact",
+ *     description="Serialized contact. Also embedded on the thirdparty single read with include=contacts.",
  *     @OA\Property(property="id", type="integer"),
  *     @OA\Property(property="lastname", type="string"),
  *     @OA\Property(property="firstname", type="string"),
@@ -189,6 +190,7 @@ require_once __DIR__.'/accounting.class.php';
  *     @OA\Property(property="phone_perso", type="string"),
  *     @OA\Property(property="phone_mobile", type="string"),
  *     @OA\Property(property="socid", type="integer"),
+ *     @OA\Property(property="ref_ext", type="string"),
  *     @OA\Property(property="datec", type="string", format="date-time")
  * )
  * @OA\Schema(
@@ -562,6 +564,19 @@ require_once __DIR__.'/accounting.class.php';
  *     @OA\Property(property="invoice_count", type="integer")
  * )
  * @OA\Schema(
+ *     schema="ContactInput",
+ *     description="Contact create or update input. Unknown fields are rejected with 400. Any supplied socid is validated against the thirdparties visible to the caller.",
+ *     required={"lastname"},
+ *     @OA\Property(property="socid", type="integer"),
+ *     @OA\Property(property="lastname", type="string"),
+ *     @OA\Property(property="firstname", type="string"),
+ *     @OA\Property(property="email", type="string"),
+ *     @OA\Property(property="phone_pro", type="string"),
+ *     @OA\Property(property="phone_perso", type="string"),
+ *     @OA\Property(property="phone_mobile", type="string"),
+ *     @OA\Property(property="ref_ext", type="string")
+ * )
+ * @OA\Schema(
  *     schema="ExpenseLine",
  *     description="Serialized expense report line. Money fields are integer minor units.",
  *     @OA\Property(property="id", type="integer"),
@@ -853,6 +868,18 @@ class Restplus extends DolibarrApi
 
 	/** @var string Route identifier scoping idempotency keys for thirdparty creation */
 	private const IDEMPOTENCY_ENDPOINT_THIRDPARTY = 'v1/thirdparties';
+
+	/** @var string Route identifier scoping idempotency keys for contact creation */
+	private const IDEMPOTENCY_ENDPOINT_CONTACT = 'v1/contacts';
+
+	/** @var array<string,string> Contact list sort whitelist, public name to SQL column */
+	private const CONTACT_SORTFIELDS = [
+		'rowid' => 't.rowid',
+		'lastname' => 't.lastname',
+		'firstname' => 't.firstname',
+		'email' => 't.email',
+		'datec' => 't.datec',
+	];
 
 	/** @var string Route identifier scoping idempotency keys for expense creation */
 	private const IDEMPOTENCY_ENDPOINT_EXPENSE = 'v1/expenses';
@@ -6210,6 +6237,401 @@ class Restplus extends DolibarrApi
 			'outstanding' => $this->toMinorUnits($outstanding),
 			'invoice_count' => $obj ? (int) $obj->invoice_count : 0,
 		);
+	}
+
+	/**
+	 * List contacts with paging, filtering and sorting.
+	 *
+	 * The filters are exact match, so a consumer can search before it
+	 * creates. Rights and ownership mirror the core contact list:
+	 * external users only see the contacts of their own thirdparty, and
+	 * a private contact stays visible to its creator only.
+	 *
+	 * @return array{data: array<int,array<string,mixed>>, meta: array{paging: array<string,mixed>}}
+	 *
+	 * @url GET v1/contacts
+	 *
+	 * @throws RestException 400 Bad value for parameter ref_ext, email, thirdparty_id, sortfield, sortorder or include
+	 * @throws RestException 403 Rights missing
+	 * @throws RestException 503 Database error when retrieving the list
+	 *
+	 * @OA\Get(
+	 *     path="/restplus/v1/contacts",
+	 *     summary="List contacts with paging, filtering and sorting",
+	 *     description="Exact-match filters ref_ext, email and thirdparty_id, AND-combined. A zero match answers 200 with an empty data array. External users only see the contacts of their own thirdparty.",
+	 *     @OA\Parameter(name="page", in="query", description="Page index, default 0", @OA\Schema(type="integer", minimum=0)),
+	 *     @OA\Parameter(name="pageSize", in="query", description="Page size, default 100, max 1000", @OA\Schema(type="integer", minimum=1, maximum=1000)),
+	 *     @OA\Parameter(name="ref_ext", in="query", description="Exact match on external reference after trim", @OA\Schema(type="string")),
+	 *     @OA\Parameter(name="email", in="query", description="Exact match on email after trim. Case-insensitive under the default MySQL collations, case-sensitive on PostgreSQL.", @OA\Schema(type="string")),
+	 *     @OA\Parameter(name="thirdparty_id", in="query", description="Exact match on the linked thirdparty. Ignored for external users, who only see their own thirdparty.", @OA\Schema(type="integer")),
+	 *     @OA\Parameter(name="sortfield", in="query", @OA\Schema(type="string", enum={"rowid","lastname","firstname","email","datec"})),
+	 *     @OA\Parameter(name="sortorder", in="query", @OA\Schema(type="string", enum={"ASC","DESC"})),
+	 *     @OA\Response(response=200, description="Paged contact list",
+	 *         @OA\JsonContent(type="object",
+	 *             @OA\Property(property="data", type="array", @OA\Items(ref="#/components/schemas/Contact")),
+	 *             @OA\Property(property="meta", type="object", @OA\Property(property="paging", ref="#/components/schemas/Paging"))
+	 *         )
+	 *     ),
+	 *     @OA\Response(response=400, description="Bad value for parameter ref_ext, email, thirdparty_id, sortfield, sortorder or include", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=403, description="Rights missing", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=503, description="Database error when retrieving the list", @OA\JsonContent(ref="#/components/schemas/Error"))
+	 * )
+	 */
+	public function getContactList()
+	{
+		if (!DolibarrApiAccess::$user->hasRight('societe', 'contact', 'lire')) {
+			throw new RestException(403, 'Insufficient rights');
+		}
+
+		require_once DOL_DOCUMENT_ROOT.'/contact/class/contact.class.php';
+		require_once DOL_DOCUMENT_ROOT.'/core/lib/company.lib.php';
+
+		$page = RestplusListQuery::normalizePage(GETPOSTINT('page'));
+		$pageSize = RestplusListQuery::normalizePageSize(GETPOSTINT('pageSize'));
+		$refExt = $this->getSingleValueParam('ref_ext');
+		$email = $this->getSingleValueParam('email');
+		// GETPOSTINT would cast an array input instead of rejecting it, so
+		// the single value check runs on the raw parameter first.
+		$thirdpartyIdParam = $this->getSingleValueParam('thirdparty_id');
+		if ($thirdpartyIdParam !== '' && !ctype_digit($thirdpartyIdParam)) {
+			throw new RestException(400, 'Bad value for parameter thirdparty_id. Expected an integer');
+		}
+		$thirdpartyId = (int) $thirdpartyIdParam;
+		$sortfield = RestplusListQuery::normalizeSortfield($this->getSingleValueParam('sortfield'), self::CONTACT_SORTFIELDS, 'rowid');
+		$sortorder = RestplusListQuery::normalizeSortorder($this->getSingleValueParam('sortorder'));
+		RestplusListQuery::parseInclude($this->getSingleValueParam('include'), array());
+
+		$sql = 'SELECT t.rowid';
+		$sql .= ' FROM '.$this->db->prefix().'socpeople AS t';
+		$sql .= ' WHERE t.entity IN ('.getEntity('socpeople').')';
+		// A private contact is only visible to the user that created it, like the core list.
+		$sql .= ' AND (t.priv = 0 OR t.fk_user_creat = '.((int) DolibarrApiAccess::$user->id).')';
+		if (DolibarrApiAccess::$user->socid > 0) {
+			// External users only see the contacts of their own thirdparty.
+			$sql .= ' AND t.fk_soc = '.((int) DolibarrApiAccess::$user->socid);
+		} elseif ($thirdpartyId > 0) {
+			$sql .= ' AND t.fk_soc = '.((int) $thirdpartyId);
+		}
+		if (!DolibarrApiAccess::$user->socid && !DolibarrApiAccess::$user->hasRight('societe', 'client', 'voir')) {
+			$sql .= ' AND '.getSalesRepresentativeSqlFilter('t.fk_soc', (int) DolibarrApiAccess::$user->id);
+		}
+		$sql .= RestplusListQuery::contactFilterSql('ref_ext', $refExt, $this->db->escape(...));
+		$sql .= RestplusListQuery::contactFilterSql('email', $email, $this->db->escape(...));
+
+		$sqlTotals = str_replace('SELECT t.rowid', 'SELECT COUNT(t.rowid) as total', $sql);
+
+		$sql .= $this->db->order($sortfield, $sortorder);
+		$sql .= $this->db->plimit($pageSize, $pageSize * $page);
+
+		$resql = $this->db->query($sql);
+		if (!$resql) {
+			dol_syslog(__METHOD__.' SQL error when retrieving contact list: '.$this->db->lasterror(), LOG_ERR);
+			throw new RestException(503, 'Error when retrieving contact list');
+		}
+
+		$contacts = array();
+		while ($obj = $this->db->fetch_object($resql)) {
+			$contact = new Contact($this->db);
+			if ($contact->fetch($obj->rowid) > 0) {
+				$contacts[] = $contact;
+			}
+		}
+		$this->db->free($resql);
+
+		$resqlTotals = $this->db->query($sqlTotals);
+		if (!$resqlTotals) {
+			dol_syslog(__METHOD__.' SQL error when counting contact list: '.$this->db->lasterror(), LOG_ERR);
+			throw new RestException(503, 'Error when retrieving contact list');
+		}
+		$totalObj = $this->db->fetch_object($resqlTotals);
+		$total = $totalObj ? (int) $totalObj->total : 0;
+		$this->db->free($resqlTotals);
+
+		return array(
+			'data' => $this->serializer->serializeContactList($contacts),
+			'meta' => array(
+				'paging' => RestplusListQuery::buildPaging(
+					$page,
+					$pageSize,
+					$total,
+					$this->listBaseUrl('v1/contacts'),
+					$this->currentListParams(array('ref_ext', 'email', 'thirdparty_id', 'sortfield', 'sortorder', 'pageSize'))
+				),
+			),
+		);
+	}
+
+	/**
+	 * Get one contact.
+	 *
+	 * @param int $id Contact rowid
+	 * @return array<string,mixed> Serialized contact resource
+	 *
+	 * @url GET v1/contacts/{id}
+	 *
+	 * @throws RestException 403 Rights missing or access denied on the contact
+	 * @throws RestException 404 Contact not found
+	 *
+	 * @OA\Get(
+	 *     path="/restplus/v1/contacts/{id}",
+	 *     summary="Get one contact",
+	 *     @OA\Parameter(name="id", in="path", required=true, description="Contact rowid", @OA\Schema(type="integer")),
+	 *     @OA\Response(response=200, description="Serialized contact", @OA\JsonContent(ref="#/components/schemas/Contact")),
+	 *     @OA\Response(response=403, description="Rights missing or access denied on the contact", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=404, description="Contact not found", @OA\JsonContent(ref="#/components/schemas/Error"))
+	 * )
+	 */
+	public function getContact($id)
+	{
+		if (!DolibarrApiAccess::$user->hasRight('societe', 'contact', 'lire')) {
+			throw new RestException(403, 'Insufficient rights');
+		}
+
+		require_once DOL_DOCUMENT_ROOT.'/contact/class/contact.class.php';
+
+		$contact = new Contact($this->db);
+		if ($contact->fetch(((int) $id)) <= 0) {
+			throw new RestException(404, 'Contact with id='.((int) $id).' not found');
+		}
+		// The socpeople&societe share key makes core check the entity and
+		// the thirdparty ownership, including for external users.
+		if (!DolibarrApi::_checkAccessToResource('contact', $contact->id, 'socpeople&societe')) {
+			throw new RestException(403, 'Access not allowed on contact for login '.DolibarrApiAccess::$user->login);
+		}
+
+		return $this->serializer->serializeContact($contact);
+	}
+
+	/**
+	 * Create a contact.
+	 *
+	 * An Idempotency-Key header makes the create safe to retry, with the
+	 * same replay, mismatch and concurrent semantics as the other creates.
+	 * Any supplied socid is validated against the thirdparties visible to
+	 * the caller, so the create cannot write across entities.
+	 *
+	 * @param array $request_data Contact fields
+	 * @return array<string,mixed> Serialized contact
+	 *
+	 * @url POST v1/contacts
+	 * @status 201
+	 *
+	 * @throws RestException 400 Validation failed
+	 * @throws RestException 403 Rights missing or thirdparty access denied
+	 * @throws RestException 404 Thirdparty not found
+	 * @throws RestException 409 Idempotency key already being processed
+	 * @throws RestException 422 Idempotency key reused with a different payload
+	 * @throws RestException 500 Creation failed
+	 *
+	 * @OA\Post(
+	 *     path="/restplus/v1/contacts",
+	 *     summary="Create a contact",
+	 *     description="lastname is mandatory. Any supplied socid is validated against the thirdparties visible to the caller. An external user creates contacts of its own thirdparty only. Honors the Idempotency-Key header.",
+	 *     @OA\Parameter(name="Idempotency-Key", in="header", @OA\Schema(type="string")),
+	 *     @OA\RequestBody(required=true, @OA\JsonContent(ref="#/components/schemas/ContactInput")),
+	 *     @OA\Response(response=201, description="Serialized contact", @OA\JsonContent(ref="#/components/schemas/Contact")),
+	 *     @OA\Response(response=400, description="Validation failed", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=403, description="Rights missing or thirdparty access denied", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=404, description="Thirdparty not found", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=409, description="Idempotency key already being processed", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=422, description="Idempotency key reused with a different payload", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=500, description="Creation failed", @OA\JsonContent(ref="#/components/schemas/Error"))
+	 * )
+	 */
+	public function postContact($request_data = null)
+	{
+		$this->checkRateLimit();
+		if (!DolibarrApiAccess::$user->hasRight('societe', 'contact', 'creer')) {
+			throw new RestException(403, 'Insufficient rights');
+		}
+		$data = is_array($request_data) ? $request_data : array();
+		return $this->idempotentPost(self::IDEMPOTENCY_ENDPOINT_CONTACT, $data, function () use ($data) {
+			return $this->createContact($data);
+		}, 201);
+	}
+
+	/**
+	 * @param array<string,mixed> $data Validated payload
+	 * @return array<string,mixed>
+	 */
+	private function createContact(array $data): array
+	{
+		global $conf;
+		require_once DOL_DOCUMENT_ROOT.'/contact/class/contact.class.php';
+		$input = RestplusResourceInput::contact();
+		$errors = $input->collectErrors($data);
+		if (!empty($errors)) {
+			throw new RestException(400, 'Validation failed', array('errors' => $errors));
+		}
+		if (isset($data['entity']) && ((int) $data['entity']) !== ((int) $conf->entity)) {
+			throw new RestException(403, 'Creating with entity='.((int) $data['entity']).' MUST match the entity of your API user');
+		}
+		// An external user creates contacts of its own thirdparty only, so
+		// the link is forced when the payload omits it, like the core create.
+		if (DolibarrApiAccess::$user->socid > 0 && empty($data['socid'])) {
+			$data['socid'] = DolibarrApiAccess::$user->socid;
+		}
+		if (!empty($data['socid'])) {
+			$this->fetchAccessibleThirdparty((int) $data['socid']);
+		}
+		$contact = new Contact($this->db);
+		foreach ($input->normalizeHeader($data) as $field => $value) {
+			if ($field === 'caller') {
+				$contact->context['caller'] = sanitizeVal((string) $value, 'aZ09');
+				continue;
+			}
+			if ($field === 'entity') {
+				continue;
+			}
+			if ($input->headerType($field) === RestplusInvoiceInput::TYPE_STRING) {
+				$value = $this->_checkValForAPI($field, $value, $contact);
+			}
+			$contact->$field = $value;
+		}
+		if ($contact->create(DolibarrApiAccess::$user) < 0) {
+			throw new RestException(500, 'Error creating contact', array_merge(array($contact->error), $contact->errors));
+		}
+		$contact->fetch($contact->id);
+		return $this->serializer->serializeContact($contact);
+	}
+
+	/**
+	 * Update a contact.
+	 *
+	 * The socid rules mirror the core update: 0 leaves the link untouched,
+	 * -1 detaches the contact, and any other value must resolve to a
+	 * thirdparty visible to the caller. An external user can neither
+	 * detach nor move a contact away from its own thirdparty.
+	 *
+	 * @param int $id Contact rowid
+	 * @param array $request_data Partial contact fields
+	 * @return array<string,mixed> Serialized contact
+	 *
+	 * @url PUT v1/contacts/{id}
+	 *
+	 * @throws RestException 400 Validation failed
+	 * @throws RestException 403 Rights missing or access denied
+	 * @throws RestException 404 Contact or thirdparty not found
+	 * @throws RestException 500 Update failed
+	 *
+	 * @OA\Put(
+	 *     path="/restplus/v1/contacts/{id}",
+	 *     summary="Update a contact",
+	 *     description="socid follows the core rules: 0 keeps the link, -1 detaches the contact, any other value must be a thirdparty visible to the caller.",
+	 *     @OA\Parameter(name="id", in="path", required=true, @OA\Schema(type="integer")),
+	 *     @OA\RequestBody(required=true, @OA\JsonContent(ref="#/components/schemas/ContactInput")),
+	 *     @OA\Response(response=200, description="Serialized contact", @OA\JsonContent(ref="#/components/schemas/Contact")),
+	 *     @OA\Response(response=400, description="Validation failed", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=403, description="Rights missing or access denied", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=404, description="Contact or thirdparty not found", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=500, description="Update failed", @OA\JsonContent(ref="#/components/schemas/Error"))
+	 * )
+	 */
+	public function putContact($id, $request_data = null)
+	{
+		global $conf;
+		$this->checkRateLimit();
+		if (!DolibarrApiAccess::$user->hasRight('societe', 'contact', 'creer')) {
+			throw new RestException(403, 'Insufficient rights');
+		}
+		require_once DOL_DOCUMENT_ROOT.'/contact/class/contact.class.php';
+
+		$data = is_array($request_data) ? $request_data : array();
+		$input = RestplusResourceInput::contact();
+		$errors = $input->collectUpdateErrors($data);
+		if (!empty($errors)) {
+			throw new RestException(400, 'Validation failed', array('errors' => $errors));
+		}
+		$contact = new Contact($this->db);
+		if ($contact->fetch(((int) $id)) <= 0) {
+			throw new RestException(404, 'Contact with id='.((int) $id).' not found');
+		}
+		if (!DolibarrApi::_checkAccessToResource('contact', $contact->id, 'socpeople&societe')) {
+			throw new RestException(403, 'Access not allowed on contact for login '.DolibarrApiAccess::$user->login);
+		}
+		if (isset($data['entity']) && ((int) $data['entity']) !== ((int) $conf->entity)) {
+			throw new RestException(403, 'Updating with entity='.((int) $data['entity']).' MUST match the entity of your API user');
+		}
+		$header = $input->normalizeHeader($data);
+		if (array_key_exists('socid', $header)) {
+			$newSocid = (int) $header['socid'];
+			if ($newSocid === 0) {
+				// A zero socid is ignored, so a missing value never detaches.
+				unset($header['socid']);
+			} elseif ($newSocid === -1) {
+				if (DolibarrApiAccess::$user->socid > 0) {
+					throw new RestException(403, 'An external user cannot detach a contact from its own thirdparty');
+				}
+				// Contact::update stores a NULL fk_soc when socid is -1.
+				$contact->socid = -1;
+				unset($header['socid']);
+			} else {
+				if (DolibarrApiAccess::$user->socid > 0 && $newSocid !== (int) DolibarrApiAccess::$user->socid) {
+					throw new RestException(403, 'An external user cannot move a contact away from its own thirdparty');
+				}
+				$this->fetchAccessibleThirdparty($newSocid);
+			}
+		}
+		foreach ($header as $field => $value) {
+			if ($field === 'caller') {
+				$contact->context['caller'] = sanitizeVal((string) $value, 'aZ09');
+				continue;
+			}
+			if ($field === 'entity') {
+				continue;
+			}
+			if ($input->headerType($field) === RestplusInvoiceInput::TYPE_STRING) {
+				$value = $this->_checkValForAPI($field, $value, $contact);
+			}
+			$contact->$field = $value;
+		}
+		if ($contact->update($contact->id, DolibarrApiAccess::$user) <= 0) {
+			throw new RestException(500, 'Error updating contact', array_merge(array($contact->error), $contact->errors));
+		}
+		$contact->fetch($contact->id);
+		return $this->serializer->serializeContact($contact);
+	}
+
+	/**
+	 * Delete a contact.
+	 *
+	 * @param int $id Contact rowid
+	 * @return array<string,mixed> Identity of the deleted resource
+	 *
+	 * @url DELETE v1/contacts/{id}
+	 *
+	 * @throws RestException 403 Rights missing or access denied
+	 * @throws RestException 404 Contact not found
+	 * @throws RestException 500 Deletion failed
+	 *
+	 * @OA\Delete(
+	 *     path="/restplus/v1/contacts/{id}",
+	 *     summary="Delete a contact",
+	 *     @OA\Parameter(name="id", in="path", required=true, @OA\Schema(type="integer")),
+	 *     @OA\Response(response=200, description="Identity of the deleted resource", @OA\JsonContent(ref="#/components/schemas/DeleteResult")),
+	 *     @OA\Response(response=403, description="Rights missing or access denied", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=404, description="Contact not found", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=500, description="Deletion failed", @OA\JsonContent(ref="#/components/schemas/Error"))
+	 * )
+	 */
+	public function deleteContact($id)
+	{
+		$this->checkRateLimit();
+		if (!DolibarrApiAccess::$user->hasRight('societe', 'contact', 'supprimer')) {
+			throw new RestException(403, 'Insufficient rights');
+		}
+		require_once DOL_DOCUMENT_ROOT.'/contact/class/contact.class.php';
+		$contact = new Contact($this->db);
+		if ($contact->fetch(((int) $id)) <= 0) {
+			throw new RestException(404, 'Contact with id='.((int) $id).' not found');
+		}
+		if (!DolibarrApi::_checkAccessToResource('contact', $contact->id, 'socpeople&societe')) {
+			throw new RestException(403, 'Access not allowed on contact for login '.DolibarrApiAccess::$user->login);
+		}
+		if ($contact->delete(DolibarrApiAccess::$user) < 0) {
+			throw new RestException(500, 'Error deleting contact', array_merge(array($contact->error), $contact->errors));
+		}
+		return array('id' => (int) $id, 'ref' => (string) $contact->lastname, 'deleted' => true);
 	}
 
 	/**

@@ -317,4 +317,39 @@ final class ListQueryTest extends TestCase
 		$sql .= RestplusListQuery::thirdpartyFilterSql('vat', 'FR42', $escape);
 		$this->assertSame(" WHERE 1 = 1 AND t.status = 1 AND t.ref_ext = 'EXT-42' AND t.tva_intra = 'FR42'", $sql);
 	}
+
+	public function testContactFilterSqlBuildsExactMatchFragments(): void
+	{
+		$escape = static fn (string $value): string => addslashes($value);
+		$this->assertSame(" AND t.ref_ext = 'EXT-42'", RestplusListQuery::contactFilterSql('ref_ext', 'EXT-42', $escape));
+		$this->assertSame(" AND t.email = 'a@b.c'", RestplusListQuery::contactFilterSql('email', 'a@b.c', $escape));
+	}
+
+	public function testContactFilterSqlTrimsAndSkipsEmptyValues(): void
+	{
+		$escape = static fn (string $value): string => addslashes($value);
+		$this->assertSame(" AND t.ref_ext = 'EXT-42'", RestplusListQuery::contactFilterSql('ref_ext', '  EXT-42  ', $escape));
+		$this->assertSame('', RestplusListQuery::contactFilterSql('ref_ext', '', $escape));
+		$this->assertSame('', RestplusListQuery::contactFilterSql('email', '   ', $escape));
+	}
+
+	public function testContactFilterSqlEscapesTheValue(): void
+	{
+		$escape = static fn (string $value): string => addslashes($value);
+		$fragment = RestplusListQuery::contactFilterSql('email', "O'Brien", $escape);
+		$this->assertStringContainsString("O\\'Brien", $fragment);
+	}
+
+	public function testContactFilterSqlRejectsUnknownField(): void
+	{
+		// socpeople carries no VAT column, so the thirdparty vat filter
+		// must not leak into the contact list.
+		$escape = static fn (string $value): string => $value;
+		try {
+			RestplusListQuery::contactFilterSql('vat', 'FR42', $escape);
+			$this->fail('Expected RestException');
+		} catch (RestException $e) {
+			$this->assertSame(400, $e->getCode());
+		}
+	}
 }

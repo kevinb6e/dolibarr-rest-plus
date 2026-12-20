@@ -123,4 +123,39 @@ final class ResourceInputTest extends TestCase
 		$this->assertContains("Field 'code' is mandatory", $errors);
 		$this->assertContains("Field 'taux' is mandatory", $errors);
 	}
+
+	public function testContactRequiresLastnameAndRejectsUnknownFields(): void
+	{
+		$input = RestplusResourceInput::contact();
+		$errors = $input->collectErrors(['firstname' => 'Jane', 'bogus' => 1]);
+		$this->assertContains("Field 'lastname' is mandatory", $errors);
+		$this->assertContains("Unknown field 'bogus'", $errors);
+	}
+
+	public function testContactAcceptsCoreFieldsAndNormalizesThem(): void
+	{
+		$input = RestplusResourceInput::contact();
+		$data = [
+			'socid' => '7',
+			'lastname' => 'Doe',
+			'firstname' => 'Jane',
+			'email' => 'jane@acme.example',
+			'phone_pro' => '+33100000001',
+			'phone_perso' => '+33100000002',
+			'phone_mobile' => '+33600000001',
+			'ref_ext' => 'EXT-42',
+		];
+		$this->assertSame([], $input->collectErrors($data));
+		$header = $input->normalizeHeader($data);
+		$this->assertSame(7, $header['socid']);
+		$this->assertSame('Doe', $header['lastname']);
+		$this->assertSame('EXT-42', $header['ref_ext']);
+	}
+
+	public function testContactUpdateAcceptsPartialFieldsOnly(): void
+	{
+		$input = RestplusResourceInput::contact();
+		$this->assertSame([], $input->collectUpdateErrors(['email' => 'jane@acme.example']));
+		$this->assertContains("Unknown field 'nom'", $input->collectUpdateErrors(['nom' => 'ACME']));
+	}
 }
