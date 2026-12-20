@@ -25,6 +25,7 @@ use OpenApi\Annotations as OA;
 require_once DOL_DOCUMENT_ROOT.'/core/lib/files.lib.php';
 
 require_once __DIR__.'/serializer.class.php';
+require_once __DIR__.'/paymentallocations.class.php';
 require_once __DIR__.'/invoiceinput.class.php';
 require_once __DIR__.'/recurringinvoiceinput.class.php';
 require_once __DIR__.'/orderinput.class.php';
@@ -482,8 +483,15 @@ require_once __DIR__.'/accounting.class.php';
  *     @OA\Property(property="multicurrency_amount", type="string", description="Major-unit decimal string with up to 8 fractional digits (column double(24,8), keeps KWD/CLF/BTC precision). BREAKING in 2.0.0: was integer minor units, see CHANGELOG and ADR 0012"),
  *     @OA\Property(property="num_payment", type="string"),
  *     @OA\Property(property="type_code", type="string"),
+ *     @OA\Property(property="allocations", type="array", description="Per-invoice shares of the payment total, each amount in integer minor units", @OA\Items(ref="#/components/schemas/PaymentAllocation")),
  *     @OA\Property(property="invoice", ref="#/components/schemas/Invoice"),
  *     @OA\Property(property="thirdparty", ref="#/components/schemas/Thirdparty")
+ * )
+ * @OA\Schema(
+ *     schema="PaymentAllocation",
+ *     description="Share of a payment allocated to one invoice, read from the payment-invoice allocation table. amount is in integer minor units",
+ *     @OA\Property(property="invoice_id", type="integer"),
+ *     @OA\Property(property="amount", type="integer", description="Minor units")
  * )
  * @OA\Schema(
  *     schema="PaymentInput",
@@ -950,6 +958,11 @@ class Restplus extends DolibarrApi
 	private RestplusSerializer $serializer;
 
 	/**
+	 * @var RestplusPaymentAllocations Payment to invoice allocation reader
+	 */
+	private RestplusPaymentAllocations $paymentAllocations;
+
+	/**
 	 * Constructor.
 	 *
 	 * Core API classes take no argument here because Restler instantiates
@@ -960,6 +973,7 @@ class Restplus extends DolibarrApi
 		global $db;
 		$this->db = $db;
 		$this->serializer = new RestplusSerializer();
+		$this->paymentAllocations = new RestplusPaymentAllocations($this->db);
 	}
 
 	/**
@@ -2347,6 +2361,7 @@ class Restplus extends DolibarrApi
 			}
 		}
 		$this->db->free($resql);
+		$this->attachPaymentAllocations($payments);
 		return $payments;
 	}
 
@@ -5090,6 +5105,28 @@ class Restplus extends DolibarrApi
 	}
 
 	/**
+	 * Attach the invoice allocations to payments before serialization.
+	 *
+	 * One query reads every allocation of the list, so a paged list does
+	 * not pay one query per payment. A payment without allocation gets an
+	 * empty array rather than no key.
+	 *
+	 * @param array<int,object> $payments Paiement instances
+	 * @return void
+	 */
+	private function attachPaymentAllocations(array $payments): void
+	{
+		$ids = array();
+		foreach ($payments as $payment) {
+			$ids[] = (int) $payment->id;
+		}
+		$map = $this->paymentAllocations->fetchForPayments($ids);
+		foreach ($payments as $payment) {
+			$payment->allocations = $map[(int) $payment->id] ?? array();
+		}
+	}
+
+	/**
 	 * List payments with paging, sorting and on demand embeds.
 	 *
 	 * @return array{data: array<int,array<string,mixed>>, meta: array{paging: array<string,mixed>}}
@@ -5180,6 +5217,7 @@ class Restplus extends DolibarrApi
 		$total = $totalObj ? (int) $totalObj->total : 0;
 		$this->db->free($resqlTotals);
 
+		$this->attachPaymentAllocations($payments);
 		$data = array();
 		foreach ($payments as $payment) {
 			$invoice = null;
@@ -5258,6 +5296,7 @@ class Restplus extends DolibarrApi
 				$thirdparty = null;
 			}
 		}
+		$this->attachPaymentAllocations(array($payment));
 		return $this->serializer->serializePayment(
 			$payment,
 			in_array('invoice', $include, true) ? $invoice : null,
@@ -5381,6 +5420,7 @@ class Restplus extends DolibarrApi
 
 		$payment->fetch($payment->id);
 		$invoice->fetch($invoice->id);
+		$this->attachPaymentAllocations(array($payment));
 		return $this->serializer->serializePayment($payment, $invoice);
 	}
 
@@ -5459,6 +5499,7 @@ class Restplus extends DolibarrApi
 		$this->db->commit();
 
 		$payment->fetch($payment->id);
+		$this->attachPaymentAllocations(array($payment));
 		return $this->serializer->serializePayment($payment, $this->fetchPaymentInvoice($payment));
 	}
 

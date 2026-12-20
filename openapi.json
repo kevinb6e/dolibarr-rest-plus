@@ -9216,11 +9216,31 @@
                     "type_code": {
                         "type": "string"
                     },
+                    "allocations": {
+                        "description": "Per-invoice shares of the payment total, each amount in integer minor units",
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/PaymentAllocation"
+                        }
+                    },
                     "invoice": {
                         "$ref": "#/components/schemas/Invoice"
                     },
                     "thirdparty": {
                         "$ref": "#/components/schemas/Thirdparty"
+                    }
+                },
+                "type": "object"
+            },
+            "PaymentAllocation": {
+                "description": "Share of a payment allocated to one invoice, read from the payment-invoice allocation table. amount is in integer minor units",
+                "properties": {
+                    "invoice_id": {
+                        "type": "integer"
+                    },
+                    "amount": {
+                        "description": "Minor units",
+                        "type": "integer"
                     }
                 },
                 "type": "object"

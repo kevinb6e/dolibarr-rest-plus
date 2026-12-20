@@ -74,7 +74,7 @@ fi
 echo "[run] instance is up, running setup.php"
 SETUP_OUTPUT=$(docker compose -p "${PROJECT}" exec -T -u www-data web \
 	php /var/www/html/custom/restplus/test/docker/setup.php)
-echo "${SETUP_OUTPUT}" | grep -E '^(DOLAPIKEY|DOLAPIKEY_RESTRICTED|SOCID|INVOICEID|CREDITNOTEID)=' || {
+echo "${SETUP_OUTPUT}" | grep -E '^(DOLAPIKEY|DOLAPIKEY_RESTRICTED|SOCID|INVOICEID|CREDITNOTEID|PAYABLEAID|PAYABLEBID|SPLITPAYMENTID|PAYMENTMODEID)=' || {
 	echo "[run] ERROR: setup.php did not return its variables" >&2
 	exit 1
 }
@@ -83,6 +83,10 @@ DOLAPIKEY_RESTRICTED=$(echo "${SETUP_OUTPUT}" | grep '^DOLAPIKEY_RESTRICTED=' | 
 SOCID=$(echo "${SETUP_OUTPUT}" | grep '^SOCID=' | cut -d= -f2)
 INVOICEID=$(echo "${SETUP_OUTPUT}" | grep '^INVOICEID=' | cut -d= -f2)
 CREDITNOTEID=$(echo "${SETUP_OUTPUT}" | grep '^CREDITNOTEID=' | cut -d= -f2)
+PAYABLEAID=$(echo "${SETUP_OUTPUT}" | grep '^PAYABLEAID=' | cut -d= -f2)
+PAYABLEBID=$(echo "${SETUP_OUTPUT}" | grep '^PAYABLEBID=' | cut -d= -f2)
+SPLITPAYMENTID=$(echo "${SETUP_OUTPUT}" | grep '^SPLITPAYMENTID=' | cut -d= -f2)
+PAYMENTMODEID=$(echo "${SETUP_OUTPUT}" | grep '^PAYMENTMODEID=' | cut -d= -f2)
 
 echo "[run] running hurl suite against http://${HOSTNP}"
 cd "${REPOROOT}"
@@ -96,7 +100,18 @@ hurl --test \
 	--variable "socid=${SOCID}" \
 	--variable "invoiceid=${INVOICEID}" \
 	--variable "creditnoteid=${CREDITNOTEID}" \
+	--variable "payablea=${PAYABLEAID}" \
+	--variable "payableb=${PAYABLEBID}" \
+	--variable "splitpaymentid=${SPLITPAYMENTID}" \
+	--variable "paymentmodeid=${PAYMENTMODEID}" \
 	--variable "runid=${RUNID}" \
 	test/hurl/api/restplus/*.hurl
+
+# The last payment the suite creates is the POST /payments call of
+# 16_payments.hurl on invoice B for 1000 minor units. Its payment.created
+# event must carry the allocation, read back from the queue table.
+echo "[run] verifying the payment.created webhook payload carries allocations"
+docker compose -p "${PROJECT}" exec -T -u www-data web \
+	php /var/www/html/custom/restplus/test/docker/verify_payment_event.php "${PAYABLEBID}" 1000
 
 echo "[run] SUCCESS: hurl suite passed on ${IMAGE}"

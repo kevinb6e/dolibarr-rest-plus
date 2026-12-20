@@ -19,6 +19,7 @@ declare(strict_types=1);
 
 require_once __DIR__.'/serializer.class.php';
 require_once __DIR__.'/creditnote.class.php';
+require_once __DIR__.'/paymentallocations.class.php';
 
 /**
  * Webhook event enqueue helper for the Restplus module.
@@ -379,6 +380,12 @@ class RestplusWebhookEnqueue
 			return null;
 		}
 
+		// Payment events carry the invoice allocations, so a receiver can
+		// reconcile a split payment with the invoices it settles.
+		if (!$this->isDeleteEvent($eventType)) {
+			$this->attachPaymentAllocations($object);
+		}
+
 		$now = dol_now();
 		$eventId = $this->generateEventId();
 		$payload = $this->encodePayload($this->buildEnvelope($eventType, $object, $eventId, $now));
@@ -408,6 +415,25 @@ class RestplusWebhookEnqueue
 		}
 
 		return $eventId;
+	}
+
+	/**
+	 * Attach the invoice allocations to a payment event object.
+	 *
+	 * The trigger observes the core Paiement object, which loads no
+	 * allocation rows, so the enqueue reads them itself. Other elements
+	 * skip the read entirely.
+	 *
+	 * @param object $object Observed business object
+	 * @return void
+	 */
+	private function attachPaymentAllocations(object $object): void
+	{
+		if (!isset($object->element) || $object->element !== 'payment' || empty($object->id)) {
+			return;
+		}
+		$allocations = new RestplusPaymentAllocations($this->db);
+		$object->allocations = $allocations->fetchForPayment((int) $object->id);
 	}
 
 	/**

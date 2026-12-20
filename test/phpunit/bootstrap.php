@@ -30,6 +30,14 @@ if (!function_exists('dol_now')) {
 	}
 }
 
+// Multicompany is off in the unit suite, so getEntity answers the current entity.
+if (!function_exists('getEntity')) {
+	function getEntity(string $element, ?int $current = null): string
+	{
+		return '1';
+	}
+}
+
 // The suite simulates the latest supported stable for the version gates.
 if (!defined('DOL_VERSION')) {
 	define('DOL_VERSION', '24.0.0');
@@ -89,6 +97,7 @@ require_once __DIR__.'/../../class/documentdownload.class.php';
 require_once __DIR__.'/../../class/creditnote.class.php';
 require_once __DIR__.'/../../class/invoicedelete.class.php';
 require_once __DIR__.'/../../class/journalentry.class.php';
+require_once __DIR__.'/../../class/paymentallocations.class.php';
 require_once __DIR__.'/../../class/idempotency.class.php';
 require_once __DIR__.'/../../class/ratelimit.class.php';
 require_once __DIR__.'/../../class/listquery.class.php';

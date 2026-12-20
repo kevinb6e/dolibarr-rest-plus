@@ -317,4 +317,93 @@ final class WebhookEnqueueTest extends TestCase
 		$this->assertStringContainsString('restplus_delivery', $deletes[0]);
 		$this->assertStringContainsString('restplus_event', $deletes[1]);
 	}
+
+	/**
+	 * Decode the payload of the recorded llx_restplus_event insert.
+	 *
+	 * @return array<string,mixed>
+	 */
+	private function insertedEventPayload(FakeDoliDB $db): array
+	{
+		foreach ($db->queries as $sql) {
+			if (str_starts_with($sql, 'INSERT INTO llx_restplus_event')) {
+				// The payload is the fourth value of the VALUES list, escaped
+				// by addslashes inside the SQL string.
+				preg_match("/VALUES \\('([^']*)', \\d+, '([^']*)', '((?:[^'\\\\]|\\\\.)*)',/", $sql, $matches);
+				$this->assertCount(4, $matches, 'Unparseable event insert: '.$sql);
+				return json_decode(stripslashes($matches[3]), true);
+			}
+		}
+		$this->fail('No event insert recorded');
+	}
+
+	public function testPaymentEventEnvelopeCarriesTheInvoiceAllocations(): void
+	{
+		// A split payment must publish how much belongs to each invoice,
+		// otherwise receivers cannot reconcile the event with the invoices.
+		$GLOBALS['conf'] = (object) array('entity' => 1);
+		$db = new FakeDoliDB();
+		// The target read runs first, then the allocation rows of the payment.
+		// A false entry separates the scripted result sets of each query.
+		$db->fetchQueue[] = (object) array('rowid' => 7);
+		$db->fetchQueue[] = false;
+		$db->fetchQueue[] = (object) array('fk_paiement' => 5, 'invoice_id' => 42, 'amount' => '400.00');
+		$db->fetchQueue[] = (object) array('fk_paiement' => 5, 'invoice_id' => 43, 'amount' => '100.00');
+		$db->fetchQueue[] = false;
+		$enqueue = new RestplusWebhookEnqueue($db);
+
+		$enqueue->enqueueEvent('payment.created', $this->mock(['element' => 'payment', 'id' => 5, 'ref' => 'PAY5', 'amount' => 500.0]));
+
+		$payload = $this->insertedEventPayload($db);
+		$this->assertSame('payment.created', $payload['type']);
+		$object = $payload['data']['object'];
+		$this->assertSame(50000, $object['amount']);
+		$this->assertSame(
+			[['invoice_id' => 42, 'amount' => 40000], ['invoice_id' => 43, 'amount' => 10000]],
+			$object['allocations']
+		);
+	}
+
+	public function testPaymentEventWithoutAllocationPublishesAnEmptyArray(): void
+	{
+		$GLOBALS['conf'] = (object) array('entity' => 1);
+		$db = new FakeDoliDB();
+		$db->fetchQueue[] = (object) array('rowid' => 7);
+		$db->fetchQueue[] = false;
+		$enqueue = new RestplusWebhookEnqueue($db);
+
+		$enqueue->enqueueEvent('payment.created', $this->mock(['element' => 'payment', 'id' => 5, 'ref' => 'PAY5', 'amount' => 500.0]));
+
+		$payload = $this->insertedEventPayload($db);
+		$this->assertSame([], $payload['data']['object']['allocations']);
+	}
+
+	public function testNonPaymentEventsRunNoAllocationQuery(): void
+	{
+		$GLOBALS['conf'] = (object) array('entity' => 1);
+		$db = new FakeDoliDB();
+		$db->fetchQueue[] = (object) array('rowid' => 7);
+		$enqueue = new RestplusWebhookEnqueue($db);
+
+		$enqueue->enqueueEvent('invoice.created', $this->mock(['element' => 'facture', 'id' => 1, 'ref' => 'FA1']));
+
+		foreach ($db->queries as $sql) {
+			$this->assertStringNotContainsString('paiement_facture', $sql);
+		}
+	}
+
+	public function testPaymentDeletedEventRunsNoAllocationQuery(): void
+	{
+		// Delete events shrink to identity, the allocation read would be wasted.
+		$GLOBALS['conf'] = (object) array('entity' => 1);
+		$db = new FakeDoliDB();
+		$db->fetchQueue[] = (object) array('rowid' => 7);
+		$enqueue = new RestplusWebhookEnqueue($db);
+
+		$enqueue->enqueueEvent('payment.deleted', $this->mock(['element' => 'payment', 'id' => 5, 'ref' => 'PAY5']));
+
+		foreach ($db->queries as $sql) {
+			$this->assertStringNotContainsString('paiement_facture', $sql);
+		}
+	}
 }
