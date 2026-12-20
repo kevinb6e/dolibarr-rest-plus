@@ -95,16 +95,32 @@ class RestplusSerializer
 
 	/**
 	 * @var array<string,string> Map of source property to conversion type
+	 *
+	 * Billing identity fields travel back out so a consumer that mirrored them
+	 * on write can read them back. Societe carries nom and name and
+	 * country_id and country_code, and core exposes both. The date twin is
+	 * date_creation only: core sets no datec property, but the v1 name stays
+	 * listed for objects that carry it.
 	 */
 	private const THIRDPARTY_WHITELIST = [
 		'id' => 'int',
 		'nom' => 'string',
+		'name' => 'string',
 		'name_alias' => 'string',
 		'email' => 'string',
 		'phone' => 'string',
+		'address' => 'string',
+		'zip' => 'string',
+		'town' => 'string',
+		'country_id' => 'int',
+		'country_code' => 'string',
+		'tva_intra' => 'string',
+		'ref_ext' => 'string',
 		'client' => 'int',
 		'fournisseur' => 'int',
+		'code_client' => 'string',
 		'datec' => 'date',
+		'date_creation' => 'date',
 	];
 
 	/**

@@ -68,6 +68,12 @@ side by side on different ports.
   404 on missing file, 200 with raw bytes and proper headers.
 - Read endpoints: 400 on bad status/sort/include, 404 on unknown id,
   200 list and single shapes with absolute paging URLs.
+- Thirdparty write round-trip (issue #44): create with the mirrorable
+  billing fields, the core alias `name` and `country_code` echoes the
+  complete stored record; the single read and the update read the same
+  fields back; sending both `nom` and `name` answers 400, an unknown
+  `country_code` answers 400; the `ref_ext` and `vat` exact-match
+  filters still find the record.
 - Auth: 401 without key, 403 with a key that lacks the right.
 - Recurring invoices: strict 400 and 404 pins, plus the 201 create pin
   with its read back, update and delete lifecycle. The create pin is the

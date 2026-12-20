@@ -1123,7 +1123,7 @@
                 },
                 "responses": {
                     "201": {
-                        "description": "Serialized thirdparty",
+                        "description": "Complete serialized thirdparty, echoing what the provider stored",
                         "content": {
                             "application/json": {
                                 "schema": {
@@ -1133,7 +1133,7 @@
                         }
                     },
                     "400": {
-                        "description": "Validation failed",
+                        "description": "Validation failed or unknown country_code",
                         "content": {
                             "application/json": {
                                 "schema": {
@@ -1289,7 +1289,7 @@
                 },
                 "responses": {
                     "200": {
-                        "description": "Serialized thirdparty",
+                        "description": "Complete serialized thirdparty, echoing what the provider stored",
                         "content": {
                             "application/json": {
                                 "schema": {
@@ -1299,7 +1299,7 @@
                         }
                     },
                     "400": {
-                        "description": "Validation failed",
+                        "description": "Validation failed or unknown country_code",
                         "content": {
                             "application/json": {
                                 "schema": {
@@ -7714,12 +7714,16 @@
                 "type": "object"
             },
             "Thirdparty": {
-                "description": "Serialized thirdparty. contacts appears only on the single read with include=contacts.",
+                "description": "Serialized thirdparty. contacts appears only on the single read with include=contacts. Both vocabulary twins are exposed like the core API does: nom and name, country_id and country_code. The creation timestamp travels as date_creation, the property core actually sets.",
                 "properties": {
                     "id": {
                         "type": "integer"
                     },
                     "nom": {
+                        "type": "string"
+                    },
+                    "name": {
+                        "description": "Core-compatible twin of nom",
                         "type": "string"
                     },
                     "name_alias": {
@@ -7731,13 +7735,43 @@
                     "phone": {
                         "type": "string"
                     },
+                    "address": {
+                        "type": "string"
+                    },
+                    "zip": {
+                        "type": "string"
+                    },
+                    "town": {
+                        "type": "string"
+                    },
+                    "country_id": {
+                        "type": "integer"
+                    },
+                    "country_code": {
+                        "description": "Core-compatible twin of country_id",
+                        "type": "string"
+                    },
+                    "tva_intra": {
+                        "type": "string"
+                    },
+                    "ref_ext": {
+                        "type": "string"
+                    },
                     "client": {
                         "type": "integer"
                     },
                     "fournisseur": {
                         "type": "integer"
                     },
+                    "code_client": {
+                        "type": "string"
+                    },
                     "datec": {
+                        "type": "string",
+                        "format": "date-time"
+                    },
+                    "date_creation": {
+                        "description": "Creation timestamp, the property core sets on Societe",
                         "type": "string",
                         "format": "date-time"
                     },
@@ -8829,12 +8863,17 @@
                 "type": "object"
             },
             "ThirdpartyInput": {
-                "description": "Thirdparty create or update input. Unknown fields are rejected with 400.",
+                "description": "Thirdparty create or update input. Unknown fields are rejected with 400. nom also accepts the core-compatible alias name. country_code is resolved to country_id when country_id is absent, like the core API does.",
                 "required": [
                     "nom"
                 ],
                 "properties": {
                     "nom": {
+                        "description": "Mandatory on create. The core-compatible alias name is accepted instead.",
+                        "type": "string"
+                    },
+                    "name": {
+                        "description": "Core-compatible alias of nom",
                         "type": "string"
                     },
                     "name_alias": {
@@ -8863,6 +8902,19 @@
                     },
                     "country_id": {
                         "type": "integer"
+                    },
+                    "country_code": {
+                        "description": "Resolved to country_id when country_id is absent",
+                        "type": "string"
+                    },
+                    "tva_intra": {
+                        "type": "string"
+                    },
+                    "ref_ext": {
+                        "type": "string"
+                    },
+                    "code_client": {
+                        "type": "string"
                     }
                 },
                 "type": "object"
