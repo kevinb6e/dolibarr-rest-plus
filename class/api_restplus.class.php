@@ -33,6 +33,8 @@ require_once __DIR__.'/idempotency.class.php';
 require_once __DIR__.'/ratelimit.class.php';
 require_once __DIR__.'/listquery.class.php';
 require_once __DIR__.'/compat.class.php';
+require_once __DIR__.'/resourceinput.class.php';
+require_once __DIR__.'/receiptstore.class.php';
 
 /**
  * API class for the Restplus bridge endpoints.
@@ -406,6 +408,196 @@ require_once __DIR__.'/compat.class.php';
  *         @OA\Property(property="object", type="object", description="Serialized resource, same shape as the REST response schemas")
  *     )
  * )
+ * @OA\Schema(
+ *     schema="ProposalLine",
+ *     description="Serialized proposal line. Money fields are integer minor units.",
+ *     @OA\Property(property="id", type="integer"),
+ *     @OA\Property(property="fk_propal", type="integer"),
+ *     @OA\Property(property="fk_product", type="integer"),
+ *     @OA\Property(property="label", type="string"),
+ *     @OA\Property(property="desc", type="string"),
+ *     @OA\Property(property="product_type", type="integer"),
+ *     @OA\Property(property="qty", type="number", format="float"),
+ *     @OA\Property(property="subprice", type="integer", description="Minor units"),
+ *     @OA\Property(property="remise_percent", type="number", format="float"),
+ *     @OA\Property(property="tva_tx", type="number", format="float"),
+ *     @OA\Property(property="total_ht", type="integer", description="Minor units"),
+ *     @OA\Property(property="total_tva", type="integer", description="Minor units"),
+ *     @OA\Property(property="total_ttc", type="integer", description="Minor units"),
+ *     @OA\Property(property="rang", type="integer")
+ * )
+ * @OA\Schema(
+ *     schema="Proposal",
+ *     description="Serialized proposal. Money fields are integer minor units, dates ISO 8601 UTC.",
+ *     @OA\Property(property="id", type="integer"),
+ *     @OA\Property(property="ref", type="string"),
+ *     @OA\Property(property="ref_client", type="string"),
+ *     @OA\Property(property="socid", type="integer"),
+ *     @OA\Property(property="statut", type="integer"),
+ *     @OA\Property(property="status", type="integer"),
+ *     @OA\Property(property="date", type="string", format="date-time"),
+ *     @OA\Property(property="fin_validite", type="string", format="date-time"),
+ *     @OA\Property(property="total_ht", type="integer", description="Minor units"),
+ *     @OA\Property(property="total_tva", type="integer", description="Minor units"),
+ *     @OA\Property(property="total_ttc", type="integer", description="Minor units"),
+ *     @OA\Property(property="note_public", type="string"),
+ *     @OA\Property(property="lines", type="array", @OA\Items(ref="#/components/schemas/ProposalLine")),
+ *     @OA\Property(property="thirdparty", ref="#/components/schemas/Thirdparty")
+ * )
+ * @OA\Schema(
+ *     schema="ProposalInput",
+ *     description="Proposal create or update input. Unknown fields are rejected with 400.",
+ *     required={"socid"},
+ *     @OA\Property(property="socid", type="integer"),
+ *     @OA\Property(property="date", type="string"),
+ *     @OA\Property(property="ref_client", type="string"),
+ *     @OA\Property(property="note_public", type="string"),
+ *     @OA\Property(property="lines", type="array", @OA\Items(ref="#/components/schemas/ProposalLine"))
+ * )
+ * @OA\Schema(
+ *     schema="Payment",
+ *     description="Serialized payment. Money fields are integer minor units.",
+ *     @OA\Property(property="id", type="integer"),
+ *     @OA\Property(property="ref", type="string"),
+ *     @OA\Property(property="datepaye", type="string", format="date-time"),
+ *     @OA\Property(property="amount", type="integer", description="Minor units"),
+ *     @OA\Property(property="num_payment", type="string"),
+ *     @OA\Property(property="type_code", type="string"),
+ *     @OA\Property(property="invoice", ref="#/components/schemas/Invoice"),
+ *     @OA\Property(property="thirdparty", ref="#/components/schemas/Thirdparty")
+ * )
+ * @OA\Schema(
+ *     schema="PaymentInput",
+ *     description="Payment create input. Amount is in integer minor units.",
+ *     required={"invoice_id","amount","payment_mode_id"},
+ *     @OA\Property(property="invoice_id", type="integer"),
+ *     @OA\Property(property="amount", type="integer", description="Minor units"),
+ *     @OA\Property(property="date", type="string"),
+ *     @OA\Property(property="payment_mode_id", type="integer"),
+ *     @OA\Property(property="account_id", type="integer"),
+ *     @OA\Property(property="num_payment", type="string"),
+ *     @OA\Property(property="note_private", type="string"),
+ *     @OA\Property(property="close_paid_invoices", type="integer")
+ * )
+ * @OA\Schema(
+ *     schema="PaymentUpdateInput",
+ *     description="Payment update input.",
+ *     @OA\Property(property="date", type="string"),
+ *     @OA\Property(property="num_payment", type="string"),
+ *     @OA\Property(property="account_id", type="integer"),
+ *     @OA\Property(property="note_private", type="string")
+ * )
+ * @OA\Schema(
+ *     schema="Product",
+ *     description="Serialized product. Money fields are integer minor units.",
+ *     @OA\Property(property="id", type="integer"),
+ *     @OA\Property(property="ref", type="string"),
+ *     @OA\Property(property="label", type="string"),
+ *     @OA\Property(property="description", type="string"),
+ *     @OA\Property(property="type", type="integer"),
+ *     @OA\Property(property="price", type="integer", description="Minor units"),
+ *     @OA\Property(property="price_ttc", type="integer", description="Minor units"),
+ *     @OA\Property(property="tva_tx", type="number", format="float"),
+ *     @OA\Property(property="status", type="integer"),
+ *     @OA\Property(property="stock_reel", type="number", format="float"),
+ *     @OA\Property(property="categories", type="array", @OA\Items(type="object")),
+ *     @OA\Property(property="stock", type="object")
+ * )
+ * @OA\Schema(
+ *     schema="ProductInput",
+ *     description="Product create or update input. Money fields are integer minor units. Unknown fields are rejected with 400.",
+ *     required={"ref"},
+ *     @OA\Property(property="ref", type="string"),
+ *     @OA\Property(property="label", type="string"),
+ *     @OA\Property(property="description", type="string"),
+ *     @OA\Property(property="type", type="integer"),
+ *     @OA\Property(property="price", type="integer", description="Minor units"),
+ *     @OA\Property(property="price_ttc", type="integer", description="Minor units"),
+ *     @OA\Property(property="tva_tx", type="number", format="float"),
+ *     @OA\Property(property="status", type="integer")
+ * )
+ * @OA\Schema(
+ *     schema="ThirdpartyInput",
+ *     description="Thirdparty create or update input. Unknown fields are rejected with 400.",
+ *     required={"nom"},
+ *     @OA\Property(property="nom", type="string"),
+ *     @OA\Property(property="name_alias", type="string"),
+ *     @OA\Property(property="email", type="string"),
+ *     @OA\Property(property="phone", type="string"),
+ *     @OA\Property(property="client", type="integer"),
+ *     @OA\Property(property="fournisseur", type="integer"),
+ *     @OA\Property(property="address", type="string"),
+ *     @OA\Property(property="zip", type="string"),
+ *     @OA\Property(property="town", type="string"),
+ *     @OA\Property(property="country_id", type="integer")
+ * )
+ * @OA\Schema(
+ *     schema="ThirdpartyStats",
+ *     description="Thirdparty billing statistics. Money fields are integer minor units.",
+ *     @OA\Property(property="thirdparty_id", type="integer"),
+ *     @OA\Property(property="revenue", type="integer", description="Minor units"),
+ *     @OA\Property(property="outstanding", type="integer", description="Minor units"),
+ *     @OA\Property(property="invoice_count", type="integer")
+ * )
+ * @OA\Schema(
+ *     schema="ExpenseLine",
+ *     description="Serialized expense report line. Money fields are integer minor units.",
+ *     @OA\Property(property="id", type="integer"),
+ *     @OA\Property(property="fk_c_type_fees", type="integer"),
+ *     @OA\Property(property="date", type="string", format="date-time"),
+ *     @OA\Property(property="qty", type="number", format="float"),
+ *     @OA\Property(property="value_unit", type="integer", description="Minor units"),
+ *     @OA\Property(property="vatrate", type="number", format="float"),
+ *     @OA\Property(property="comments", type="string"),
+ *     @OA\Property(property="total_ht", type="integer", description="Minor units"),
+ *     @OA\Property(property="total_tva", type="integer", description="Minor units"),
+ *     @OA\Property(property="total_ttc", type="integer", description="Minor units")
+ * )
+ * @OA\Schema(
+ *     schema="Expense",
+ *     description="Serialized expense report. Money fields are integer minor units, dates ISO 8601 UTC.",
+ *     @OA\Property(property="id", type="integer"),
+ *     @OA\Property(property="ref", type="string"),
+ *     @OA\Property(property="fk_user_author", type="integer"),
+ *     @OA\Property(property="status", type="integer"),
+ *     @OA\Property(property="paid", type="integer"),
+ *     @OA\Property(property="date_debut", type="string", format="date-time"),
+ *     @OA\Property(property="date_fin", type="string", format="date-time"),
+ *     @OA\Property(property="total_ht", type="integer", description="Minor units"),
+ *     @OA\Property(property="total_tva", type="integer", description="Minor units"),
+ *     @OA\Property(property="total_ttc", type="integer", description="Minor units"),
+ *     @OA\Property(property="lines", type="array", @OA\Items(ref="#/components/schemas/ExpenseLine")),
+ *     @OA\Property(property="thirdparty", ref="#/components/schemas/Thirdparty")
+ * )
+ * @OA\Schema(
+ *     schema="ExpenseInput",
+ *     description="Expense report create or update input. Money fields are integer minor units. Unknown fields are rejected with 400.",
+ *     @OA\Property(property="fk_user_author", type="integer"),
+ *     @OA\Property(property="date_debut", type="string"),
+ *     @OA\Property(property="date_fin", type="string"),
+ *     @OA\Property(property="note_public", type="string"),
+ *     @OA\Property(property="lines", type="array", @OA\Items(ref="#/components/schemas/ExpenseLine"))
+ * )
+ * @OA\Schema(
+ *     schema="TaxRate",
+ *     description="Serialized tax rate.",
+ *     @OA\Property(property="id", type="integer"),
+ *     @OA\Property(property="code", type="string"),
+ *     @OA\Property(property="taux", type="number", format="float"),
+ *     @OA\Property(property="fk_pays", type="integer"),
+ *     @OA\Property(property="active", type="integer"),
+ *     @OA\Property(property="note", type="string")
+ * )
+ * @OA\Schema(
+ *     schema="TaxRateInput",
+ *     description="Tax rate create or update input. Unknown fields are rejected with 400.",
+ *     required={"code","taux"},
+ *     @OA\Property(property="code", type="string"),
+ *     @OA\Property(property="taux", type="number", format="float"),
+ *     @OA\Property(property="fk_pays", type="integer"),
+ *     @OA\Property(property="active", type="integer"),
+ *     @OA\Property(property="note", type="string")
+ * )
  */
 class Restplus extends DolibarrApi
 {
@@ -452,6 +644,65 @@ class Restplus extends DolibarrApi
 		'date' => 't.date_commande',
 		'total_ht' => 't.total_ht',
 		'total_ttc' => 't.total_ttc',
+	];
+
+	/** @var string Route identifier scoping idempotency keys for proposal creation */
+	private const IDEMPOTENCY_ENDPOINT_PROPOSAL = 'v1/proposals';
+
+	/** @var array<string,string> Proposal list sort whitelist, public name to SQL column */
+	private const PROPOSAL_SORTFIELDS = [
+		'rowid' => 't.rowid',
+		'ref' => 't.ref',
+		'date' => 't.datep',
+		'total_ht' => 't.total_ht',
+		'total_ttc' => 't.total_ttc',
+	];
+
+	/** @var string Route identifier scoping idempotency keys for payment creation */
+	private const IDEMPOTENCY_ENDPOINT_PAYMENT = 'v1/payments';
+
+	/** @var array<string,string> Payment list sort whitelist, public name to SQL column */
+	private const PAYMENT_SORTFIELDS = [
+		'rowid' => 't.rowid',
+		'ref' => 't.ref',
+		'date' => 't.datep',
+		'amount' => 't.amount',
+	];
+
+	/** @var string Route identifier scoping idempotency keys for product creation */
+	private const IDEMPOTENCY_ENDPOINT_PRODUCT = 'v1/products';
+
+	/** @var array<string,string> Product list sort whitelist, public name to SQL column */
+	private const PRODUCT_SORTFIELDS = [
+		'rowid' => 't.rowid',
+		'ref' => 't.ref',
+		'label' => 't.label',
+		'price' => 't.price',
+		'date_creation' => 't.date_creation',
+	];
+
+	/** @var string Route identifier scoping idempotency keys for thirdparty creation */
+	private const IDEMPOTENCY_ENDPOINT_THIRDPARTY = 'v1/thirdparties';
+
+	/** @var string Route identifier scoping idempotency keys for expense creation */
+	private const IDEMPOTENCY_ENDPOINT_EXPENSE = 'v1/expenses';
+
+	/** @var array<string,string> Expense list sort whitelist, public name to SQL column */
+	private const EXPENSE_SORTFIELDS = [
+		'rowid' => 't.rowid',
+		'ref' => 't.ref',
+		'date_debut' => 't.date_debut',
+		'total_ttc' => 't.total_ttc',
+	];
+
+	/** @var string Route identifier scoping idempotency keys for tax rate creation */
+	private const IDEMPOTENCY_ENDPOINT_TAX_RATE = 'v1/tax-rates';
+
+	/** @var array<string,string> Tax rate list sort whitelist, public name to SQL column */
+	private const TAX_RATE_SORTFIELDS = [
+		'rowid' => 't.rowid',
+		'code' => 't.code',
+		'taux' => 't.taux',
 	];
 
 	/**
@@ -2989,6 +3240,3467 @@ class Restplus extends DolibarrApi
 		} else {
 			unset($order->lines);
 		}
+	}
+
+	/**
+	 * Run a POST endpoint behind the Idempotency-Key contract.
+	 *
+	 * @param string   $endpoint   Route identifier scoping the key
+	 * @param array    $data       Request payload hashed for replay detection
+	 * @param callable $callback   Produces the response array
+	 * @param int      $statusCode HTTP status stored with the response
+	 * @return mixed Response array
+	 * @throws RestException 409, 422 or whatever the callback throws
+	 */
+	private function idempotentPost(string $endpoint, array $data, callable $callback, int $statusCode = 200)
+	{
+		$key = isset($_SERVER['HTTP_IDEMPOTENCY_KEY']) ? trim((string) $_SERVER['HTTP_IDEMPOTENCY_KEY']) : '';
+		if ($key === '') {
+			return $callback();
+		}
+
+		$idempotency = new RestplusIdempotency($this->db);
+		$requestHash = RestplusIdempotency::hashRequest($data);
+		$userId = (int) DolibarrApiAccess::$user->id;
+		$decision = $idempotency->check($key, $endpoint, $userId, $requestHash);
+		if ($decision['status'] === RestplusIdempotency::STATUS_MISMATCH) {
+			throw new RestException(422, 'Idempotency key was already used with a different payload');
+		}
+		if ($decision['status'] === RestplusIdempotency::STATUS_CONCURRENT) {
+			throw new RestException(409, 'Idempotency key is already being processed');
+		}
+		if ($decision['status'] === RestplusIdempotency::STATUS_REPLAY) {
+			header('X-Restplus-Idempotent-Replay: true');
+			return json_decode((string) $decision['response_body'], true);
+		}
+
+		try {
+			$response = $callback();
+		} catch (\Throwable $e) {
+			$idempotency->release($key, $endpoint, $userId, $requestHash);
+			throw $e;
+		}
+
+		if ($idempotency->store($key, $endpoint, $userId, $requestHash, $statusCode, (string) json_encode($response)) < 0) {
+			dol_syslog(__METHOD__.' Failed to store the idempotency response: '.$this->db->lasterror(), LOG_ERR);
+		}
+
+		return $response;
+	}
+
+	/**
+	 * Fetch a thirdparty and enforce the API user access on it.
+	 *
+	 * @param int $socid Thirdparty rowid
+	 * @return Societe Fetched thirdparty
+	 * @throws RestException 404 or 403
+	 */
+	private function fetchAccessibleThirdparty(int $socid): Societe
+	{
+		require_once DOL_DOCUMENT_ROOT.'/societe/class/societe.class.php';
+		$thirdparty = new Societe($this->db);
+		if ($thirdparty->fetch($socid) <= 0) {
+			throw new RestException(404, 'Thirdparty with id='.$socid.' not found');
+		}
+		if (!DolibarrApi::_checkAccessToResource('societe', $thirdparty->id)) {
+			throw new RestException(403, 'Access not allowed on thirdparty for login '.DolibarrApiAccess::$user->login);
+		}
+		return $thirdparty;
+	}
+
+	/**
+	 * Send a document by email through the core mailer.
+	 *
+	 * @param object  $object        Business object carrying the document
+	 * @param Societe $thirdparty    Recipient thirdparty
+	 * @param string  $triggerCode   Trigger fired after a successful send
+	 * @param string  $explicitEmail Overrides the thirdparty email when set
+	 * @param string  $subject       Mail subject
+	 * @param string  $body          Mail body
+	 * @return array{id: int, sent: bool, to: string}
+	 * @throws RestException 400 or 500
+	 */
+	private function sendDocumentByEmail(object $object, Societe $thirdparty, string $triggerCode, string $explicitEmail, string $subject, string $body): array
+	{
+		global $conf;
+
+		$to = trim($explicitEmail) !== '' ? trim($explicitEmail) : trim((string) $thirdparty->email);
+		if ($to === '' || !isValidEmail($to)) {
+			throw new RestException(400, 'No valid recipient email');
+		}
+		$from = getDolGlobalString('MAIN_MAIL_EMAIL_FROM', getDolGlobalString('MAIN_INFO_SOCIETE_MAIL', ''));
+		if ($from === '') {
+			throw new RestException(500, 'No sender email is configured');
+		}
+
+		$attachments = array();
+		$mimetypes = array();
+		$names = array();
+		if (method_exists($object, 'generateDocument')) {
+			require_once DOL_DOCUMENT_ROOT.'/core/class/translate.class.php';
+			$langs = new Translate('', $conf);
+			$langs->setDefaultLang((string) (!empty($thirdparty->default_lang) ? $thirdparty->default_lang : $conf->lang));
+			$model = isset($object->model_pdf) ? (string) $object->model_pdf : '';
+			if ($object->generateDocument($model, $langs) > 0 && !empty($object->last_main_doc)) {
+				$path = DOL_DATA_ROOT.'/'.$object->last_main_doc;
+				if (is_file($path)) {
+					$attachments[] = $path;
+					$mimetypes[] = dol_mimetype($path);
+					$names[] = basename($path);
+				}
+			}
+		}
+
+		require_once DOL_DOCUMENT_ROOT.'/core/class/CMailFile.class.php';
+		$mail = new CMailFile($subject, $to, $from, $body, $attachments, $mimetypes, $names);
+		if (!$mail->sendfile()) {
+			throw new RestException(500, 'Failed to send email: '.$mail->error);
+		}
+		if ($triggerCode !== '') {
+			$object->call_trigger($triggerCode, DolibarrApiAccess::$user);
+		}
+
+		return array('id' => (int) $object->id, 'sent' => true, 'to' => $to);
+	}
+
+	/**
+	 * List proposals with paging, filtering, sorting and on demand embeds.
+	 *
+	 * @return array{data: array<int,array<string,mixed>>, meta: array{paging: array<string,mixed>}}
+	 *
+	 * @url GET v1/proposals
+	 *
+	 * @throws RestException 400 Bad value for a list parameter
+	 * @throws RestException 403 Rights missing
+	 * @throws RestException 503 Database error when retrieving the list
+	 *
+	 * @OA\Get(
+	 *     path="/restplus/v1/proposals",
+	 *     summary="List proposals with paging, filtering, sorting and on demand embeds",
+	 *     @OA\Parameter(name="page", in="query", @OA\Schema(type="integer", minimum=0)),
+	 *     @OA\Parameter(name="pageSize", in="query", @OA\Schema(type="integer", minimum=1, maximum=1000)),
+	 *     @OA\Parameter(name="status", in="query", @OA\Schema(type="string", enum={"draft","validated","signed","refused","billed"})),
+	 *     @OA\Parameter(name="thirdparty_id", in="query", @OA\Schema(type="integer")),
+	 *     @OA\Parameter(name="sortfield", in="query", @OA\Schema(type="string", enum={"rowid","ref","date","total_ht","total_ttc"})),
+	 *     @OA\Parameter(name="sortorder", in="query", @OA\Schema(type="string", enum={"ASC","DESC"})),
+	 *     @OA\Parameter(name="include", in="query", description="Comma separated embeds: lines, thirdparty", @OA\Schema(type="string")),
+	 *     @OA\Response(response=200, description="Paged proposal list",
+	 *         @OA\JsonContent(type="object",
+	 *             @OA\Property(property="data", type="array", @OA\Items(ref="#/components/schemas/Proposal")),
+	 *             @OA\Property(property="meta", type="object", @OA\Property(property="paging", ref="#/components/schemas/Paging"))
+	 *         )
+	 *     ),
+	 *     @OA\Response(response=400, description="Bad value for a list parameter", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=403, description="Rights missing", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=503, description="Database error when retrieving the list", @OA\JsonContent(ref="#/components/schemas/Error"))
+	 * )
+	 */
+	public function getProposalList()
+	{
+		if (!DolibarrApiAccess::$user->hasRight('propal', 'lire')) {
+			throw new RestException(403, 'Insufficient rights');
+		}
+		require_once DOL_DOCUMENT_ROOT.'/comm/propal/class/propal.class.php';
+		require_once DOL_DOCUMENT_ROOT.'/societe/class/societe.class.php';
+		require_once DOL_DOCUMENT_ROOT.'/core/lib/company.lib.php';
+
+		$page = RestplusListQuery::normalizePage(GETPOSTINT('page'));
+		$pageSize = RestplusListQuery::normalizePageSize(GETPOSTINT('pageSize'));
+		$status = GETPOST('status', 'nohtml');
+		$thirdpartyId = GETPOSTINT('thirdparty_id');
+		$sortfield = RestplusListQuery::normalizeSortfield(GETPOST('sortfield', 'nohtml'), self::PROPOSAL_SORTFIELDS, 'rowid');
+		$sortorder = RestplusListQuery::normalizeSortorder(GETPOST('sortorder', 'nohtml'));
+		$include = RestplusListQuery::parseInclude(GETPOST('include', 'nohtml'), array('lines', 'thirdparty'));
+
+		$sql = 'SELECT t.rowid FROM '.$this->db->prefix().'propal AS t';
+		$sql .= ' INNER JOIN '.$this->db->prefix().'societe AS s ON (s.rowid = t.fk_soc)';
+		$sql .= ' WHERE t.entity IN ('.getEntity('propal').')';
+		if (DolibarrApiAccess::$user->socid > 0) {
+			$sql .= ' AND t.fk_soc = '.((int) DolibarrApiAccess::$user->socid);
+		} elseif ($thirdpartyId > 0) {
+			$sql .= ' AND t.fk_soc = '.((int) $thirdpartyId);
+		}
+		if (!DolibarrApiAccess::$user->socid && !DolibarrApiAccess::$user->hasRight('societe', 'client', 'voir')) {
+			$sql .= ' AND '.getSalesRepresentativeSqlFilter('t.fk_soc', (int) DolibarrApiAccess::$user->id);
+		}
+		$sql .= RestplusListQuery::proposalStatusSql($status);
+
+		$sqlTotals = str_replace('SELECT t.rowid', 'SELECT COUNT(t.rowid) as total', $sql);
+		$sql .= $this->db->order($sortfield, $sortorder);
+		$sql .= $this->db->plimit($pageSize, $pageSize * $page);
+
+		$resql = $this->db->query($sql);
+		if (!$resql) {
+			dol_syslog(__METHOD__.' SQL error when retrieving proposal list: '.$this->db->lasterror(), LOG_ERR);
+			throw new RestException(503, 'Error when retrieving proposal list');
+		}
+		$proposals = array();
+		while ($obj = $this->db->fetch_object($resql)) {
+			$proposal = new Propal($this->db);
+			if ($proposal->fetch($obj->rowid) > 0) {
+				if (in_array('lines', $include, true)) {
+					$proposal->fetch_lines();
+				}
+				$proposals[] = $proposal;
+			}
+		}
+		$this->db->free($resql);
+
+		$thirdpartyBySocid = array();
+		if (in_array('thirdparty', $include, true)) {
+			$socids = array();
+			foreach ($proposals as $proposal) {
+				$socids[(int) $proposal->socid] = (int) $proposal->socid;
+			}
+			$thirdpartyBySocid = $this->fetchThirdpartiesBySocid(array_values($socids));
+		}
+
+		$resqlTotals = $this->db->query($sqlTotals);
+		if (!$resqlTotals) {
+			dol_syslog(__METHOD__.' SQL error when counting proposal list: '.$this->db->lasterror(), LOG_ERR);
+			throw new RestException(503, 'Error when retrieving proposal list');
+		}
+		$totalObj = $this->db->fetch_object($resqlTotals);
+		$total = $totalObj ? (int) $totalObj->total : 0;
+		$this->db->free($resqlTotals);
+
+		return array(
+			'data' => $this->serializer->serializeProposalList($proposals, $thirdpartyBySocid),
+			'meta' => array(
+				'paging' => RestplusListQuery::buildPaging(
+					$page,
+					$pageSize,
+					$total,
+					$this->listBaseUrl('v1/proposals'),
+					$this->currentListParams(array('status', 'thirdparty_id', 'sortfield', 'sortorder', 'include', 'pageSize'))
+				),
+			),
+		);
+	}
+
+	/**
+	 * Get one proposal with on demand embeds.
+	 *
+	 * @param int $id Proposal rowid
+	 * @return array<string,mixed> Serialized proposal
+	 *
+	 * @url GET v1/proposals/{id}
+	 *
+	 * @throws RestException 400 Bad include value
+	 * @throws RestException 403 Rights missing or access denied
+	 * @throws RestException 404 Proposal not found
+	 *
+	 * @OA\Get(
+	 *     path="/restplus/v1/proposals/{id}",
+	 *     summary="Get one proposal with on demand embeds",
+	 *     @OA\Parameter(name="id", in="path", required=true, @OA\Schema(type="integer")),
+	 *     @OA\Parameter(name="include", in="query", description="Comma separated embeds: lines, thirdparty", @OA\Schema(type="string")),
+	 *     @OA\Response(response=200, description="Serialized proposal", @OA\JsonContent(ref="#/components/schemas/Proposal")),
+	 *     @OA\Response(response=400, description="Bad value for parameter include", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=403, description="Rights missing or access denied", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=404, description="Proposal not found", @OA\JsonContent(ref="#/components/schemas/Error"))
+	 * )
+	 */
+	public function getProposal($id)
+	{
+		if (!DolibarrApiAccess::$user->hasRight('propal', 'lire')) {
+			throw new RestException(403, 'Insufficient rights');
+		}
+		require_once DOL_DOCUMENT_ROOT.'/comm/propal/class/propal.class.php';
+		require_once DOL_DOCUMENT_ROOT.'/societe/class/societe.class.php';
+
+		$proposal = new Propal($this->db);
+		if ($proposal->fetch(((int) $id)) <= 0) {
+			throw new RestException(404, 'Proposal with id='.((int) $id).' not found');
+		}
+		if (!DolibarrApi::_checkAccessToResource('propal', $proposal->id)) {
+			throw new RestException(403, 'Access not allowed on proposal for login '.DolibarrApiAccess::$user->login);
+		}
+
+		$include = RestplusListQuery::parseInclude(GETPOST('include', 'nohtml'), array('lines', 'thirdparty'));
+		if (in_array('lines', $include, true)) {
+			$proposal->fetch_lines();
+		}
+		$thirdparty = null;
+		if (in_array('thirdparty', $include, true) && $proposal->socid > 0) {
+			$thirdparty = new Societe($this->db);
+			if ($thirdparty->fetch($proposal->socid) <= 0) {
+				$thirdparty = null;
+			}
+		}
+
+		return $this->serializer->serializeProposal($proposal, $thirdparty);
+	}
+
+	/**
+	 * Create a proposal with its lines in one call.
+	 *
+	 * @param array $request_data Boundary fields plus an optional lines array
+	 * @return array<string,mixed> Serialized proposal
+	 *
+	 * @url POST v1/proposals
+	 * @status 201
+	 *
+	 * @throws RestException 400 Validation failed
+	 * @throws RestException 403 Rights missing or thirdparty access denied
+	 * @throws RestException 404 Thirdparty not found
+	 * @throws RestException 409 Idempotency key already being processed
+	 * @throws RestException 422 Idempotency key reused with a different payload
+	 * @throws RestException 500 Creation failed
+	 *
+	 * @OA\Post(
+	 *     path="/restplus/v1/proposals",
+	 *     summary="Create a proposal with its lines in one call",
+	 *     @OA\Parameter(name="Idempotency-Key", in="header", @OA\Schema(type="string")),
+	 *     @OA\RequestBody(required=true, @OA\JsonContent(ref="#/components/schemas/ProposalInput")),
+	 *     @OA\Response(response=201, description="Serialized proposal", @OA\JsonContent(ref="#/components/schemas/Proposal")),
+	 *     @OA\Response(response=400, description="Validation failed", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=403, description="Rights missing", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=404, description="Thirdparty not found", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=409, description="Idempotency key already being processed", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=422, description="Idempotency key reused with a different payload", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=500, description="Creation failed", @OA\JsonContent(ref="#/components/schemas/Error"))
+	 * )
+	 */
+	public function postProposal($request_data = null)
+	{
+		$this->checkRateLimit();
+		if (!DolibarrApiAccess::$user->hasRight('propal', 'creer')) {
+			throw new RestException(403, 'Insufficient rights');
+		}
+		$data = is_array($request_data) ? $request_data : array();
+		return $this->idempotentPost(self::IDEMPOTENCY_ENDPOINT_PROPOSAL, $data, function () use ($data) {
+			return $this->createProposal($data);
+		}, 201);
+	}
+
+	/**
+	 * @param array<string,mixed> $data Validated payload
+	 * @return array<string,mixed>
+	 */
+	private function createProposal(array $data): array
+	{
+		global $conf;
+		require_once DOL_DOCUMENT_ROOT.'/comm/propal/class/propal.class.php';
+
+		$input = RestplusResourceInput::proposal();
+		$errors = $input->collectErrors($data);
+		if (!empty($errors)) {
+			throw new RestException(400, 'Validation failed', array('errors' => $errors));
+		}
+		$socid = (int) $data['socid'];
+		$this->fetchAccessibleThirdparty($socid);
+		if (isset($data['entity']) && ((int) $data['entity']) !== ((int) $conf->entity)) {
+			throw new RestException(403, 'Creating with entity='.((int) $data['entity']).' MUST match the entity of your API user');
+		}
+
+		$proposal = new Propal($this->db);
+		foreach ($input->normalizeHeader($data) as $field => $value) {
+			if ($field === 'caller') {
+				$proposal->context['caller'] = sanitizeVal((string) $value, 'aZ09');
+				continue;
+			}
+			if ($field === 'entity') {
+				continue;
+			}
+			if ($input->headerType($field) === RestplusInvoiceInput::TYPE_STRING) {
+				$value = $this->_checkValForAPI($field, $value, $proposal);
+			}
+			$proposal->$field = $value;
+		}
+		if (empty($data['date'])) {
+			$proposal->date = dol_now();
+		}
+		$proposal->datep = $proposal->date;
+
+		$this->db->begin();
+		if ($proposal->create(DolibarrApiAccess::$user) < 0) {
+			$this->db->rollback();
+			throw new RestException(500, 'Error creating proposal', array_merge(array($proposal->error), $proposal->errors));
+		}
+		$lines = isset($data['lines']) && is_array($data['lines']) ? $data['lines'] : array();
+		foreach ($lines as $index => $lineData) {
+			if (!is_array($lineData) || $this->addProposalLine($proposal, $input->normalizeLine($lineData)) < 0) {
+				$this->db->rollback();
+				throw new RestException(400, 'Unable to insert line '.$index.'. '.$proposal->errorsToString());
+			}
+		}
+		$this->db->commit();
+
+		$proposal->fetch($proposal->id);
+		$proposal->fetch_lines();
+		return $this->serializer->serializeProposal($proposal);
+	}
+
+	/**
+	 * Add one validated line to a draft proposal.
+	 *
+	 * @param Propal $proposal Proposal being built
+	 * @param array<string,mixed> $line Normalized line values
+	 * @return int Line id or negative value on failure
+	 */
+	private function addProposalLine(Propal $proposal, array $line): int
+	{
+		$desc = sanitizeVal(isset($line['desc']) ? (string) $line['desc'] : '', 'restricthtml');
+		$label = sanitizeVal(isset($line['label']) ? (string) $line['label'] : '');
+		$subprice = isset($line['subprice']) ? $line['subprice'] : 0;
+		return $proposal->addline(
+			$desc,
+			$subprice,
+			isset($line['qty']) ? $line['qty'] : 0,
+			isset($line['tva_tx']) ? $line['tva_tx'] : 0,
+			isset($line['localtax1_tx']) ? $line['localtax1_tx'] : 0,
+			isset($line['localtax2_tx']) ? $line['localtax2_tx'] : 0,
+			isset($line['fk_product']) ? $line['fk_product'] : 0,
+			isset($line['remise_percent']) ? $line['remise_percent'] : 0,
+			isset($line['price_base_type']) ? $line['price_base_type'] : 'HT',
+			$subprice,
+			isset($line['info_bits']) ? $line['info_bits'] : 0,
+			isset($line['product_type']) ? $line['product_type'] : 0,
+			isset($line['rang']) ? $line['rang'] : -1,
+			isset($line['special_code']) ? $line['special_code'] : 0,
+			isset($line['fk_parent_line']) ? $line['fk_parent_line'] : 0,
+			isset($line['fk_fournprice']) ? $line['fk_fournprice'] : 0,
+			isset($line['pa_ht']) ? $line['pa_ht'] : 0,
+			$label,
+			isset($line['date_start']) ? $line['date_start'] : '',
+			isset($line['date_end']) ? $line['date_end'] : '',
+			isset($line['array_options']) ? $line['array_options'] : array(),
+			isset($line['fk_unit']) ? $line['fk_unit'] : null,
+			isset($line['origin']) ? $line['origin'] : '',
+			isset($line['origin_id']) ? $line['origin_id'] : 0,
+			0,
+			isset($line['fk_remise_except']) ? $line['fk_remise_except'] : 0
+		);
+	}
+
+	/**
+	 * Update a proposal header and optionally replace its lines.
+	 *
+	 * @param int $id Proposal rowid
+	 * @param array $request_data Partial header and optional lines
+	 * @return array<string,mixed> Serialized proposal
+	 *
+	 * @url PUT v1/proposals/{id}
+	 *
+	 * @throws RestException 400 Validation failed
+	 * @throws RestException 403 Rights missing or access denied
+	 * @throws RestException 404 Proposal or thirdparty not found
+	 * @throws RestException 409 Lines changed on a non draft proposal
+	 * @throws RestException 500 Update failed
+	 *
+	 * @OA\Put(
+	 *     path="/restplus/v1/proposals/{id}",
+	 *     summary="Update a proposal header and optionally replace its lines",
+	 *     @OA\Parameter(name="id", in="path", required=true, @OA\Schema(type="integer")),
+	 *     @OA\RequestBody(required=true, @OA\JsonContent(ref="#/components/schemas/ProposalInput")),
+	 *     @OA\Response(response=200, description="Serialized proposal", @OA\JsonContent(ref="#/components/schemas/Proposal")),
+	 *     @OA\Response(response=400, description="Validation failed", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=403, description="Rights missing", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=404, description="Proposal not found", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=409, description="Lines changed on a non draft proposal", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=500, description="Update failed", @OA\JsonContent(ref="#/components/schemas/Error"))
+	 * )
+	 */
+	public function putProposal($id, $request_data = null)
+	{
+		global $conf;
+		$this->checkRateLimit();
+		if (!DolibarrApiAccess::$user->hasRight('propal', 'creer')) {
+			throw new RestException(403, 'Insufficient rights');
+		}
+		require_once DOL_DOCUMENT_ROOT.'/comm/propal/class/propal.class.php';
+
+		$data = is_array($request_data) ? $request_data : array();
+		$input = RestplusResourceInput::proposal();
+		$errors = $input->collectUpdateErrors($data);
+		if (!empty($errors)) {
+			throw new RestException(400, 'Validation failed', array('errors' => $errors));
+		}
+
+		$proposal = new Propal($this->db);
+		if ($proposal->fetch(((int) $id)) <= 0) {
+			throw new RestException(404, 'Proposal with id='.((int) $id).' not found');
+		}
+		if (!DolibarrApi::_checkAccessToResource('propal', $proposal->id)) {
+			throw new RestException(403, 'Access not allowed on proposal for login '.DolibarrApiAccess::$user->login);
+		}
+		if (isset($data['socid']) && ((int) $data['socid']) !== ((int) $proposal->socid)) {
+			$this->fetchAccessibleThirdparty((int) $data['socid']);
+		}
+		if (isset($data['entity']) && ((int) $data['entity']) !== ((int) $conf->entity)) {
+			throw new RestException(403, 'Updating with entity='.((int) $data['entity']).' MUST match the entity of your API user');
+		}
+		if (array_key_exists('lines', $data) && (int) $proposal->statut !== Propal::STATUS_DRAFT) {
+			throw new RestException(409, 'Only a draft proposal can have its lines replaced');
+		}
+
+		$header = $input->normalizeHeader($data);
+		foreach ($header as $field => $value) {
+			if ($field === 'caller') {
+				$proposal->context['caller'] = sanitizeVal((string) $value, 'aZ09');
+				continue;
+			}
+			if ($field === 'entity') {
+				continue;
+			}
+			if ($input->headerType($field) === RestplusInvoiceInput::TYPE_STRING) {
+				$value = $this->_checkValForAPI($field, $value, $proposal);
+			}
+			$proposal->$field = $value;
+		}
+		if (array_key_exists('date', $header)) {
+			$proposal->datep = $proposal->date;
+		}
+
+		$this->db->begin();
+		if ($proposal->update(DolibarrApiAccess::$user, 1) < 0) {
+			$this->db->rollback();
+			throw new RestException(500, 'Error updating proposal', array_merge(array($proposal->error), $proposal->errors));
+		}
+		if (array_key_exists('lines', $data) && is_array($data['lines'])) {
+			$proposal->fetch_lines();
+			foreach ($proposal->lines as $oldLine) {
+				if ($proposal->deleteLine((int) $oldLine->id, (int) $proposal->id) < 0) {
+					$this->db->rollback();
+					throw new RestException(500, 'Error updating proposal lines', array_merge(array($proposal->error), $proposal->errors));
+				}
+			}
+			foreach ($data['lines'] as $index => $lineData) {
+				if (!is_array($lineData) || $this->addProposalLine($proposal, $input->normalizeLine($lineData)) < 0) {
+					$this->db->rollback();
+					throw new RestException(400, 'Unable to insert line '.$index.'. '.$proposal->errorsToString());
+				}
+			}
+		}
+		$proposal->fetch($proposal->id);
+		$proposal->fetch_lines();
+		if ($proposal->call_trigger('PROPAL_MODIFY', DolibarrApiAccess::$user) < 0) {
+			$this->db->rollback();
+			throw new RestException(500, 'Error updating proposal', array_merge(array($proposal->error), $proposal->errors));
+		}
+		$this->db->commit();
+
+		return $this->serializer->serializeProposal($proposal);
+	}
+
+	/**
+	 * Delete a draft proposal.
+	 *
+	 * @param int $id Proposal rowid
+	 * @return array<string,mixed> Identity of the deleted resource
+	 *
+	 * @url DELETE v1/proposals/{id}
+	 *
+	 * @throws RestException 403 Rights missing or access denied
+	 * @throws RestException 404 Proposal not found
+	 * @throws RestException 409 Proposal is not a draft
+	 * @throws RestException 500 Deletion failed
+	 *
+	 * @OA\Delete(
+	 *     path="/restplus/v1/proposals/{id}",
+	 *     summary="Delete a draft proposal",
+	 *     @OA\Parameter(name="id", in="path", required=true, @OA\Schema(type="integer")),
+	 *     @OA\Response(response=200, description="Identity of the deleted resource", @OA\JsonContent(ref="#/components/schemas/DeleteResult")),
+	 *     @OA\Response(response=403, description="Rights missing", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=404, description="Proposal not found", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=409, description="Proposal is not a draft", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=500, description="Deletion failed", @OA\JsonContent(ref="#/components/schemas/Error"))
+	 * )
+	 */
+	public function deleteProposal($id)
+	{
+		$this->checkRateLimit();
+		if (!DolibarrApiAccess::$user->hasRight('propal', 'supprimer')) {
+			throw new RestException(403, 'Insufficient rights');
+		}
+		require_once DOL_DOCUMENT_ROOT.'/comm/propal/class/propal.class.php';
+		$proposal = new Propal($this->db);
+		if ($proposal->fetch(((int) $id)) <= 0) {
+			throw new RestException(404, 'Proposal with id='.((int) $id).' not found');
+		}
+		if (!DolibarrApi::_checkAccessToResource('propal', $proposal->id)) {
+			throw new RestException(403, 'Access not allowed on proposal for login '.DolibarrApiAccess::$user->login);
+		}
+		if ((int) $proposal->statut !== Propal::STATUS_DRAFT) {
+			throw new RestException(409, 'Only a draft proposal can be deleted');
+		}
+		if ($proposal->delete(DolibarrApiAccess::$user) < 0) {
+			throw new RestException(500, 'Error deleting proposal', array_merge(array($proposal->error), $proposal->errors));
+		}
+		return array('id' => (int) $id, 'ref' => $proposal->ref, 'deleted' => true);
+	}
+
+	/**
+	 * Validate a proposal.
+	 *
+	 * @param int $id Proposal rowid
+	 * @return array<string,mixed> Serialized proposal
+	 *
+	 * @url POST v1/proposals/{id}/validate
+	 *
+	 * @throws RestException 400 Validation refused
+	 * @throws RestException 403 Rights missing or access denied
+	 * @throws RestException 404 Proposal not found
+	 *
+	 * @OA\Post(
+	 *     path="/restplus/v1/proposals/{id}/validate",
+	 *     @OA\Parameter(name="Idempotency-Key", in="header", @OA\Schema(type="string")),
+	 *     summary="Validate a proposal",
+	 *     @OA\Parameter(name="id", in="path", required=true, @OA\Schema(type="integer")),
+	 *     @OA\Response(response=200, description="Serialized proposal", @OA\JsonContent(ref="#/components/schemas/Proposal")),
+	 *     @OA\Response(response=400, description="Validation refused", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=403, description="Rights missing", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=404, description="Proposal not found", @OA\JsonContent(ref="#/components/schemas/Error"))
+	 * )
+	 */
+	public function postProposalValidate($id)
+	{
+		$this->checkRateLimit();
+		if (!DolibarrApiAccess::$user->hasRight('propal', 'creer')) {
+			throw new RestException(403, 'Insufficient rights');
+		}
+		return $this->idempotentPost('v1/proposals/'.((int) $id).'/validate', array(), function () use ($id) {
+			require_once DOL_DOCUMENT_ROOT.'/comm/propal/class/propal.class.php';
+			$proposal = new Propal($this->db);
+			if ($proposal->fetch(((int) $id)) <= 0) {
+				throw new RestException(404, 'Proposal with id='.((int) $id).' not found');
+			}
+			if (!DolibarrApi::_checkAccessToResource('propal', $proposal->id)) {
+				throw new RestException(403, 'Access not allowed on proposal for login '.DolibarrApiAccess::$user->login);
+			}
+			$result = $proposal->valid(DolibarrApiAccess::$user);
+			if ($result < 0) {
+				throw new RestException(400, 'Error validating proposal. '.$proposal->errorsToString());
+			}
+			$proposal->fetch($proposal->id);
+			$proposal->fetch_lines();
+			return $this->serializer->serializeProposal($proposal);
+		});
+	}
+
+	/**
+	 * Close a proposal as signed or refused.
+	 *
+	 * @param int $id Proposal rowid
+	 * @param array $request_data Status signed or refused and optional note_private
+	 * @return array<string,mixed> Serialized proposal
+	 *
+	 * @url POST v1/proposals/{id}/close
+	 *
+	 * @throws RestException 400 Invalid status
+	 * @throws RestException 403 Rights missing or access denied
+	 * @throws RestException 404 Proposal not found
+	 * @throws RestException 500 Closure failed
+	 *
+	 * @OA\Post(
+	 *     path="/restplus/v1/proposals/{id}/close",
+	 *     @OA\Parameter(name="Idempotency-Key", in="header", @OA\Schema(type="string")),
+	 *     summary="Close a proposal as signed or refused",
+	 *     @OA\Parameter(name="id", in="path", required=true, @OA\Schema(type="integer")),
+	 *     @OA\RequestBody(required=true, @OA\JsonContent(type="object",
+	 *         @OA\Property(property="status", type="string", enum={"signed","refused"}),
+	 *         @OA\Property(property="note_private", type="string")
+	 *     )),
+	 *     @OA\Response(response=200, description="Serialized proposal", @OA\JsonContent(ref="#/components/schemas/Proposal")),
+	 *     @OA\Response(response=400, description="Invalid status", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=403, description="Rights missing", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=404, description="Proposal not found", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=500, description="Closure failed", @OA\JsonContent(ref="#/components/schemas/Error"))
+	 * )
+	 */
+	public function postProposalClose($id, $request_data = null)
+	{
+		$this->checkRateLimit();
+		if (!DolibarrApiAccess::$user->hasRight('propal', 'creer')) {
+			throw new RestException(403, 'Insufficient rights');
+		}
+		$data = is_array($request_data) ? $request_data : array();
+		$status = isset($data['status']) ? strtolower(trim((string) $data['status'])) : '';
+		if ($status !== 'signed' && $status !== 'refused') {
+			throw new RestException(400, "Field 'status' must be one of: signed, refused");
+		}
+		return $this->idempotentPost('v1/proposals/'.((int) $id).'/close', $data, function () use ($id, $data, $status) {
+			require_once DOL_DOCUMENT_ROOT.'/comm/propal/class/propal.class.php';
+			$proposal = new Propal($this->db);
+			if ($proposal->fetch(((int) $id)) <= 0) {
+				throw new RestException(404, 'Proposal with id='.((int) $id).' not found');
+			}
+			if (!DolibarrApi::_checkAccessToResource('propal', $proposal->id)) {
+				throw new RestException(403, 'Access not allowed on proposal for login '.DolibarrApiAccess::$user->login);
+			}
+			$target = $status === 'signed' ? Propal::STATUS_SIGNED : Propal::STATUS_NOTSIGNED;
+			$note = isset($data['note_private']) ? (string) $data['note_private'] : '';
+			if ($proposal->closeProposal(DolibarrApiAccess::$user, $target, $note) < 0) {
+				throw new RestException(500, 'Error closing proposal', array_merge(array($proposal->error), $proposal->errors));
+			}
+			$proposal->fetch($proposal->id);
+			$proposal->fetch_lines();
+			return $this->serializer->serializeProposal($proposal);
+		});
+	}
+
+	/**
+	 * Convert a proposal to an invoice.
+	 *
+	 * @param int $id Proposal rowid
+	 * @return array<string,mixed> Serialized invoice
+	 *
+	 * @url POST v1/proposals/{id}/create-invoice
+	 *
+	 * @throws RestException 403 Rights missing or access denied
+	 * @throws RestException 404 Proposal not found
+	 * @throws RestException 409 Proposal is already billed
+	 * @throws RestException 500 Conversion failed
+	 *
+	 * @OA\Post(
+	 *     path="/restplus/v1/proposals/{id}/create-invoice",
+	 *     @OA\Parameter(name="Idempotency-Key", in="header", @OA\Schema(type="string")),
+	 *     summary="Convert a proposal to an invoice",
+	 *     @OA\Parameter(name="id", in="path", required=true, @OA\Schema(type="integer")),
+	 *     @OA\Response(response=201, description="Serialized invoice", @OA\JsonContent(ref="#/components/schemas/Invoice")),
+	 *     @OA\Response(response=403, description="Rights missing", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=404, description="Proposal not found", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=409, description="Proposal is already billed", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=500, description="Conversion failed", @OA\JsonContent(ref="#/components/schemas/Error"))
+	 * )
+	 */
+	public function postProposalCreateInvoice($id)
+	{
+		$this->checkRateLimit();
+		if (!DolibarrApiAccess::$user->hasRight('propal', 'lire') || !DolibarrApiAccess::$user->hasRight('facture', 'creer')) {
+			throw new RestException(403, 'Insufficient rights');
+		}
+		return $this->idempotentPost('v1/proposals/'.((int) $id).'/create-invoice', array(), function () use ($id) {
+			require_once DOL_DOCUMENT_ROOT.'/comm/propal/class/propal.class.php';
+			require_once DOL_DOCUMENT_ROOT.'/compta/facture/class/facture.class.php';
+			$proposal = new Propal($this->db);
+			if ($proposal->fetch(((int) $id)) <= 0) {
+				throw new RestException(404, 'Proposal with id='.((int) $id).' not found');
+			}
+			if (!DolibarrApi::_checkAccessToResource('propal', $proposal->id)) {
+				throw new RestException(403, 'Access not allowed on proposal for login '.DolibarrApiAccess::$user->login);
+			}
+			if ((int) $proposal->statut === Propal::STATUS_BILLED) {
+				throw new RestException(409, 'Proposal is already billed');
+			}
+			$proposal->fetch_lines();
+
+			$invoice = new Facture($this->db);
+			$invoice->socid = (int) $proposal->socid;
+			$invoice->date = !empty($proposal->date) ? $proposal->date : dol_now();
+			$invoice->ref_client = (string) $proposal->ref_client;
+			$invoice->ref_ext = (string) $proposal->ref_ext;
+			$invoice->note_public = (string) $proposal->note_public;
+			$invoice->fk_project = (int) $proposal->fk_project;
+			$invoice->cond_reglement_id = (int) $proposal->cond_reglement_id;
+			$invoice->mode_reglement_id = (int) $proposal->mode_reglement_id;
+			$invoice->fk_account = (int) $proposal->fk_account;
+			$invoice->multicurrency_code = (string) $proposal->multicurrency_code;
+			$invoice->multicurrency_tx = (float) $proposal->multicurrency_tx;
+			$invoice->context['caller'] = 'restplus';
+
+			$this->db->begin();
+			if ($invoice->create(DolibarrApiAccess::$user) < 0) {
+				$this->db->rollback();
+				throw new RestException(500, 'Error creating invoice', array_merge(array($invoice->error), $invoice->errors));
+			}
+			foreach ((array) $proposal->lines as $index => $line) {
+				$lineData = array(
+					'desc' => (string) $line->desc,
+					'label' => (string) $line->label,
+					'subprice' => (float) $line->subprice,
+					'qty' => (float) $line->qty,
+					'tva_tx' => (float) $line->tva_tx,
+					'localtax1_tx' => (float) $line->localtax1_tx,
+					'localtax2_tx' => (float) $line->localtax2_tx,
+					'fk_product' => (int) $line->fk_product,
+					'remise_percent' => (float) $line->remise_percent,
+					'date_start' => $line->date_start,
+					'date_end' => $line->date_end,
+					'info_bits' => (int) $line->info_bits,
+					'product_type' => (int) $line->product_type,
+					'rang' => (int) $line->rang,
+					'special_code' => (int) $line->special_code,
+					'fk_parent_line' => (int) $line->fk_parent_line,
+					'fk_fournprice' => (int) $line->fk_fournprice,
+					'pa_ht' => (float) $line->pa_ht,
+					'array_options' => isset($line->array_options) ? $line->array_options : array(),
+					'fk_unit' => isset($line->fk_unit) ? $line->fk_unit : null,
+				);
+				if ($this->addInvoiceLine($invoice, $lineData) < 0) {
+					$this->db->rollback();
+					throw new RestException(500, 'Error copying line '.$index.' to invoice', array_merge(array($invoice->error), $invoice->errors));
+				}
+			}
+			if ($proposal->classifyBilled(DolibarrApiAccess::$user) < 0) {
+				$this->db->rollback();
+				throw new RestException(500, 'Error marking proposal as billed', array_merge(array($proposal->error), $proposal->errors));
+			}
+			$this->db->commit();
+
+			$invoice->fetch($invoice->id);
+			$invoice->getLinesArray();
+			return $this->serializer->serializeInvoice($invoice);
+		}, 201);
+	}
+
+	/**
+	 * Send a proposal by email.
+	 *
+	 * @param int $id Proposal rowid
+	 * @param array $request_data Optional email, subject and body overrides
+	 * @return array<string,mixed> Send result
+	 *
+	 * @url POST v1/proposals/{id}/send
+	 *
+	 * @throws RestException 400 No valid recipient email
+	 * @throws RestException 403 Rights missing or access denied
+	 * @throws RestException 404 Proposal not found
+	 * @throws RestException 500 Mail send failed
+	 *
+	 * @OA\Post(
+	 *     path="/restplus/v1/proposals/{id}/send",
+	 *     @OA\Parameter(name="Idempotency-Key", in="header", @OA\Schema(type="string")),
+	 *     summary="Send a proposal by email",
+	 *     @OA\Parameter(name="id", in="path", required=true, @OA\Schema(type="integer")),
+	 *     @OA\RequestBody(required=false, @OA\JsonContent(type="object",
+	 *         @OA\Property(property="email", type="string"),
+	 *         @OA\Property(property="subject", type="string"),
+	 *         @OA\Property(property="body", type="string")
+	 *     )),
+	 *     @OA\Response(response=200, description="Send result", @OA\JsonContent(type="object",
+	 *         @OA\Property(property="id", type="integer"),
+	 *         @OA\Property(property="sent", type="boolean"),
+	 *         @OA\Property(property="to", type="string")
+	 *     )),
+	 *     @OA\Response(response=400, description="No valid recipient email", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=403, description="Rights missing", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=404, description="Proposal not found", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=500, description="Mail send failed", @OA\JsonContent(ref="#/components/schemas/Error"))
+	 * )
+	 */
+	public function postProposalSend($id, $request_data = null)
+	{
+		$this->checkRateLimit();
+		if (!DolibarrApiAccess::$user->hasRight('propal', 'creer')) {
+			throw new RestException(403, 'Insufficient rights');
+		}
+		$data = is_array($request_data) ? $request_data : array();
+		return $this->idempotentPost('v1/proposals/'.((int) $id).'/send', $data, function () use ($id, $data) {
+			require_once DOL_DOCUMENT_ROOT.'/comm/propal/class/propal.class.php';
+			$proposal = new Propal($this->db);
+			if ($proposal->fetch(((int) $id)) <= 0) {
+				throw new RestException(404, 'Proposal with id='.((int) $id).' not found');
+			}
+			if (!DolibarrApi::_checkAccessToResource('propal', $proposal->id)) {
+				throw new RestException(403, 'Access not allowed on proposal for login '.DolibarrApiAccess::$user->login);
+			}
+			$thirdparty = $this->fetchAccessibleThirdparty((int) $proposal->socid);
+			$email = isset($data['email']) ? (string) $data['email'] : '';
+			$subject = isset($data['subject']) ? (string) $data['subject'] : 'Proposal '.$proposal->ref;
+			$body = isset($data['body']) ? (string) $data['body'] : 'Please find the attached proposal.';
+			return $this->sendDocumentByEmail($proposal, $thirdparty, 'PROPAL_SENTBYMAIL', $email, $subject, $body);
+		});
+	}
+
+	/**
+	 * Fetch the invoice a payment is linked to and enforce access on it.
+	 *
+	 * @param Paiement $payment Payment object already fetched
+	 * @return Facture|null First linked invoice, null when the payment has none
+	 * @throws RestException 403 When the API user cannot access the invoice
+	 */
+	private function fetchPaymentInvoice($payment)
+	{
+		require_once DOL_DOCUMENT_ROOT.'/compta/facture/class/facture.class.php';
+		$bills = $payment->getBillsArray();
+		if (!is_array($bills) || empty($bills)) {
+			return null;
+		}
+		$invoice = new Facture($this->db);
+		if ($invoice->fetch((int) $bills[0]) <= 0) {
+			return null;
+		}
+		if (!DolibarrApi::_checkAccessToResource('facture', $invoice->id)) {
+			throw new RestException(403, 'Access not allowed on payment for login '.DolibarrApiAccess::$user->login);
+		}
+		return $invoice;
+	}
+
+	/**
+	 * List payments with paging, sorting and on demand embeds.
+	 *
+	 * @return array{data: array<int,array<string,mixed>>, meta: array{paging: array<string,mixed>}}
+	 *
+	 * @url GET v1/payments
+	 *
+	 * @throws RestException 400 Bad list parameter
+	 * @throws RestException 403 Rights missing
+	 * @throws RestException 503 Database error when retrieving the list
+	 *
+	 * @OA\Get(
+	 *     path="/restplus/v1/payments",
+	 *     summary="List payments with paging, sorting and on demand embeds",
+	 *     @OA\Parameter(name="page", in="query", @OA\Schema(type="integer", minimum=0)),
+	 *     @OA\Parameter(name="pageSize", in="query", @OA\Schema(type="integer", minimum=1, maximum=1000)),
+	 *     @OA\Parameter(name="thirdparty_id", in="query", @OA\Schema(type="integer")),
+	 *     @OA\Parameter(name="sortfield", in="query", @OA\Schema(type="string", enum={"rowid","ref","date","amount"})),
+	 *     @OA\Parameter(name="sortorder", in="query", @OA\Schema(type="string", enum={"ASC","DESC"})),
+	 *     @OA\Parameter(name="include", in="query", description="Comma separated embeds: invoice, thirdparty", @OA\Schema(type="string")),
+	 *     @OA\Response(response=200, description="Paged payment list",
+	 *         @OA\JsonContent(type="object",
+	 *             @OA\Property(property="data", type="array", @OA\Items(ref="#/components/schemas/Payment")),
+	 *             @OA\Property(property="meta", type="object", @OA\Property(property="paging", ref="#/components/schemas/Paging"))
+	 *         )
+	 *     ),
+	 *     @OA\Response(response=400, description="Bad value for a list parameter", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=403, description="Rights missing", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=503, description="Database error when retrieving the list", @OA\JsonContent(ref="#/components/schemas/Error"))
+	 * )
+	 */
+	public function getPaymentList()
+	{
+		if (!DolibarrApiAccess::$user->hasRight('facture', 'lire')) {
+			throw new RestException(403, 'Insufficient rights');
+		}
+		require_once DOL_DOCUMENT_ROOT.'/compta/paiement/class/paiement.class.php';
+		require_once DOL_DOCUMENT_ROOT.'/compta/facture/class/facture.class.php';
+		require_once DOL_DOCUMENT_ROOT.'/societe/class/societe.class.php';
+		require_once DOL_DOCUMENT_ROOT.'/core/lib/company.lib.php';
+
+		$page = RestplusListQuery::normalizePage(GETPOSTINT('page'));
+		$pageSize = RestplusListQuery::normalizePageSize(GETPOSTINT('pageSize'));
+		$thirdpartyId = GETPOSTINT('thirdparty_id');
+		$sortfield = RestplusListQuery::normalizeSortfield(GETPOST('sortfield', 'nohtml'), self::PAYMENT_SORTFIELDS, 'rowid');
+		$sortorder = RestplusListQuery::normalizeSortorder(GETPOST('sortorder', 'nohtml'));
+		$include = RestplusListQuery::parseInclude(GETPOST('include', 'nohtml'), array('invoice', 'thirdparty'));
+
+		$sql = 'SELECT t.rowid FROM '.$this->db->prefix().'paiement AS t';
+		$sql .= ' WHERE t.entity IN ('.getEntity('invoice').')';
+		if (DolibarrApiAccess::$user->socid > 0) {
+			$sql .= ' AND EXISTS (SELECT 1 FROM '.$this->db->prefix().'paiement_facture pf';
+			$sql .= ' INNER JOIN '.$this->db->prefix().'facture f ON f.rowid = pf.fk_facture';
+			$sql .= ' WHERE pf.fk_paiement = t.rowid AND f.fk_soc = '.((int) DolibarrApiAccess::$user->socid).')';
+		} elseif ($thirdpartyId > 0) {
+			$sql .= ' AND EXISTS (SELECT 1 FROM '.$this->db->prefix().'paiement_facture pf';
+			$sql .= ' INNER JOIN '.$this->db->prefix().'facture f ON f.rowid = pf.fk_facture';
+			$sql .= ' WHERE pf.fk_paiement = t.rowid AND f.fk_soc = '.((int) $thirdpartyId).')';
+		}
+		if (!DolibarrApiAccess::$user->socid && !DolibarrApiAccess::$user->hasRight('societe', 'client', 'voir')) {
+			$sql .= ' AND EXISTS (SELECT 1 FROM '.$this->db->prefix().'paiement_facture pf';
+			$sql .= ' INNER JOIN '.$this->db->prefix().'facture f ON f.rowid = pf.fk_facture';
+			$sql .= ' WHERE pf.fk_paiement = t.rowid AND '.getSalesRepresentativeSqlFilter('f.fk_soc', (int) DolibarrApiAccess::$user->id).')';
+		}
+		$sqlTotals = str_replace('SELECT t.rowid', 'SELECT COUNT(t.rowid) as total', $sql);
+		$sql .= $this->db->order($sortfield, $sortorder);
+		$sql .= $this->db->plimit($pageSize, $pageSize * $page);
+
+		$resql = $this->db->query($sql);
+		if (!$resql) {
+			dol_syslog(__METHOD__.' SQL error when retrieving payment list: '.$this->db->lasterror(), LOG_ERR);
+			throw new RestException(503, 'Error when retrieving payment list');
+		}
+		$payments = array();
+		while ($obj = $this->db->fetch_object($resql)) {
+			$payment = new Paiement($this->db);
+			if ($payment->fetch($obj->rowid) > 0) {
+				$payments[] = $payment;
+			}
+		}
+		$this->db->free($resql);
+
+		$resqlTotals = $this->db->query($sqlTotals);
+		if (!$resqlTotals) {
+			dol_syslog(__METHOD__.' SQL error when counting payment list: '.$this->db->lasterror(), LOG_ERR);
+			throw new RestException(503, 'Error when retrieving payment list');
+		}
+		$totalObj = $this->db->fetch_object($resqlTotals);
+		$total = $totalObj ? (int) $totalObj->total : 0;
+		$this->db->free($resqlTotals);
+
+		$data = array();
+		foreach ($payments as $payment) {
+			$invoice = null;
+			$thirdparty = null;
+			if (in_array('invoice', $include, true) || in_array('thirdparty', $include, true)) {
+				$invoice = $this->fetchPaymentInvoice($payment);
+				if ($invoice !== null && in_array('thirdparty', $include, true)) {
+					$thirdparty = new Societe($this->db);
+					if ($thirdparty->fetch((int) $invoice->socid) <= 0) {
+						$thirdparty = null;
+					}
+				}
+			}
+			$data[] = $this->serializer->serializePayment(
+				$payment,
+				in_array('invoice', $include, true) ? $invoice : null,
+				$thirdparty
+			);
+		}
+
+		return array(
+			'data' => $data,
+			'meta' => array(
+				'paging' => RestplusListQuery::buildPaging(
+					$page,
+					$pageSize,
+					$total,
+					$this->listBaseUrl('v1/payments'),
+					$this->currentListParams(array('thirdparty_id', 'sortfield', 'sortorder', 'include', 'pageSize'))
+				),
+			),
+		);
+	}
+
+	/**
+	 * Get one payment with on demand embeds.
+	 *
+	 * @param int $id Payment rowid
+	 * @return array<string,mixed> Serialized payment
+	 *
+	 * @url GET v1/payments/{id}
+	 *
+	 * @throws RestException 400 Bad include value
+	 * @throws RestException 403 Rights missing or access denied
+	 * @throws RestException 404 Payment not found
+	 *
+	 * @OA\Get(
+	 *     path="/restplus/v1/payments/{id}",
+	 *     summary="Get one payment with on demand embeds",
+	 *     @OA\Parameter(name="id", in="path", required=true, @OA\Schema(type="integer")),
+	 *     @OA\Parameter(name="include", in="query", description="Comma separated embeds: invoice, thirdparty", @OA\Schema(type="string")),
+	 *     @OA\Response(response=200, description="Serialized payment", @OA\JsonContent(ref="#/components/schemas/Payment")),
+	 *     @OA\Response(response=400, description="Bad value for parameter include", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=403, description="Rights missing", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=404, description="Payment not found", @OA\JsonContent(ref="#/components/schemas/Error"))
+	 * )
+	 */
+	public function getPayment($id)
+	{
+		if (!DolibarrApiAccess::$user->hasRight('facture', 'lire')) {
+			throw new RestException(403, 'Insufficient rights');
+		}
+		require_once DOL_DOCUMENT_ROOT.'/compta/paiement/class/paiement.class.php';
+		require_once DOL_DOCUMENT_ROOT.'/societe/class/societe.class.php';
+
+		$payment = new Paiement($this->db);
+		if ($payment->fetch(((int) $id)) <= 0) {
+			throw new RestException(404, 'Payment with id='.((int) $id).' not found');
+		}
+		$include = RestplusListQuery::parseInclude(GETPOST('include', 'nohtml'), array('invoice', 'thirdparty'));
+		$invoice = $this->fetchPaymentInvoice($payment);
+		$thirdparty = null;
+		if ($invoice !== null && in_array('thirdparty', $include, true)) {
+			$thirdparty = new Societe($this->db);
+			if ($thirdparty->fetch((int) $invoice->socid) <= 0) {
+				$thirdparty = null;
+			}
+		}
+		return $this->serializer->serializePayment(
+			$payment,
+			in_array('invoice', $include, true) ? $invoice : null,
+			$thirdparty
+		);
+	}
+
+	/**
+	 * Create a payment linked to an invoice.
+	 *
+	 * @param array $request_data Payment fields
+	 * @return array<string,mixed> Serialized payment
+	 *
+	 * @url POST v1/payments
+	 * @status 201
+	 *
+	 * @throws RestException 400 Validation failed
+	 * @throws RestException 403 Rights missing or invoice access denied
+	 * @throws RestException 404 Invoice not found
+	 * @throws RestException 409 Idempotency key already being processed
+	 * @throws RestException 422 Idempotency key reused with a different payload
+	 *
+	 * @OA\Post(
+	 *     path="/restplus/v1/payments",
+	 *     summary="Create a payment linked to an invoice",
+	 *     @OA\Parameter(name="Idempotency-Key", in="header", @OA\Schema(type="string")),
+	 *     @OA\RequestBody(required=true, @OA\JsonContent(ref="#/components/schemas/PaymentInput")),
+	 *     @OA\Response(response=201, description="Serialized payment", @OA\JsonContent(ref="#/components/schemas/Payment")),
+	 *     @OA\Response(response=400, description="Validation failed", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=403, description="Rights missing", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=404, description="Invoice not found", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=409, description="Idempotency key already being processed", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=422, description="Idempotency key reused with a different payload", @OA\JsonContent(ref="#/components/schemas/Error"))
+	 * )
+	 */
+	public function postPayment($request_data = null)
+	{
+		$this->checkRateLimit();
+		if (!DolibarrApiAccess::$user->hasRight('facture', 'creer')) {
+			throw new RestException(403, 'Insufficient rights');
+		}
+		$data = is_array($request_data) ? $request_data : array();
+		return $this->idempotentPost(self::IDEMPOTENCY_ENDPOINT_PAYMENT, $data, function () use ($data) {
+			return $this->createPayment($data);
+		}, 201);
+	}
+
+	/**
+	 * Build and persist the payment behind postPayment.
+	 *
+	 * @param array<string,mixed> $data Boundary payload
+	 * @return array<string,mixed> Serialized payment
+	 */
+	private function createPayment(array $data): array
+	{
+		require_once DOL_DOCUMENT_ROOT.'/compta/paiement/class/paiement.class.php';
+		require_once DOL_DOCUMENT_ROOT.'/compta/facture/class/facture.class.php';
+
+		$input = RestplusResourceInput::payment();
+		$errors = $input->collectErrors($data);
+		if (!empty($errors)) {
+			throw new RestException(400, 'Validation failed', array('errors' => $errors));
+		}
+		$header = $input->normalizeHeader($data);
+		$invoiceId = (int) $data['invoice_id'];
+		$invoice = new Facture($this->db);
+		if ($invoice->fetch($invoiceId) <= 0) {
+			throw new RestException(404, 'Invoice with id='.$invoiceId.' not found');
+		}
+		if (!DolibarrApi::_checkAccessToResource('facture', $invoice->id)) {
+			throw new RestException(403, 'Access not allowed on invoice for login '.DolibarrApiAccess::$user->login);
+		}
+
+		$amount = (float) $header['amount'];
+		$totalpaid = method_exists($invoice, 'getSommePaiement') ? (float) $invoice->getSommePaiement() : 0.0;
+		$totalcreditnotes = method_exists($invoice, 'getSumCreditNotesUsed') ? (float) $invoice->getSumCreditNotesUsed() : 0.0;
+		$totaldeposits = method_exists($invoice, 'getSumDepositsUsed') ? (float) $invoice->getSumDepositsUsed() : 0.0;
+		$remaining = (float) price2num((float) $invoice->total_ttc - $totalpaid - $totalcreditnotes - $totaldeposits, 'MT');
+		if ($amount > $remaining + 0.0001) {
+			throw new RestException(400, 'Payment higher than remainder to pay ('.$remaining.')');
+		}
+
+		$paymentModeId = (int) $header['payment_mode_id'];
+		$paymentCode = (string) dol_getIdFromCode($this->db, $paymentModeId, 'c_paiement', 'id', 'code', 1);
+		if ($paymentCode === '') {
+			throw new RestException(400, 'Unknown payment_mode_id '.$paymentModeId);
+		}
+		$accountId = isset($header['account_id']) ? (int) $header['account_id'] : 0;
+		if (isModEnabled('bank') && $accountId <= 0) {
+			throw new RestException(400, "Field 'account_id' is mandatory when the bank module is enabled");
+		}
+
+		$payment = new Paiement($this->db);
+		$payment->datepaye = isset($header['date']) ? (int) $header['date'] : dol_now();
+		$payment->amounts = array($invoiceId => $amount);
+		$payment->multicurrency_amounts = array($invoiceId => $amount);
+		$payment->paiementid = $paymentModeId;
+		$payment->paiementcode = $paymentCode;
+		$payment->fk_account = $accountId;
+		$payment->num_payment = isset($header['num_payment']) ? (string) $header['num_payment'] : '';
+		$payment->note_private = isset($header['note_private']) ? (string) $header['note_private'] : '';
+		$payment->ref_ext = isset($header['ref_ext']) ? (string) $header['ref_ext'] : '';
+		$payment->ext_payment_id = isset($header['ext_payment_id']) ? (string) $header['ext_payment_id'] : '';
+		$payment->ext_payment_site = isset($header['ext_payment_site']) ? (string) $header['ext_payment_site'] : '';
+		$closePaid = array_key_exists('close_paid_invoices', $header) ? (int) $header['close_paid_invoices'] : 1;
+
+		$this->db->begin();
+		$paymentId = $payment->create(DolibarrApiAccess::$user, $closePaid);
+		if ($paymentId < 0) {
+			$this->db->rollback();
+			throw new RestException(400, 'Payment error : '.$payment->errorsToString());
+		}
+		if (isModEnabled('bank') && $accountId > 0) {
+			$result = $payment->addPaymentToBank(DolibarrApiAccess::$user, 'payment', '(CustomerInvoicePayment)', $accountId, '', '');
+			if ($result < 0) {
+				$this->db->rollback();
+				throw new RestException(400, 'Add payment to bank error : '.$payment->errorsToString());
+			}
+		}
+		$this->db->commit();
+
+		$payment->fetch($payment->id);
+		$invoice->fetch($invoice->id);
+		return $this->serializer->serializePayment($payment, $invoice);
+	}
+
+	/**
+	 * Update a payment.
+	 *
+	 * @param int $id Payment rowid
+	 * @param array $request_data Partial payment fields
+	 * @return array<string,mixed> Serialized payment
+	 *
+	 * @url PUT v1/payments/{id}
+	 *
+	 * @throws RestException 400 Validation failed
+	 * @throws RestException 403 Rights missing or access denied
+	 * @throws RestException 404 Payment not found
+	 * @throws RestException 500 Update failed
+	 *
+	 * @OA\Put(
+	 *     path="/restplus/v1/payments/{id}",
+	 *     summary="Update a payment date, number, bank account or note",
+	 *     @OA\Parameter(name="id", in="path", required=true, @OA\Schema(type="integer")),
+	 *     @OA\RequestBody(required=true, @OA\JsonContent(ref="#/components/schemas/PaymentUpdateInput")),
+	 *     @OA\Response(response=200, description="Serialized payment", @OA\JsonContent(ref="#/components/schemas/Payment")),
+	 *     @OA\Response(response=400, description="Validation failed", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=403, description="Rights missing", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=404, description="Payment not found", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=500, description="Update failed", @OA\JsonContent(ref="#/components/schemas/Error"))
+	 * )
+	 */
+	public function putPayment($id, $request_data = null)
+	{
+		$this->checkRateLimit();
+		if (!DolibarrApiAccess::$user->hasRight('facture', 'creer')) {
+			throw new RestException(403, 'Insufficient rights');
+		}
+		require_once DOL_DOCUMENT_ROOT.'/compta/paiement/class/paiement.class.php';
+
+		$data = is_array($request_data) ? $request_data : array();
+		$input = RestplusResourceInput::paymentUpdate();
+		$errors = $input->collectUpdateErrors($data);
+		if (!empty($errors)) {
+			throw new RestException(400, 'Validation failed', array('errors' => $errors));
+		}
+		$payment = new Paiement($this->db);
+		if ($payment->fetch(((int) $id)) <= 0) {
+			throw new RestException(404, 'Payment with id='.((int) $id).' not found');
+		}
+		$this->fetchPaymentInvoice($payment);
+		$header = $input->normalizeHeader($data);
+
+		$this->db->begin();
+		if (array_key_exists('date', $header) && $payment->update_date((int) $header['date']) < 0) {
+			$this->db->rollback();
+			throw new RestException(500, 'Error updating payment date: '.$payment->error);
+		}
+		if (array_key_exists('num_payment', $header) && $payment->update_num((string) $header['num_payment']) < 0) {
+			$this->db->rollback();
+			throw new RestException(500, 'Error updating payment number: '.$payment->error);
+		}
+		if (array_key_exists('account_id', $header) && $payment->update_fk_bank((int) $header['account_id']) < 0) {
+			$this->db->rollback();
+			throw new RestException(500, 'Error updating payment bank account: '.$payment->error);
+		}
+		if (array_key_exists('note_private', $header)) {
+			$sql = 'UPDATE '.$this->db->prefix().'paiement SET note = \''.$this->db->escape((string) $header['note_private']).'\'';
+			$sql .= ' WHERE rowid = '.((int) $payment->id);
+			if (!$this->db->query($sql)) {
+				$this->db->rollback();
+				throw new RestException(500, 'Error updating payment note');
+			}
+		}
+		if ($payment->call_trigger('PAYMENT_CUSTOMER_MODIFY', DolibarrApiAccess::$user) < 0) {
+			$this->db->rollback();
+			throw new RestException(500, 'Error updating payment: '.$payment->error);
+		}
+		$this->db->commit();
+
+		$payment->fetch($payment->id);
+		return $this->serializer->serializePayment($payment, $this->fetchPaymentInvoice($payment));
+	}
+
+	/**
+	 * Delete a payment.
+	 *
+	 * @param int $id Payment rowid
+	 * @return array<string,mixed> Identity of the deleted resource
+	 *
+	 * @url DELETE v1/payments/{id}
+	 *
+	 * @throws RestException 403 Rights missing or access denied
+	 * @throws RestException 404 Payment not found
+	 * @throws RestException 409 Payment is linked to a closed invoice
+	 * @throws RestException 500 Deletion failed
+	 *
+	 * @OA\Delete(
+	 *     path="/restplus/v1/payments/{id}",
+	 *     summary="Delete a payment",
+	 *     @OA\Parameter(name="id", in="path", required=true, @OA\Schema(type="integer")),
+	 *     @OA\Response(response=200, description="Identity of the deleted resource", @OA\JsonContent(ref="#/components/schemas/DeleteResult")),
+	 *     @OA\Response(response=403, description="Rights missing", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=404, description="Payment not found", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=409, description="Payment is linked to a closed invoice", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=500, description="Deletion failed", @OA\JsonContent(ref="#/components/schemas/Error"))
+	 * )
+	 */
+	public function deletePayment($id)
+	{
+		$this->checkRateLimit();
+		if (!DolibarrApiAccess::$user->hasRight('facture', 'supprimer')) {
+			throw new RestException(403, 'Insufficient rights');
+		}
+		require_once DOL_DOCUMENT_ROOT.'/compta/paiement/class/paiement.class.php';
+		$payment = new Paiement($this->db);
+		if ($payment->fetch(((int) $id)) <= 0) {
+			throw new RestException(404, 'Payment with id='.((int) $id).' not found');
+		}
+		$this->fetchPaymentInvoice($payment);
+		$result = $payment->delete(DolibarrApiAccess::$user);
+		if ($result < 0) {
+			if ($payment->error === 'ErrorDeletePaymentLinkedToAClosedInvoiceNotPossible') {
+				throw new RestException(409, 'Payment is linked to a closed invoice and cannot be deleted');
+			}
+			throw new RestException(500, 'Error deleting payment', array_merge(array($payment->error), $payment->errors));
+		}
+		return array('id' => (int) $id, 'ref' => $payment->ref, 'deleted' => true);
+	}
+
+	/**
+	 * Send a payment receipt by email.
+	 *
+	 * @param int $id Payment rowid
+	 * @param array $request_data Optional email, subject and body overrides
+	 * @return array<string,mixed> Send result
+	 *
+	 * @url POST v1/payments/{id}/send
+	 *
+	 * @throws RestException 400 No valid recipient email
+	 * @throws RestException 403 Rights missing or access denied
+	 * @throws RestException 404 Payment not found
+	 * @throws RestException 500 Mail send failed
+	 *
+	 * @OA\Post(
+	 *     path="/restplus/v1/payments/{id}/send",
+	 *     @OA\Parameter(name="Idempotency-Key", in="header", @OA\Schema(type="string")),
+	 *     summary="Send a payment receipt by email",
+	 *     @OA\Parameter(name="id", in="path", required=true, @OA\Schema(type="integer")),
+	 *     @OA\RequestBody(required=false, @OA\JsonContent(type="object",
+	 *         @OA\Property(property="email", type="string"),
+	 *         @OA\Property(property="subject", type="string"),
+	 *         @OA\Property(property="body", type="string")
+	 *     )),
+	 *     @OA\Response(response=200, description="Send result", @OA\JsonContent(type="object",
+	 *         @OA\Property(property="id", type="integer"),
+	 *         @OA\Property(property="sent", type="boolean"),
+	 *         @OA\Property(property="to", type="string")
+	 *     )),
+	 *     @OA\Response(response=400, description="No valid recipient email", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=403, description="Rights missing", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=404, description="Payment not found", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=500, description="Mail send failed", @OA\JsonContent(ref="#/components/schemas/Error"))
+	 * )
+	 */
+	public function postPaymentSend($id, $request_data = null)
+	{
+		$this->checkRateLimit();
+		if (!DolibarrApiAccess::$user->hasRight('facture', 'creer')) {
+			throw new RestException(403, 'Insufficient rights');
+		}
+		$data = is_array($request_data) ? $request_data : array();
+		return $this->idempotentPost('v1/payments/'.((int) $id).'/send', $data, function () use ($id, $data) {
+			require_once DOL_DOCUMENT_ROOT.'/compta/paiement/class/paiement.class.php';
+			$payment = new Paiement($this->db);
+			if ($payment->fetch(((int) $id)) <= 0) {
+				throw new RestException(404, 'Payment with id='.((int) $id).' not found');
+			}
+			$invoice = $this->fetchPaymentInvoice($payment);
+			if ($invoice === null) {
+				throw new RestException(404, 'No invoice is linked to this payment');
+			}
+			$thirdparty = $this->fetchAccessibleThirdparty((int) $invoice->socid);
+			$email = isset($data['email']) ? (string) $data['email'] : '';
+			$subject = isset($data['subject']) ? (string) $data['subject'] : 'Payment receipt '.$payment->ref;
+			$body = isset($data['body']) ? (string) $data['body'] : 'Please find the details of your payment.';
+			return $this->sendDocumentByEmail($payment, $thirdparty, 'PAYMENT_CUSTOMER_SENT', $email, $subject, $body);
+		});
+	}
+
+	/**
+	 * Load the categories linked to a product.
+	 *
+	 * @param int $productId Product rowid
+	 * @return array<int,object> Category rows with id and label properties
+	 */
+	private function fetchProductCategories(int $productId): array
+	{
+		$sql = 'SELECT c.rowid AS id, c.label FROM '.$this->db->prefix().'categorie AS c';
+		$sql .= ' INNER JOIN '.$this->db->prefix().'categorie_product AS cp ON cp.fk_categorie = c.rowid';
+		$sql .= ' WHERE cp.fk_product = '.((int) $productId);
+		$sql .= ' ORDER BY c.rowid ASC';
+		$resql = $this->db->query($sql);
+		if (!$resql) {
+			dol_syslog(__METHOD__.' SQL error when fetching product categories: '.$this->db->lasterror(), LOG_ERR);
+			throw new RestException(503, 'Error when retrieving product categories');
+		}
+		$categories = array();
+		while ($obj = $this->db->fetch_object($resql)) {
+			$categories[] = $obj;
+		}
+		$this->db->free($resql);
+		return $categories;
+	}
+
+	/**
+	 * Build the stock summary embedded by include=stock.
+	 *
+	 * @param Product $product Fetched product
+	 * @return array<string,mixed>
+	 */
+	private function productStockSummary(Product $product): array
+	{
+		return array(
+			'stock_reel' => (float) $product->stock_reel,
+			'stock_theorique' => isset($product->stock_theorique) ? (float) $product->stock_theorique : null,
+			'seuil_stock_alerte' => isset($product->seuil_stock_alerte) ? (float) $product->seuil_stock_alerte : null,
+			'desiredstock' => isset($product->desiredstock) ? (float) $product->desiredstock : null,
+			'fk_default_warehouse' => isset($product->fk_default_warehouse) ? (int) $product->fk_default_warehouse : null,
+		);
+	}
+
+	/**
+	 * List products with paging, filtering and on demand embeds.
+	 *
+	 * @return array{data: array<int,array<string,mixed>>, meta: array{paging: array<string,mixed>}}
+	 *
+	 * @url GET v1/products
+	 *
+	 * @throws RestException 400 Bad list parameter
+	 * @throws RestException 403 Rights missing
+	 * @throws RestException 503 Database error when retrieving the list
+	 *
+	 * @OA\Get(
+	 *     path="/restplus/v1/products",
+	 *     summary="List products with paging, filtering and on demand embeds",
+	 *     @OA\Parameter(name="page", in="query", @OA\Schema(type="integer", minimum=0)),
+	 *     @OA\Parameter(name="pageSize", in="query", @OA\Schema(type="integer", minimum=1, maximum=1000)),
+	 *     @OA\Parameter(name="status", in="query", @OA\Schema(type="string", enum={"active","inactive"})),
+	 *     @OA\Parameter(name="sortfield", in="query", @OA\Schema(type="string", enum={"rowid","ref","label","price","date_creation"})),
+	 *     @OA\Parameter(name="sortorder", in="query", @OA\Schema(type="string", enum={"ASC","DESC"})),
+	 *     @OA\Parameter(name="include", in="query", description="Comma separated embeds: category, stock", @OA\Schema(type="string")),
+	 *     @OA\Response(response=200, description="Paged product list",
+	 *         @OA\JsonContent(type="object",
+	 *             @OA\Property(property="data", type="array", @OA\Items(ref="#/components/schemas/Product")),
+	 *             @OA\Property(property="meta", type="object", @OA\Property(property="paging", ref="#/components/schemas/Paging"))
+	 *         )
+	 *     ),
+	 *     @OA\Response(response=400, description="Bad value for a list parameter", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=403, description="Rights missing", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=503, description="Database error when retrieving the list", @OA\JsonContent(ref="#/components/schemas/Error"))
+	 * )
+	 */
+	public function getProductList()
+	{
+		if (!DolibarrApiAccess::$user->hasRight('produit', 'lire')) {
+			throw new RestException(403, 'Insufficient rights');
+		}
+		require_once DOL_DOCUMENT_ROOT.'/product/class/product.class.php';
+
+		$page = RestplusListQuery::normalizePage(GETPOSTINT('page'));
+		$pageSize = RestplusListQuery::normalizePageSize(GETPOSTINT('pageSize'));
+		$status = GETPOST('status', 'nohtml');
+		$sortfield = RestplusListQuery::normalizeSortfield(GETPOST('sortfield', 'nohtml'), self::PRODUCT_SORTFIELDS, 'rowid');
+		$sortorder = RestplusListQuery::normalizeSortorder(GETPOST('sortorder', 'nohtml'));
+		$include = RestplusListQuery::parseInclude(GETPOST('include', 'nohtml'), array('category', 'stock'));
+
+		$sql = 'SELECT t.rowid FROM '.$this->db->prefix().'product AS t';
+		$sql .= ' WHERE t.entity IN ('.getEntity('product').')';
+		$sql .= RestplusListQuery::productStatusSql($status);
+		$sqlTotals = str_replace('SELECT t.rowid', 'SELECT COUNT(t.rowid) as total', $sql);
+		$sql .= $this->db->order($sortfield, $sortorder);
+		$sql .= $this->db->plimit($pageSize, $pageSize * $page);
+
+		$resql = $this->db->query($sql);
+		if (!$resql) {
+			dol_syslog(__METHOD__.' SQL error when retrieving product list: '.$this->db->lasterror(), LOG_ERR);
+			throw new RestException(503, 'Error when retrieving product list');
+		}
+		$data = array();
+		while ($obj = $this->db->fetch_object($resql)) {
+			$product = new Product($this->db);
+			if ($product->fetch($obj->rowid) > 0) {
+				$categories = in_array('category', $include, true) ? $this->fetchProductCategories((int) $product->id) : null;
+				$stock = in_array('stock', $include, true) ? $this->productStockSummary($product) : null;
+				$data[] = $this->serializer->serializeProduct($product, $categories, $stock);
+			}
+		}
+		$this->db->free($resql);
+
+		$resqlTotals = $this->db->query($sqlTotals);
+		if (!$resqlTotals) {
+			dol_syslog(__METHOD__.' SQL error when counting product list: '.$this->db->lasterror(), LOG_ERR);
+			throw new RestException(503, 'Error when retrieving product list');
+		}
+		$totalObj = $this->db->fetch_object($resqlTotals);
+		$total = $totalObj ? (int) $totalObj->total : 0;
+		$this->db->free($resqlTotals);
+
+		return array(
+			'data' => $data,
+			'meta' => array(
+				'paging' => RestplusListQuery::buildPaging(
+					$page,
+					$pageSize,
+					$total,
+					$this->listBaseUrl('v1/products'),
+					$this->currentListParams(array('status', 'sortfield', 'sortorder', 'include', 'pageSize'))
+				),
+			),
+		);
+	}
+
+	/**
+	 * Get one product with on demand embeds.
+	 *
+	 * @param int $id Product rowid
+	 * @return array<string,mixed> Serialized product
+	 *
+	 * @url GET v1/products/{id}
+	 *
+	 * @throws RestException 400 Bad include value
+	 * @throws RestException 403 Rights missing or access denied
+	 * @throws RestException 404 Product not found
+	 *
+	 * @OA\Get(
+	 *     path="/restplus/v1/products/{id}",
+	 *     summary="Get one product with on demand embeds",
+	 *     @OA\Parameter(name="id", in="path", required=true, @OA\Schema(type="integer")),
+	 *     @OA\Parameter(name="include", in="query", description="Comma separated embeds: category, stock", @OA\Schema(type="string")),
+	 *     @OA\Response(response=200, description="Serialized product", @OA\JsonContent(ref="#/components/schemas/Product")),
+	 *     @OA\Response(response=400, description="Bad value for parameter include", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=403, description="Rights missing", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=404, description="Product not found", @OA\JsonContent(ref="#/components/schemas/Error"))
+	 * )
+	 */
+	public function getProduct($id)
+	{
+		if (!DolibarrApiAccess::$user->hasRight('produit', 'lire')) {
+			throw new RestException(403, 'Insufficient rights');
+		}
+		require_once DOL_DOCUMENT_ROOT.'/product/class/product.class.php';
+		$product = new Product($this->db);
+		if ($product->fetch(((int) $id)) <= 0) {
+			throw new RestException(404, 'Product with id='.((int) $id).' not found');
+		}
+		if (!DolibarrApi::_checkAccessToResource('product', $product->id)) {
+			throw new RestException(403, 'Access not allowed on product for login '.DolibarrApiAccess::$user->login);
+		}
+		$include = RestplusListQuery::parseInclude(GETPOST('include', 'nohtml'), array('category', 'stock'));
+		$categories = in_array('category', $include, true) ? $this->fetchProductCategories((int) $product->id) : null;
+		$stock = in_array('stock', $include, true) ? $this->productStockSummary($product) : null;
+		return $this->serializer->serializeProduct($product, $categories, $stock);
+	}
+
+	/**
+	 * Create a product.
+	 *
+	 * @param array $request_data Product fields
+	 * @return array<string,mixed> Serialized product
+	 *
+	 * @url POST v1/products
+	 * @status 201
+	 *
+	 * @throws RestException 400 Validation failed
+	 * @throws RestException 403 Rights missing
+	 * @throws RestException 409 Idempotency key already being processed
+	 * @throws RestException 422 Idempotency key reused with a different payload
+	 * @throws RestException 500 Creation failed
+	 *
+	 * @OA\Post(
+	 *     path="/restplus/v1/products",
+	 *     summary="Create a product",
+	 *     @OA\Parameter(name="Idempotency-Key", in="header", @OA\Schema(type="string")),
+	 *     @OA\RequestBody(required=true, @OA\JsonContent(ref="#/components/schemas/ProductInput")),
+	 *     @OA\Response(response=201, description="Serialized product", @OA\JsonContent(ref="#/components/schemas/Product")),
+	 *     @OA\Response(response=400, description="Validation failed", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=403, description="Rights missing", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=409, description="Idempotency key already being processed", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=422, description="Idempotency key reused with a different payload", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=500, description="Creation failed", @OA\JsonContent(ref="#/components/schemas/Error"))
+	 * )
+	 */
+	public function postProduct($request_data = null)
+	{
+		$this->checkRateLimit();
+		if (!DolibarrApiAccess::$user->hasRight('produit', 'creer')) {
+			throw new RestException(403, 'Insufficient rights');
+		}
+		$data = is_array($request_data) ? $request_data : array();
+		return $this->idempotentPost(self::IDEMPOTENCY_ENDPOINT_PRODUCT, $data, function () use ($data) {
+			return $this->createProduct($data);
+		}, 201);
+	}
+
+	/**
+	 * @param array<string,mixed> $data Validated payload
+	 * @return array<string,mixed>
+	 */
+	private function createProduct(array $data): array
+	{
+		global $conf;
+		require_once DOL_DOCUMENT_ROOT.'/product/class/product.class.php';
+		$input = RestplusResourceInput::product();
+		$errors = $input->collectErrors($data);
+		if (!empty($errors)) {
+			throw new RestException(400, 'Validation failed', array('errors' => $errors));
+		}
+		if (isset($data['entity']) && ((int) $data['entity']) !== ((int) $conf->entity)) {
+			throw new RestException(403, 'Creating with entity='.((int) $data['entity']).' MUST match the entity of your API user');
+		}
+		$product = new Product($this->db);
+		foreach ($input->normalizeHeader($data) as $field => $value) {
+			if ($field === 'caller') {
+				$product->context['caller'] = sanitizeVal((string) $value, 'aZ09');
+				continue;
+			}
+			if ($field === 'entity') {
+				continue;
+			}
+			if ($input->headerType($field) === RestplusInvoiceInput::TYPE_STRING) {
+				$value = $this->_checkValForAPI($field, $value, $product);
+			}
+			$product->$field = $value;
+		}
+		if ($product->create(DolibarrApiAccess::$user) < 0) {
+			throw new RestException(500, 'Error creating product', array_merge(array($product->error), $product->errors));
+		}
+		$product->fetch($product->id);
+		return $this->serializer->serializeProduct($product);
+	}
+
+	/**
+	 * Update a product.
+	 *
+	 * @param int $id Product rowid
+	 * @param array $request_data Partial product fields
+	 * @return array<string,mixed> Serialized product
+	 *
+	 * @url PUT v1/products/{id}
+	 *
+	 * @throws RestException 400 Validation failed
+	 * @throws RestException 403 Rights missing or access denied
+	 * @throws RestException 404 Product not found
+	 * @throws RestException 500 Update failed
+	 *
+	 * @OA\Put(
+	 *     path="/restplus/v1/products/{id}",
+	 *     summary="Update a product",
+	 *     @OA\Parameter(name="id", in="path", required=true, @OA\Schema(type="integer")),
+	 *     @OA\RequestBody(required=true, @OA\JsonContent(ref="#/components/schemas/ProductInput")),
+	 *     @OA\Response(response=200, description="Serialized product", @OA\JsonContent(ref="#/components/schemas/Product")),
+	 *     @OA\Response(response=400, description="Validation failed", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=403, description="Rights missing", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=404, description="Product not found", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=500, description="Update failed", @OA\JsonContent(ref="#/components/schemas/Error"))
+	 * )
+	 */
+	public function putProduct($id, $request_data = null)
+	{
+		global $conf;
+		$this->checkRateLimit();
+		if (!DolibarrApiAccess::$user->hasRight('produit', 'creer')) {
+			throw new RestException(403, 'Insufficient rights');
+		}
+		require_once DOL_DOCUMENT_ROOT.'/product/class/product.class.php';
+
+		$data = is_array($request_data) ? $request_data : array();
+		$input = RestplusResourceInput::product();
+		$errors = $input->collectUpdateErrors($data);
+		if (!empty($errors)) {
+			throw new RestException(400, 'Validation failed', array('errors' => $errors));
+		}
+		$product = new Product($this->db);
+		if ($product->fetch(((int) $id)) <= 0) {
+			throw new RestException(404, 'Product with id='.((int) $id).' not found');
+		}
+		if (!DolibarrApi::_checkAccessToResource('product', $product->id)) {
+			throw new RestException(403, 'Access not allowed on product for login '.DolibarrApiAccess::$user->login);
+		}
+		if (isset($data['entity']) && ((int) $data['entity']) !== ((int) $conf->entity)) {
+			throw new RestException(403, 'Updating with entity='.((int) $data['entity']).' MUST match the entity of your API user');
+		}
+
+		$header = $input->normalizeHeader($data);
+		$priceTouched = false;
+		foreach ($header as $field => $value) {
+			if ($field === 'caller') {
+				$product->context['caller'] = sanitizeVal((string) $value, 'aZ09');
+				continue;
+			}
+			if ($field === 'entity') {
+				continue;
+			}
+			if ($input->headerType($field) === RestplusInvoiceInput::TYPE_STRING) {
+				$value = $this->_checkValForAPI($field, $value, $product);
+			}
+			if (in_array($field, array('price', 'price_ttc', 'price_min', 'price_min_ttc', 'price_base_type', 'tva_tx', 'tva_npr', 'default_vat_code'), true)) {
+				$priceTouched = true;
+			}
+			$product->$field = $value;
+		}
+		if ($product->update($product->id, DolibarrApiAccess::$user) <= 0) {
+			throw new RestException(500, 'Error updating product', array_merge(array($product->error), $product->errors));
+		}
+		if ($priceTouched) {
+			$newprice = $product->price_base_type === 'TTC' ? (float) $product->price_ttc : (float) $product->price;
+			$newpricemin = $product->price_base_type === 'TTC' ? (float) $product->price_min_ttc : (float) $product->price_min;
+			if ($product->updatePrice($newprice, (string) $product->price_base_type, DolibarrApiAccess::$user, (float) $product->tva_tx, $newpricemin, 0, (int) $product->tva_npr, 0, 0, array(), (string) $product->default_vat_code) < 0) {
+				throw new RestException(500, 'Error updating product price', array_merge(array($product->error), $product->errors));
+			}
+		}
+		$product->fetch($product->id);
+		return $this->serializer->serializeProduct($product);
+	}
+
+	/**
+	 * Delete a product.
+	 *
+	 * @param int $id Product rowid
+	 * @return array<string,mixed> Identity of the deleted resource
+	 *
+	 * @url DELETE v1/products/{id}
+	 *
+	 * @throws RestException 403 Rights missing or access denied
+	 * @throws RestException 404 Product not found
+	 * @throws RestException 409 Product is used
+	 * @throws RestException 500 Deletion failed
+	 *
+	 * @OA\Delete(
+	 *     path="/restplus/v1/products/{id}",
+	 *     summary="Delete a product",
+	 *     @OA\Parameter(name="id", in="path", required=true, @OA\Schema(type="integer")),
+	 *     @OA\Response(response=200, description="Identity of the deleted resource", @OA\JsonContent(ref="#/components/schemas/DeleteResult")),
+	 *     @OA\Response(response=403, description="Rights missing", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=404, description="Product not found", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=409, description="Product is used", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=500, description="Deletion failed", @OA\JsonContent(ref="#/components/schemas/Error"))
+	 * )
+	 */
+	public function deleteProduct($id)
+	{
+		$this->checkRateLimit();
+		if (!DolibarrApiAccess::$user->hasRight('produit', 'supprimer')) {
+			throw new RestException(403, 'Insufficient rights');
+		}
+		require_once DOL_DOCUMENT_ROOT.'/product/class/product.class.php';
+		$product = new Product($this->db);
+		if ($product->fetch(((int) $id)) <= 0) {
+			throw new RestException(404, 'Product with id='.((int) $id).' not found');
+		}
+		if (!DolibarrApi::_checkAccessToResource('product', $product->id)) {
+			throw new RestException(403, 'Access not allowed on product for login '.DolibarrApiAccess::$user->login);
+		}
+		global $user;
+		$user = DolibarrApiAccess::$user;
+		$result = $product->delete(DolibarrApiAccess::$user);
+		if ($result == 0) {
+			throw new RestException(409, 'Product is used and cannot be deleted');
+		}
+		if ($result < 0) {
+			throw new RestException(500, 'Error deleting product', array_merge(array($product->error), $product->errors));
+		}
+		return array('id' => (int) $id, 'ref' => $product->ref, 'deleted' => true);
+	}
+
+	/**
+	 * Convert a major unit amount to integer minor units.
+	 *
+	 * @param mixed $value Major units amount
+	 * @return int Integer minor units
+	 */
+	private function toMinorUnits(mixed $value): int
+	{
+		return (int) str_replace('.', '', number_format((float) $value, 2, '.', ''));
+	}
+
+	/**
+	 * Create a thirdparty.
+	 *
+	 * @param array $request_data Thirdparty fields
+	 * @return array<string,mixed> Serialized thirdparty
+	 *
+	 * @url POST v1/thirdparties
+	 * @status 201
+	 *
+	 * @throws RestException 400 Validation failed
+	 * @throws RestException 403 Rights missing
+	 * @throws RestException 409 Idempotency key already being processed
+	 * @throws RestException 422 Idempotency key reused with a different payload
+	 * @throws RestException 500 Creation failed
+	 *
+	 * @OA\Post(
+	 *     path="/restplus/v1/thirdparties",
+	 *     summary="Create a thirdparty",
+	 *     @OA\Parameter(name="Idempotency-Key", in="header", @OA\Schema(type="string")),
+	 *     @OA\RequestBody(required=true, @OA\JsonContent(ref="#/components/schemas/ThirdpartyInput")),
+	 *     @OA\Response(response=201, description="Serialized thirdparty", @OA\JsonContent(ref="#/components/schemas/Thirdparty")),
+	 *     @OA\Response(response=400, description="Validation failed", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=403, description="Rights missing", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=409, description="Idempotency key already being processed", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=422, description="Idempotency key reused with a different payload", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=500, description="Creation failed", @OA\JsonContent(ref="#/components/schemas/Error"))
+	 * )
+	 */
+	public function postThirdparty($request_data = null)
+	{
+		$this->checkRateLimit();
+		if (!DolibarrApiAccess::$user->hasRight('societe', 'creer')) {
+			throw new RestException(403, 'Insufficient rights');
+		}
+		$data = is_array($request_data) ? $request_data : array();
+		return $this->idempotentPost(self::IDEMPOTENCY_ENDPOINT_THIRDPARTY, $data, function () use ($data) {
+			return $this->createThirdparty($data);
+		}, 201);
+	}
+
+	/**
+	 * @param array<string,mixed> $data Validated payload
+	 * @return array<string,mixed>
+	 */
+	private function createThirdparty(array $data): array
+	{
+		global $conf;
+		require_once DOL_DOCUMENT_ROOT.'/societe/class/societe.class.php';
+		$input = RestplusResourceInput::thirdparty();
+		$errors = $input->collectErrors($data);
+		if (!empty($errors)) {
+			throw new RestException(400, 'Validation failed', array('errors' => $errors));
+		}
+		if (isset($data['entity']) && ((int) $data['entity']) !== ((int) $conf->entity)) {
+			throw new RestException(403, 'Creating with entity='.((int) $data['entity']).' MUST match the entity of your API user');
+		}
+		$thirdparty = new Societe($this->db);
+		foreach ($input->normalizeHeader($data) as $field => $value) {
+			if ($field === 'caller') {
+				$thirdparty->context['caller'] = sanitizeVal((string) $value, 'aZ09');
+				continue;
+			}
+			if ($field === 'entity') {
+				continue;
+			}
+			if ($input->headerType($field) === RestplusInvoiceInput::TYPE_STRING) {
+				$value = $this->_checkValForAPI($field, $value, $thirdparty);
+			}
+			$thirdparty->$field = $value;
+			if ($field === 'nom') {
+				// Societe::create reads name first, so both twins must carry the new value.
+				$thirdparty->name = $value;
+			}
+		}
+		if ($thirdparty->create(DolibarrApiAccess::$user) < 0) {
+			throw new RestException(500, 'Error creating thirdparty', array_merge(array($thirdparty->error), $thirdparty->errors));
+		}
+		$thirdparty->fetch($thirdparty->id);
+		return $this->serializer->serializeThirdparty($thirdparty);
+	}
+
+	/**
+	 * Update a thirdparty.
+	 *
+	 * @param int $id Thirdparty rowid
+	 * @param array $request_data Partial thirdparty fields
+	 * @return array<string,mixed> Serialized thirdparty
+	 *
+	 * @url PUT v1/thirdparties/{id}
+	 *
+	 * @throws RestException 400 Validation failed
+	 * @throws RestException 403 Rights missing or access denied
+	 * @throws RestException 404 Thirdparty not found
+	 * @throws RestException 500 Update failed
+	 *
+	 * @OA\Put(
+	 *     path="/restplus/v1/thirdparties/{id}",
+	 *     summary="Update a thirdparty",
+	 *     @OA\Parameter(name="id", in="path", required=true, @OA\Schema(type="integer")),
+	 *     @OA\RequestBody(required=true, @OA\JsonContent(ref="#/components/schemas/ThirdpartyInput")),
+	 *     @OA\Response(response=200, description="Serialized thirdparty", @OA\JsonContent(ref="#/components/schemas/Thirdparty")),
+	 *     @OA\Response(response=400, description="Validation failed", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=403, description="Rights missing", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=404, description="Thirdparty not found", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=500, description="Update failed", @OA\JsonContent(ref="#/components/schemas/Error"))
+	 * )
+	 */
+	public function putThirdparty($id, $request_data = null)
+	{
+		global $conf;
+		$this->checkRateLimit();
+		if (!DolibarrApiAccess::$user->hasRight('societe', 'creer')) {
+			throw new RestException(403, 'Insufficient rights');
+		}
+		require_once DOL_DOCUMENT_ROOT.'/societe/class/societe.class.php';
+
+		$data = is_array($request_data) ? $request_data : array();
+		$input = RestplusResourceInput::thirdparty();
+		$errors = $input->collectUpdateErrors($data);
+		if (!empty($errors)) {
+			throw new RestException(400, 'Validation failed', array('errors' => $errors));
+		}
+		$thirdparty = new Societe($this->db);
+		if ($thirdparty->fetch(((int) $id)) <= 0) {
+			throw new RestException(404, 'Thirdparty with id='.((int) $id).' not found');
+		}
+		if (!DolibarrApi::_checkAccessToResource('societe', $thirdparty->id)) {
+			throw new RestException(403, 'Access not allowed on thirdparty for login '.DolibarrApiAccess::$user->login);
+		}
+		if (isset($data['entity']) && ((int) $data['entity']) !== ((int) $conf->entity)) {
+			throw new RestException(403, 'Updating with entity='.((int) $data['entity']).' MUST match the entity of your API user');
+		}
+		foreach ($input->normalizeHeader($data) as $field => $value) {
+			if ($field === 'caller') {
+				$thirdparty->context['caller'] = sanitizeVal((string) $value, 'aZ09');
+				continue;
+			}
+			if ($field === 'entity') {
+				continue;
+			}
+			if ($input->headerType($field) === RestplusInvoiceInput::TYPE_STRING) {
+				$value = $this->_checkValForAPI($field, $value, $thirdparty);
+			}
+			$thirdparty->$field = $value;
+			if ($field === 'nom') {
+				// Societe::update reads name first, so both twins must carry the new value.
+				$thirdparty->name = $value;
+			}
+		}
+		if ($thirdparty->update($thirdparty->id, DolibarrApiAccess::$user, 1) <= 0) {
+			throw new RestException(500, 'Error updating thirdparty', array_merge(array($thirdparty->error), $thirdparty->errors));
+		}
+		$thirdparty->fetch($thirdparty->id);
+		return $this->serializer->serializeThirdparty($thirdparty);
+	}
+
+	/**
+	 * Delete a thirdparty when it has no invoice or order.
+	 *
+	 * @param int $id Thirdparty rowid
+	 * @return array<string,mixed> Identity of the deleted resource
+	 *
+	 * @url DELETE v1/thirdparties/{id}
+	 *
+	 * @throws RestException 403 Rights missing or access denied
+	 * @throws RestException 404 Thirdparty not found
+	 * @throws RestException 409 Thirdparty has invoices or orders
+	 * @throws RestException 500 Deletion failed
+	 *
+	 * @OA\Delete(
+	 *     path="/restplus/v1/thirdparties/{id}",
+	 *     summary="Delete a thirdparty when it has no invoice or order",
+	 *     @OA\Parameter(name="id", in="path", required=true, @OA\Schema(type="integer")),
+	 *     @OA\Response(response=200, description="Identity of the deleted resource", @OA\JsonContent(ref="#/components/schemas/DeleteResult")),
+	 *     @OA\Response(response=403, description="Rights missing", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=404, description="Thirdparty not found", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=409, description="Thirdparty has invoices or orders", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=500, description="Deletion failed", @OA\JsonContent(ref="#/components/schemas/Error"))
+	 * )
+	 */
+	public function deleteThirdparty($id)
+	{
+		$this->checkRateLimit();
+		if (!DolibarrApiAccess::$user->hasRight('societe', 'supprimer')) {
+			throw new RestException(403, 'Insufficient rights');
+		}
+		require_once DOL_DOCUMENT_ROOT.'/societe/class/societe.class.php';
+		$thirdparty = new Societe($this->db);
+		if ($thirdparty->fetch(((int) $id)) <= 0) {
+			throw new RestException(404, 'Thirdparty with id='.((int) $id).' not found');
+		}
+		if (!DolibarrApi::_checkAccessToResource('societe', $thirdparty->id)) {
+			throw new RestException(403, 'Access not allowed on thirdparty for login '.DolibarrApiAccess::$user->login);
+		}
+		$sql = 'SELECT (SELECT COUNT(rowid) FROM '.$this->db->prefix().'facture WHERE fk_soc = '.((int) $id).')';
+		$sql .= ' + (SELECT COUNT(rowid) FROM '.$this->db->prefix().'commande WHERE fk_soc = '.((int) $id).') AS total';
+		$resql = $this->db->query($sql);
+		if (!$resql) {
+			throw new RestException(503, 'Error when checking thirdparty usage');
+		}
+		$obj = $this->db->fetch_object($resql);
+		$this->db->free($resql);
+		if ($obj && (int) $obj->total > 0) {
+			throw new RestException(409, 'Thirdparty has invoices or orders and cannot be deleted');
+		}
+		if ($thirdparty->delete($thirdparty->id, DolibarrApiAccess::$user, 1) < 0) {
+			throw new RestException(500, 'Error deleting thirdparty', array_merge(array($thirdparty->error), $thirdparty->errors));
+		}
+		return array('id' => (int) $id, 'ref' => (string) $thirdparty->nom, 'deleted' => true);
+	}
+
+	/**
+	 * Get revenue, outstanding amount and invoice count of a thirdparty.
+	 *
+	 * @param int $id Thirdparty rowid
+	 * @return array<string,mixed> Stats with money in integer minor units
+	 *
+	 * @url GET v1/thirdparties/{id}/stats
+	 *
+	 * @throws RestException 403 Rights missing or access denied
+	 * @throws RestException 404 Thirdparty not found
+	 * @throws RestException 503 Database error when computing the stats
+	 *
+	 * @OA\Get(
+	 *     path="/restplus/v1/thirdparties/{id}/stats",
+	 *     summary="Get revenue, outstanding amount and invoice count of a thirdparty",
+	 *     @OA\Parameter(name="id", in="path", required=true, @OA\Schema(type="integer")),
+	 *     @OA\Response(response=200, description="Thirdparty stats", @OA\JsonContent(ref="#/components/schemas/ThirdpartyStats")),
+	 *     @OA\Response(response=403, description="Rights missing", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=404, description="Thirdparty not found", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=503, description="Database error", @OA\JsonContent(ref="#/components/schemas/Error"))
+	 * )
+	 */
+	public function getThirdpartyStats($id)
+	{
+		if (!DolibarrApiAccess::$user->hasRight('societe', 'lire')) {
+			throw new RestException(403, 'Insufficient rights');
+		}
+		require_once DOL_DOCUMENT_ROOT.'/societe/class/societe.class.php';
+		$thirdparty = new Societe($this->db);
+		if ($thirdparty->fetch(((int) $id)) <= 0) {
+			throw new RestException(404, 'Thirdparty with id='.((int) $id).' not found');
+		}
+		if (!DolibarrApi::_checkAccessToResource('societe', $thirdparty->id)) {
+			throw new RestException(403, 'Access not allowed on thirdparty for login '.DolibarrApiAccess::$user->login);
+		}
+
+		$entitySql = getEntity('invoice');
+		$sql = 'SELECT COUNT(rowid) AS invoice_count,';
+		$sql .= ' COALESCE(SUM(CASE WHEN fk_statut IN (1,2) THEN total_ht ELSE 0 END), 0) AS revenue,';
+		$sql .= ' COALESCE(SUM(CASE WHEN fk_statut = 1 THEN total_ttc ELSE 0 END), 0) AS unpaid_total';
+		$sql .= ' FROM '.$this->db->prefix().'facture';
+		$sql .= ' WHERE fk_soc = '.((int) $id).' AND entity IN ('.$entitySql.')';
+		$resql = $this->db->query($sql);
+		if (!$resql) {
+			dol_syslog(__METHOD__.' SQL error when computing thirdparty stats: '.$this->db->lasterror(), LOG_ERR);
+			throw new RestException(503, 'Error when computing thirdparty stats');
+		}
+		$obj = $this->db->fetch_object($resql);
+		$this->db->free($resql);
+
+		$sql = 'SELECT COALESCE(SUM(pf.amount), 0) AS paid';
+		$sql .= ' FROM '.$this->db->prefix().'paiement_facture pf';
+		$sql .= ' INNER JOIN '.$this->db->prefix().'facture f ON f.rowid = pf.fk_facture';
+		$sql .= ' WHERE f.fk_soc = '.((int) $id).' AND f.entity IN ('.$entitySql.') AND f.fk_statut = 1';
+		$resql = $this->db->query($sql);
+		if (!$resql) {
+			dol_syslog(__METHOD__.' SQL error when computing thirdparty payments: '.$this->db->lasterror(), LOG_ERR);
+			throw new RestException(503, 'Error when computing thirdparty stats');
+		}
+		$paidObj = $this->db->fetch_object($resql);
+		$this->db->free($resql);
+
+		$outstanding = (float) ($obj ? $obj->unpaid_total : 0) - (float) ($paidObj ? $paidObj->paid : 0);
+		return array(
+			'thirdparty_id' => (int) $id,
+			'revenue' => $this->toMinorUnits($obj ? $obj->revenue : 0),
+			'outstanding' => $this->toMinorUnits($outstanding),
+			'invoice_count' => $obj ? (int) $obj->invoice_count : 0,
+		);
+	}
+
+	/**
+	 * Clone an invoice as a new draft.
+	 *
+	 * @param int $id Source invoice rowid
+	 * @param array $request_data Optional socid and date overrides
+	 * @return array<string,mixed> Serialized clone
+	 *
+	 * @url POST v1/invoices/{id}/clone
+	 * @status 201
+	 *
+	 * @throws RestException 400 Validation failed
+	 * @throws RestException 403 Rights missing or access denied
+	 * @throws RestException 404 Invoice not found
+	 * @throws RestException 500 Clone failed
+	 *
+	 * @OA\Post(
+	 *     path="/restplus/v1/invoices/{id}/clone",
+	 *     @OA\Parameter(name="Idempotency-Key", in="header", @OA\Schema(type="string")),
+	 *     summary="Clone an invoice as a new draft",
+	 *     @OA\Parameter(name="id", in="path", required=true, @OA\Schema(type="integer")),
+	 *     @OA\RequestBody(required=false, @OA\JsonContent(type="object",
+	 *         @OA\Property(property="socid", type="integer"),
+	 *         @OA\Property(property="date", type="string")
+	 *     )),
+	 *     @OA\Response(response=201, description="Serialized cloned invoice", @OA\JsonContent(ref="#/components/schemas/Invoice")),
+	 *     @OA\Response(response=400, description="Validation failed", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=403, description="Rights missing", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=404, description="Invoice not found", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=500, description="Clone failed", @OA\JsonContent(ref="#/components/schemas/Error"))
+	 * )
+	 */
+	public function postInvoiceClone($id, $request_data = null)
+	{
+		$this->checkRateLimit();
+		if (!DolibarrApiAccess::$user->hasRight('facture', 'creer')) {
+			throw new RestException(403, 'Insufficient rights');
+		}
+		$data = is_array($request_data) ? $request_data : array();
+		return $this->idempotentPost('v1/invoices/'.((int) $id).'/clone', $data, function () use ($id, $data) {
+			require_once DOL_DOCUMENT_ROOT.'/compta/facture/class/facture.class.php';
+			$source = new Facture($this->db);
+			if ($source->fetch(((int) $id)) <= 0) {
+				throw new RestException(404, 'Invoice with id='.((int) $id).' not found');
+			}
+			if (!DolibarrApi::_checkAccessToResource('facture', $source->id)) {
+				throw new RestException(403, 'Access not allowed on invoice for login '.DolibarrApiAccess::$user->login);
+			}
+			$clone = new Facture($this->db);
+			if (isset($data['socid'])) {
+				$this->fetchAccessibleThirdparty((int) $data['socid']);
+				$clone->socid = (int) $data['socid'];
+			}
+			if (isset($data['date'])) {
+				$date = RestplusDateNormalizer::fromInput($data['date']);
+				if ($date === null) {
+					throw new RestException(400, "Field 'date' must be a date");
+				}
+				$clone->date = $date;
+			}
+			$newId = $clone->createFromClone(DolibarrApiAccess::$user, (int) $id);
+			if ($newId < 0) {
+				throw new RestException(500, 'Error cloning invoice', array_merge(array($clone->error), $clone->errors));
+			}
+			$clone->fetch($newId);
+			$clone->getLinesArray();
+			return $this->serializer->serializeInvoice($clone);
+		}, 201);
+	}
+
+	/**
+	 * Validate an invoice.
+	 *
+	 * @param int $id Invoice rowid
+	 * @return array<string,mixed> Serialized invoice
+	 *
+	 * @url POST v1/invoices/{id}/validate
+	 *
+	 * @throws RestException 400 Validation refused
+	 * @throws RestException 403 Rights missing or access denied
+	 * @throws RestException 404 Invoice not found
+	 *
+	 * @OA\Post(
+	 *     path="/restplus/v1/invoices/{id}/validate",
+	 *     @OA\Parameter(name="Idempotency-Key", in="header", @OA\Schema(type="string")),
+	 *     summary="Validate an invoice",
+	 *     @OA\Parameter(name="id", in="path", required=true, @OA\Schema(type="integer")),
+	 *     @OA\Response(response=200, description="Serialized invoice", @OA\JsonContent(ref="#/components/schemas/Invoice")),
+	 *     @OA\Response(response=400, description="Validation refused", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=403, description="Rights missing", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=404, description="Invoice not found", @OA\JsonContent(ref="#/components/schemas/Error"))
+	 * )
+	 */
+	public function postInvoiceValidate($id)
+	{
+		$this->checkRateLimit();
+		if (!DolibarrApiAccess::$user->hasRight('facture', 'creer')) {
+			throw new RestException(403, 'Insufficient rights');
+		}
+		return $this->idempotentPost('v1/invoices/'.((int) $id).'/validate', array(), function () use ($id) {
+			require_once DOL_DOCUMENT_ROOT.'/compta/facture/class/facture.class.php';
+			$invoice = new Facture($this->db);
+			if ($invoice->fetch(((int) $id)) <= 0) {
+				throw new RestException(404, 'Invoice with id='.((int) $id).' not found');
+			}
+			if (!DolibarrApi::_checkAccessToResource('facture', $invoice->id)) {
+				throw new RestException(403, 'Access not allowed on invoice for login '.DolibarrApiAccess::$user->login);
+			}
+			$result = $invoice->validate(DolibarrApiAccess::$user);
+			if ($result < 0) {
+				throw new RestException(400, 'Error validating invoice. '.$invoice->errorsToString());
+			}
+			$invoice->fetch($invoice->id);
+			$invoice->getLinesArray();
+			return $this->serializer->serializeInvoice($invoice);
+		});
+	}
+
+	/**
+	 * Send an invoice by email.
+	 *
+	 * @param int $id Invoice rowid
+	 * @param array $request_data Optional email, subject and body overrides
+	 * @return array<string,mixed> Send result
+	 *
+	 * @url POST v1/invoices/{id}/send
+	 *
+	 * @throws RestException 400 No valid recipient email
+	 * @throws RestException 403 Rights missing or access denied
+	 * @throws RestException 404 Invoice not found
+	 * @throws RestException 500 Mail send failed
+	 *
+	 * @OA\Post(
+	 *     path="/restplus/v1/invoices/{id}/send",
+	 *     @OA\Parameter(name="Idempotency-Key", in="header", @OA\Schema(type="string")),
+	 *     summary="Send an invoice by email",
+	 *     @OA\Parameter(name="id", in="path", required=true, @OA\Schema(type="integer")),
+	 *     @OA\RequestBody(required=false, @OA\JsonContent(type="object",
+	 *         @OA\Property(property="email", type="string"),
+	 *         @OA\Property(property="subject", type="string"),
+	 *         @OA\Property(property="body", type="string")
+	 *     )),
+	 *     @OA\Response(response=200, description="Send result", @OA\JsonContent(type="object",
+	 *         @OA\Property(property="id", type="integer"),
+	 *         @OA\Property(property="sent", type="boolean"),
+	 *         @OA\Property(property="to", type="string")
+	 *     )),
+	 *     @OA\Response(response=400, description="No valid recipient email", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=403, description="Rights missing", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=404, description="Invoice not found", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=500, description="Mail send failed", @OA\JsonContent(ref="#/components/schemas/Error"))
+	 * )
+	 */
+	public function postInvoiceSend($id, $request_data = null)
+	{
+		$this->checkRateLimit();
+		if (!DolibarrApiAccess::$user->hasRight('facture', 'creer')) {
+			throw new RestException(403, 'Insufficient rights');
+		}
+		$data = is_array($request_data) ? $request_data : array();
+		return $this->idempotentPost('v1/invoices/'.((int) $id).'/send', $data, function () use ($id, $data) {
+			require_once DOL_DOCUMENT_ROOT.'/compta/facture/class/facture.class.php';
+			$invoice = new Facture($this->db);
+			if ($invoice->fetch(((int) $id)) <= 0) {
+				throw new RestException(404, 'Invoice with id='.((int) $id).' not found');
+			}
+			if (!DolibarrApi::_checkAccessToResource('facture', $invoice->id)) {
+				throw new RestException(403, 'Access not allowed on invoice for login '.DolibarrApiAccess::$user->login);
+			}
+			$thirdparty = $this->fetchAccessibleThirdparty((int) $invoice->socid);
+			$email = isset($data['email']) ? (string) $data['email'] : '';
+			$subject = isset($data['subject']) ? (string) $data['subject'] : 'Invoice '.$invoice->ref;
+			$body = isset($data['body']) ? (string) $data['body'] : 'Please find the attached invoice.';
+			return $this->sendDocumentByEmail($invoice, $thirdparty, 'BILL_SENTBYMAIL', $email, $subject, $body);
+		});
+	}
+
+	/**
+	 * Set an invoice status.
+	 *
+	 * @param int $id Invoice rowid
+	 * @param array $request_data Status name
+	 * @return array<string,mixed> Serialized invoice
+	 *
+	 * @url POST v1/invoices/{id}/status
+	 *
+	 * @throws RestException 400 Invalid status or transition refused
+	 * @throws RestException 403 Rights missing or access denied
+	 * @throws RestException 404 Invoice not found
+	 * @throws RestException 500 Status change failed
+	 *
+	 * @OA\Post(
+	 *     path="/restplus/v1/invoices/{id}/status",
+	 *     @OA\Parameter(name="Idempotency-Key", in="header", @OA\Schema(type="string")),
+	 *     summary="Set an invoice status",
+	 *     @OA\Parameter(name="id", in="path", required=true, @OA\Schema(type="integer")),
+	 *     @OA\RequestBody(required=true, @OA\JsonContent(type="object",
+	 *         required={"status"},
+	 *         @OA\Property(property="status", type="string", enum={"draft","validated","paid","cancelled","unpaid"})
+	 *     )),
+	 *     @OA\Response(response=200, description="Serialized invoice", @OA\JsonContent(ref="#/components/schemas/Invoice")),
+	 *     @OA\Response(response=400, description="Invalid status or transition refused", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=403, description="Rights missing", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=404, description="Invoice not found", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=500, description="Status change failed", @OA\JsonContent(ref="#/components/schemas/Error"))
+	 * )
+	 */
+	public function postInvoiceStatus($id, $request_data = null)
+	{
+		$this->checkRateLimit();
+		if (!DolibarrApiAccess::$user->hasRight('facture', 'creer')) {
+			throw new RestException(403, 'Insufficient rights');
+		}
+		$data = is_array($request_data) ? $request_data : array();
+		$status = isset($data['status']) ? strtolower(trim((string) $data['status'])) : '';
+		$allowed = array('draft', 'validated', 'paid', 'cancelled', 'unpaid');
+		if (!in_array($status, $allowed, true)) {
+			throw new RestException(400, "Field 'status' must be one of: ".implode(', ', $allowed));
+		}
+		return $this->idempotentPost('v1/invoices/'.((int) $id).'/status', $data, function () use ($id, $status) {
+			require_once DOL_DOCUMENT_ROOT.'/compta/facture/class/facture.class.php';
+			$invoice = new Facture($this->db);
+			if ($invoice->fetch(((int) $id)) <= 0) {
+				throw new RestException(404, 'Invoice with id='.((int) $id).' not found');
+			}
+			if (!DolibarrApi::_checkAccessToResource('facture', $invoice->id)) {
+				throw new RestException(403, 'Access not allowed on invoice for login '.DolibarrApiAccess::$user->login);
+			}
+			$user = DolibarrApiAccess::$user;
+			switch ($status) {
+				case 'paid':
+					$result = $invoice->setPaid($user);
+					break;
+				case 'cancelled':
+					$result = $invoice->setCanceled($user);
+					break;
+				case 'draft':
+					$result = $invoice->setDraft($user);
+					break;
+				case 'validated':
+					$result = $invoice->validate($user);
+					break;
+				default:
+					$result = $invoice->setUnpaid($user);
+					break;
+			}
+			if ($result < 0) {
+				throw new RestException(400, 'Error changing invoice status. '.$invoice->errorsToString());
+			}
+			$invoice->fetch($invoice->id);
+			$invoice->getLinesArray();
+			return $this->serializer->serializeInvoice($invoice);
+		});
+	}
+
+	/**
+	 * Convert an invoice to a proposal.
+	 *
+	 * @param int $id Invoice rowid
+	 * @return array<string,mixed> Serialized proposal
+	 *
+	 * @url POST v1/invoices/{id}/convert-to-estimate
+	 * @status 201
+	 *
+	 * @throws RestException 403 Rights missing or access denied
+	 * @throws RestException 404 Invoice not found
+	 * @throws RestException 500 Conversion failed
+	 *
+	 * @OA\Post(
+	 *     path="/restplus/v1/invoices/{id}/convert-to-estimate",
+	 *     @OA\Parameter(name="Idempotency-Key", in="header", @OA\Schema(type="string")),
+	 *     summary="Convert an invoice to a proposal",
+	 *     @OA\Parameter(name="id", in="path", required=true, @OA\Schema(type="integer")),
+	 *     @OA\Response(response=201, description="Serialized proposal", @OA\JsonContent(ref="#/components/schemas/Proposal")),
+	 *     @OA\Response(response=403, description="Rights missing", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=404, description="Invoice not found", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=500, description="Conversion failed", @OA\JsonContent(ref="#/components/schemas/Error"))
+	 * )
+	 */
+	public function postInvoiceConvertToEstimate($id)
+	{
+		$this->checkRateLimit();
+		if (!DolibarrApiAccess::$user->hasRight('facture', 'lire') || !DolibarrApiAccess::$user->hasRight('propal', 'creer')) {
+			throw new RestException(403, 'Insufficient rights');
+		}
+		return $this->idempotentPost('v1/invoices/'.((int) $id).'/convert-to-estimate', array(), function () use ($id) {
+			require_once DOL_DOCUMENT_ROOT.'/compta/facture/class/facture.class.php';
+			require_once DOL_DOCUMENT_ROOT.'/comm/propal/class/propal.class.php';
+			$invoice = new Facture($this->db);
+			if ($invoice->fetch(((int) $id)) <= 0) {
+				throw new RestException(404, 'Invoice with id='.((int) $id).' not found');
+			}
+			if (!DolibarrApi::_checkAccessToResource('facture', $invoice->id)) {
+				throw new RestException(403, 'Access not allowed on invoice for login '.DolibarrApiAccess::$user->login);
+			}
+			$invoice->getLinesArray();
+
+			$proposal = new Propal($this->db);
+			$proposal->socid = (int) $invoice->socid;
+			$proposal->date = !empty($invoice->date) ? $invoice->date : dol_now();
+			$proposal->datep = $proposal->date;
+			$proposal->ref_client = (string) $invoice->ref_client;
+			$proposal->note_public = (string) $invoice->note_public;
+			$proposal->fk_project = (int) $invoice->fk_project;
+			$proposal->cond_reglement_id = (int) $invoice->cond_reglement_id;
+			$proposal->mode_reglement_id = (int) $invoice->mode_reglement_id;
+			$proposal->multicurrency_code = (string) $invoice->multicurrency_code;
+			$proposal->multicurrency_tx = (float) $invoice->multicurrency_tx;
+			$proposal->context['caller'] = 'restplus';
+
+			$this->db->begin();
+			if ($proposal->create(DolibarrApiAccess::$user) < 0) {
+				$this->db->rollback();
+				throw new RestException(500, 'Error creating proposal', array_merge(array($proposal->error), $proposal->errors));
+			}
+			foreach ((array) $invoice->lines as $index => $line) {
+				$lineData = array(
+					'desc' => (string) $line->desc,
+					'label' => isset($line->label) ? (string) $line->label : '',
+					'subprice' => (float) $line->subprice,
+					'qty' => (float) $line->qty,
+					'tva_tx' => (float) $line->tva_tx,
+					'localtax1_tx' => (float) $line->localtax1_tx,
+					'localtax2_tx' => (float) $line->localtax2_tx,
+					'fk_product' => (int) $line->fk_product,
+					'remise_percent' => (float) $line->remise_percent,
+					'date_start' => $line->date_start,
+					'date_end' => $line->date_end,
+					'info_bits' => (int) $line->info_bits,
+					'product_type' => (int) $line->product_type,
+					'rang' => (int) $line->rang,
+					'special_code' => (int) $line->special_code,
+					'fk_parent_line' => (int) $line->fk_parent_line,
+					'fk_fournprice' => (int) $line->fk_fournprice,
+					'pa_ht' => (float) $line->pa_ht,
+					'array_options' => isset($line->array_options) ? $line->array_options : array(),
+					'fk_unit' => isset($line->fk_unit) ? $line->fk_unit : null,
+				);
+				if ($this->addProposalLine($proposal, $lineData) < 0) {
+					$this->db->rollback();
+					throw new RestException(500, 'Error copying line '.$index.' to proposal', array_merge(array($proposal->error), $proposal->errors));
+				}
+			}
+			$this->db->commit();
+			$proposal->fetch($proposal->id);
+			$proposal->fetch_lines();
+			return $this->serializer->serializeProposal($proposal);
+		}, 201);
+	}
+
+	/**
+	 * Register a payment on an invoice.
+	 *
+	 * @param int $id Invoice rowid
+	 * @param array $request_data Payment fields
+	 * @return array<string,mixed> Serialized payment
+	 *
+	 * @url POST v1/invoices/{id}/register-payment
+	 * @status 201
+	 *
+	 * @throws RestException 400 Validation failed
+	 * @throws RestException 403 Rights missing or access denied
+	 * @throws RestException 404 Invoice not found
+	 * @throws RestException 409 Idempotency key already being processed
+	 * @throws RestException 422 Idempotency key reused with a different payload
+	 *
+	 * @OA\Post(
+	 *     path="/restplus/v1/invoices/{id}/register-payment",
+	 *     @OA\Parameter(name="Idempotency-Key", in="header", @OA\Schema(type="string")),
+	 *     summary="Register a payment on an invoice",
+	 *     @OA\Parameter(name="id", in="path", required=true, @OA\Schema(type="integer")),
+	 *     @OA\RequestBody(required=true, @OA\JsonContent(ref="#/components/schemas/PaymentInput")),
+	 *     @OA\Response(response=201, description="Serialized payment", @OA\JsonContent(ref="#/components/schemas/Payment")),
+	 *     @OA\Response(response=400, description="Validation failed", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=403, description="Rights missing", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=404, description="Invoice not found", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=409, description="Idempotency key already being processed", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=422, description="Idempotency key reused with a different payload", @OA\JsonContent(ref="#/components/schemas/Error"))
+	 * )
+	 */
+	public function postInvoiceRegisterPayment($id, $request_data = null)
+	{
+		$this->checkRateLimit();
+		if (!DolibarrApiAccess::$user->hasRight('facture', 'creer')) {
+			throw new RestException(403, 'Insufficient rights');
+		}
+		$data = is_array($request_data) ? $request_data : array();
+		$data['invoice_id'] = (int) $id;
+		return $this->idempotentPost('v1/invoices/'.((int) $id).'/register-payment', $data, function () use ($data) {
+			return $this->createPayment($data);
+		}, 201);
+	}
+
+	/**
+	 * List expense reports with paging, filtering and on demand embeds.
+	 *
+	 * @return array{data: array<int,array<string,mixed>>, meta: array{paging: array<string,mixed>}}
+	 *
+	 * @url GET v1/expenses
+	 *
+	 * @throws RestException 400 Bad list parameter
+	 * @throws RestException 403 Rights missing
+	 * @throws RestException 503 Database error when retrieving the list
+	 *
+	 * @OA\Get(
+	 *     path="/restplus/v1/expenses",
+	 *     summary="List expense reports with paging, filtering and on demand embeds",
+	 *     @OA\Parameter(name="page", in="query", @OA\Schema(type="integer", minimum=0)),
+	 *     @OA\Parameter(name="pageSize", in="query", @OA\Schema(type="integer", minimum=1, maximum=1000)),
+	 *     @OA\Parameter(name="status", in="query", @OA\Schema(type="string", enum={"draft","validated","approved","paid","refused","canceled"})),
+	 *     @OA\Parameter(name="sortfield", in="query", @OA\Schema(type="string", enum={"rowid","ref","date_debut","total_ttc"})),
+	 *     @OA\Parameter(name="sortorder", in="query", @OA\Schema(type="string", enum={"ASC","DESC"})),
+	 *     @OA\Parameter(name="include", in="query", description="Comma separated embeds: lines, thirdparty", @OA\Schema(type="string")),
+	 *     @OA\Response(response=200, description="Paged expense report list",
+	 *         @OA\JsonContent(type="object",
+	 *             @OA\Property(property="data", type="array", @OA\Items(ref="#/components/schemas/Expense")),
+	 *             @OA\Property(property="meta", type="object", @OA\Property(property="paging", ref="#/components/schemas/Paging"))
+	 *         )
+	 *     ),
+	 *     @OA\Response(response=400, description="Bad value for a list parameter", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=403, description="Rights missing", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=503, description="Database error when retrieving the list", @OA\JsonContent(ref="#/components/schemas/Error"))
+	 * )
+	 */
+	public function getExpenseList()
+	{
+		if (!DolibarrApiAccess::$user->hasRight('expensereport', 'lire')) {
+			throw new RestException(403, 'Insufficient rights');
+		}
+		require_once DOL_DOCUMENT_ROOT.'/expensereport/class/expensereport.class.php';
+
+		$page = RestplusListQuery::normalizePage(GETPOSTINT('page'));
+		$pageSize = RestplusListQuery::normalizePageSize(GETPOSTINT('pageSize'));
+		$status = GETPOST('status', 'nohtml');
+		$sortfield = RestplusListQuery::normalizeSortfield(GETPOST('sortfield', 'nohtml'), self::EXPENSE_SORTFIELDS, 'rowid');
+		$sortorder = RestplusListQuery::normalizeSortorder(GETPOST('sortorder', 'nohtml'));
+		$include = RestplusListQuery::parseInclude(GETPOST('include', 'nohtml'), array('lines', 'thirdparty'));
+
+		$sql = 'SELECT t.rowid FROM '.$this->db->prefix().'expensereport AS t';
+		$sql .= ' WHERE t.entity IN ('.getEntity('expensereport').')';
+		$sql .= RestplusListQuery::expenseStatusSql($status);
+		$sqlTotals = str_replace('SELECT t.rowid', 'SELECT COUNT(t.rowid) as total', $sql);
+		$sql .= $this->db->order($sortfield, $sortorder);
+		$sql .= $this->db->plimit($pageSize, $pageSize * $page);
+
+		$resql = $this->db->query($sql);
+		if (!$resql) {
+			dol_syslog(__METHOD__.' SQL error when retrieving expense list: '.$this->db->lasterror(), LOG_ERR);
+			throw new RestException(503, 'Error when retrieving expense list');
+		}
+		$data = array();
+		while ($obj = $this->db->fetch_object($resql)) {
+			$expense = new ExpenseReport($this->db);
+			if ($expense->fetch($obj->rowid) > 0) {
+				if (!in_array('lines', $include, true)) {
+					unset($expense->lines);
+				}
+				$thirdparty = null;
+				if (in_array('thirdparty', $include, true) && isset($expense->socid) && (int) $expense->socid > 0) {
+					$thirdparty = new Societe($this->db);
+					if ($thirdparty->fetch((int) $expense->socid) <= 0) {
+						$thirdparty = null;
+					}
+				}
+				$data[] = $this->serializer->serializeExpense($expense, $thirdparty);
+			}
+		}
+		$this->db->free($resql);
+
+		$resqlTotals = $this->db->query($sqlTotals);
+		if (!$resqlTotals) {
+			dol_syslog(__METHOD__.' SQL error when counting expense list: '.$this->db->lasterror(), LOG_ERR);
+			throw new RestException(503, 'Error when retrieving expense list');
+		}
+		$totalObj = $this->db->fetch_object($resqlTotals);
+		$total = $totalObj ? (int) $totalObj->total : 0;
+		$this->db->free($resqlTotals);
+
+		return array(
+			'data' => $data,
+			'meta' => array(
+				'paging' => RestplusListQuery::buildPaging(
+					$page,
+					$pageSize,
+					$total,
+					$this->listBaseUrl('v1/expenses'),
+					$this->currentListParams(array('status', 'sortfield', 'sortorder', 'include', 'pageSize'))
+				),
+			),
+		);
+	}
+
+	/**
+	 * Get one expense report with on demand embeds.
+	 *
+	 * @param int $id Expense report rowid
+	 * @return array<string,mixed> Serialized expense report
+	 *
+	 * @url GET v1/expenses/{id}
+	 *
+	 * @throws RestException 400 Bad include value
+	 * @throws RestException 403 Rights missing or access denied
+	 * @throws RestException 404 Expense report not found
+	 *
+	 * @OA\Get(
+	 *     path="/restplus/v1/expenses/{id}",
+	 *     summary="Get one expense report with on demand embeds",
+	 *     @OA\Parameter(name="id", in="path", required=true, @OA\Schema(type="integer")),
+	 *     @OA\Parameter(name="include", in="query", description="Comma separated embeds: lines, thirdparty", @OA\Schema(type="string")),
+	 *     @OA\Response(response=200, description="Serialized expense report", @OA\JsonContent(ref="#/components/schemas/Expense")),
+	 *     @OA\Response(response=400, description="Bad value for parameter include", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=403, description="Rights missing", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=404, description="Expense report not found", @OA\JsonContent(ref="#/components/schemas/Error"))
+	 * )
+	 */
+	public function getExpense($id)
+	{
+		if (!DolibarrApiAccess::$user->hasRight('expensereport', 'lire')) {
+			throw new RestException(403, 'Insufficient rights');
+		}
+		require_once DOL_DOCUMENT_ROOT.'/expensereport/class/expensereport.class.php';
+		require_once DOL_DOCUMENT_ROOT.'/societe/class/societe.class.php';
+		$expense = new ExpenseReport($this->db);
+		if ($expense->fetch(((int) $id)) <= 0) {
+			throw new RestException(404, 'Expense report with id='.((int) $id).' not found');
+		}
+		if (!DolibarrApi::_checkAccessToResource('expensereport', $expense->id)) {
+			throw new RestException(403, 'Access not allowed on expense report for login '.DolibarrApiAccess::$user->login);
+		}
+		$include = RestplusListQuery::parseInclude(GETPOST('include', 'nohtml'), array('lines', 'thirdparty'));
+		if (!in_array('lines', $include, true)) {
+			unset($expense->lines);
+		}
+		$thirdparty = null;
+		if (in_array('thirdparty', $include, true) && isset($expense->socid) && (int) $expense->socid > 0) {
+			$thirdparty = new Societe($this->db);
+			if ($thirdparty->fetch((int) $expense->socid) <= 0) {
+				$thirdparty = null;
+			}
+		}
+		return $this->serializer->serializeExpense($expense, $thirdparty);
+	}
+
+	/**
+	 * Create an expense report with its lines in one call.
+	 *
+	 * @param array $request_data Header fields plus an optional lines array
+	 * @return array<string,mixed> Serialized expense report
+	 *
+	 * @url POST v1/expenses
+	 * @status 201
+	 *
+	 * @throws RestException 400 Validation failed
+	 * @throws RestException 403 Rights missing or user hierarchy denied
+	 * @throws RestException 409 Idempotency key already being processed
+	 * @throws RestException 422 Idempotency key reused with a different payload
+	 * @throws RestException 500 Creation failed
+	 *
+	 * @OA\Post(
+	 *     path="/restplus/v1/expenses",
+	 *     summary="Create an expense report with its lines in one call",
+	 *     @OA\Parameter(name="Idempotency-Key", in="header", @OA\Schema(type="string")),
+	 *     @OA\RequestBody(required=true, @OA\JsonContent(ref="#/components/schemas/ExpenseInput")),
+	 *     @OA\Response(response=201, description="Serialized expense report", @OA\JsonContent(ref="#/components/schemas/Expense")),
+	 *     @OA\Response(response=400, description="Validation failed", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=403, description="Rights missing", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=409, description="Idempotency key already being processed", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=422, description="Idempotency key reused with a different payload", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=500, description="Creation failed", @OA\JsonContent(ref="#/components/schemas/Error"))
+	 * )
+	 */
+	public function postExpense($request_data = null)
+	{
+		$this->checkRateLimit();
+		if (!DolibarrApiAccess::$user->hasRight('expensereport', 'creer')) {
+			throw new RestException(403, 'Insufficient rights');
+		}
+		$data = is_array($request_data) ? $request_data : array();
+		return $this->idempotentPost(self::IDEMPOTENCY_ENDPOINT_EXPENSE, $data, function () use ($data) {
+			return $this->createExpense($data);
+		}, 201);
+	}
+
+	/**
+	 * @param array<string,mixed> $data Validated payload
+	 * @return array<string,mixed>
+	 */
+	private function createExpense(array $data): array
+	{
+		global $conf;
+		require_once DOL_DOCUMENT_ROOT.'/expensereport/class/expensereport.class.php';
+		$input = RestplusResourceInput::expense();
+		$errors = $input->collectErrors($data);
+		if (!empty($errors)) {
+			throw new RestException(400, 'Validation failed', array('errors' => $errors));
+		}
+		if (isset($data['entity']) && ((int) $data['entity']) !== ((int) $conf->entity)) {
+			throw new RestException(403, 'Creating with entity='.((int) $data['entity']).' MUST match the entity of your API user');
+		}
+		$header = $input->normalizeHeader($data);
+		$userId = isset($header['fk_user_author']) ? (int) $header['fk_user_author'] : (int) DolibarrApiAccess::$user->id;
+		if ($userId !== (int) DolibarrApiAccess::$user->id
+			&& (!getDolGlobalString('MAIN_USE_ADVANCED_PERMS') || !DolibarrApiAccess::$user->hasRight('expensereport', 'writeall_advance'))
+			&& !in_array($userId, (array) DolibarrApiAccess::$user->getAllChildIds(1), true)) {
+			throw new RestException(403, 'User '.$userId.' is not in the hierarchy of login '.DolibarrApiAccess::$user->login);
+		}
+
+		$expense = new ExpenseReport($this->db);
+		foreach ($header as $field => $value) {
+			if ($field === 'caller') {
+				$expense->context['caller'] = sanitizeVal((string) $value, 'aZ09');
+				continue;
+			}
+			if ($field === 'entity') {
+				continue;
+			}
+			if ($input->headerType($field) === RestplusInvoiceInput::TYPE_STRING) {
+				$value = $this->_checkValForAPI($field, $value, $expense);
+			}
+			$expense->$field = $value;
+		}
+		$expense->fk_user_author = $userId;
+		if (empty($expense->date_debut)) {
+			$expense->date_debut = dol_now();
+		}
+		if (empty($expense->date_fin)) {
+			$expense->date_fin = $expense->date_debut;
+		}
+
+		$this->db->begin();
+		if ($expense->create(DolibarrApiAccess::$user) < 0) {
+			$this->db->rollback();
+			throw new RestException(500, 'Error creating expense report', array_merge(array($expense->error), $expense->errors));
+		}
+		$lines = isset($data['lines']) && is_array($data['lines']) ? $data['lines'] : array();
+		foreach ($lines as $index => $lineData) {
+			if (!is_array($lineData) || $this->addExpenseLine($expense, $input->normalizeLine($lineData)) < 0) {
+				$this->db->rollback();
+				throw new RestException(400, 'Unable to insert line '.$index.'. '.$expense->errorsToString());
+			}
+		}
+		$this->db->commit();
+
+		$expense->fetch($expense->id);
+		return $this->serializer->serializeExpense($expense);
+	}
+
+	/**
+	 * Add one validated line to a draft expense report.
+	 *
+	 * @param ExpenseReport $expense Expense report being built
+	 * @param array<string,mixed> $line Normalized line values
+	 * @return int Line id or negative value on failure
+	 */
+	private function addExpenseLine(ExpenseReport $expense, array $line): int
+	{
+		$qty = isset($line['qty']) ? $line['qty'] : 0;
+		$up = isset($line['up']) ? $line['up'] : (isset($line['value_unit']) ? $line['value_unit'] : 0);
+		$fkTypeFees = isset($line['fk_c_type_fees']) ? (int) $line['fk_c_type_fees'] : 0;
+		$vatrate = isset($line['vatrate']) ? $line['vatrate'] : 0;
+		$date = isset($line['date']) ? (int) $line['date'] : '';
+		$comments = sanitizeVal(isset($line['comments']) ? (string) $line['comments'] : '', 'restricthtml');
+		$fkProject = isset($line['fk_project']) ? (int) $line['fk_project'] : 0;
+		$fkTaxCat = isset($line['fk_c_exp_tax_cat']) ? (int) $line['fk_c_exp_tax_cat'] : 0;
+		$type = isset($line['type']) ? (int) $line['type'] : 0;
+		$fkEcmFiles = isset($line['fk_ecm_files']) ? (int) $line['fk_ecm_files'] : 0;
+		return $expense->addline($qty, $up, $fkTypeFees, $vatrate, $date, $comments, $fkProject, $fkTaxCat, $type, $fkEcmFiles);
+	}
+
+	/**
+	 * Update an expense report header and optionally replace its lines.
+	 *
+	 * @param int $id Expense report rowid
+	 * @param array $request_data Partial header and optional lines
+	 * @return array<string,mixed> Serialized expense report
+	 *
+	 * @url PUT v1/expenses/{id}
+	 *
+	 * @throws RestException 400 Validation failed
+	 * @throws RestException 403 Rights missing or access denied
+	 * @throws RestException 404 Expense report not found
+	 * @throws RestException 409 Expense report is not draft or refused
+	 * @throws RestException 500 Update failed
+	 *
+	 * @OA\Put(
+	 *     path="/restplus/v1/expenses/{id}",
+	 *     summary="Update an expense report header and optionally replace its lines",
+	 *     @OA\Parameter(name="id", in="path", required=true, @OA\Schema(type="integer")),
+	 *     @OA\RequestBody(required=true, @OA\JsonContent(ref="#/components/schemas/ExpenseInput")),
+	 *     @OA\Response(response=200, description="Serialized expense report", @OA\JsonContent(ref="#/components/schemas/Expense")),
+	 *     @OA\Response(response=400, description="Validation failed", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=403, description="Rights missing", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=404, description="Expense report not found", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=409, description="Expense report is not draft or refused", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=500, description="Update failed", @OA\JsonContent(ref="#/components/schemas/Error"))
+	 * )
+	 */
+	public function putExpense($id, $request_data = null)
+	{
+		global $conf;
+		$this->checkRateLimit();
+		if (!DolibarrApiAccess::$user->hasRight('expensereport', 'creer')) {
+			throw new RestException(403, 'Insufficient rights');
+		}
+		require_once DOL_DOCUMENT_ROOT.'/expensereport/class/expensereport.class.php';
+		$data = is_array($request_data) ? $request_data : array();
+		$input = RestplusResourceInput::expense();
+		$errors = $input->collectUpdateErrors($data);
+		if (!empty($errors)) {
+			throw new RestException(400, 'Validation failed', array('errors' => $errors));
+		}
+		$expense = new ExpenseReport($this->db);
+		if ($expense->fetch(((int) $id)) <= 0) {
+			throw new RestException(404, 'Expense report with id='.((int) $id).' not found');
+		}
+		if (!DolibarrApi::_checkAccessToResource('expensereport', $expense->id)) {
+			throw new RestException(403, 'Access not allowed on expense report for login '.DolibarrApiAccess::$user->login);
+		}
+		if (!in_array((int) $expense->status, array(ExpenseReport::STATUS_DRAFT, ExpenseReport::STATUS_REFUSED), true)) {
+			throw new RestException(409, 'Only a draft or refused expense report can be updated');
+		}
+		if (isset($data['entity']) && ((int) $data['entity']) !== ((int) $conf->entity)) {
+			throw new RestException(403, 'Updating with entity='.((int) $data['entity']).' MUST match the entity of your API user');
+		}
+
+		$header = $input->normalizeHeader($data);
+		foreach ($header as $field => $value) {
+			if ($field === 'caller') {
+				$expense->context['caller'] = sanitizeVal((string) $value, 'aZ09');
+				continue;
+			}
+			if ($field === 'entity') {
+				continue;
+			}
+			if ($input->headerType($field) === RestplusInvoiceInput::TYPE_STRING) {
+				$value = $this->_checkValForAPI($field, $value, $expense);
+			}
+			$expense->$field = $value;
+		}
+
+		$this->db->begin();
+		if ($expense->update(DolibarrApiAccess::$user, 1) <= 0) {
+			$this->db->rollback();
+			throw new RestException(500, 'Error updating expense report', array_merge(array($expense->error), $expense->errors));
+		}
+		if (array_key_exists('lines', $data) && is_array($data['lines'])) {
+			$expense->fetch_lines();
+			foreach ((array) $expense->lines as $oldLine) {
+				$lineId = isset($oldLine->id) ? (int) $oldLine->id : (int) $oldLine->rowid;
+				if ($expense->deleteLine($lineId, DolibarrApiAccess::$user, 1) < 0) {
+					$this->db->rollback();
+					throw new RestException(500, 'Error updating expense report lines', array_merge(array($expense->error), $expense->errors));
+				}
+			}
+			foreach ($data['lines'] as $index => $lineData) {
+				if (!is_array($lineData) || $this->addExpenseLine($expense, $input->normalizeLine($lineData)) < 0) {
+					$this->db->rollback();
+					throw new RestException(400, 'Unable to insert line '.$index.'. '.$expense->errorsToString());
+				}
+			}
+		}
+		$expense->fetch($expense->id);
+		if ($expense->call_trigger('EXPENSE_REPORT_MODIFY', DolibarrApiAccess::$user) < 0) {
+			$this->db->rollback();
+			throw new RestException(500, 'Error updating expense report', array_merge(array($expense->error), $expense->errors));
+		}
+		$this->db->commit();
+
+		$expense->fetch($expense->id);
+		return $this->serializer->serializeExpense($expense);
+	}
+
+	/**
+	 * Delete a draft expense report.
+	 *
+	 * @param int $id Expense report rowid
+	 * @return array<string,mixed> Identity of the deleted resource
+	 *
+	 * @url DELETE v1/expenses/{id}
+	 *
+	 * @throws RestException 403 Rights missing or access denied
+	 * @throws RestException 404 Expense report not found
+	 * @throws RestException 409 Expense report is not a draft
+	 * @throws RestException 500 Deletion failed
+	 *
+	 * @OA\Delete(
+	 *     path="/restplus/v1/expenses/{id}",
+	 *     summary="Delete a draft expense report",
+	 *     @OA\Parameter(name="id", in="path", required=true, @OA\Schema(type="integer")),
+	 *     @OA\Response(response=200, description="Identity of the deleted resource", @OA\JsonContent(ref="#/components/schemas/DeleteResult")),
+	 *     @OA\Response(response=403, description="Rights missing", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=404, description="Expense report not found", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=409, description="Expense report is not a draft", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=500, description="Deletion failed", @OA\JsonContent(ref="#/components/schemas/Error"))
+	 * )
+	 */
+	public function deleteExpense($id)
+	{
+		$this->checkRateLimit();
+		if (!DolibarrApiAccess::$user->hasRight('expensereport', 'supprimer')) {
+			throw new RestException(403, 'Insufficient rights');
+		}
+		require_once DOL_DOCUMENT_ROOT.'/expensereport/class/expensereport.class.php';
+		$expense = new ExpenseReport($this->db);
+		if ($expense->fetch(((int) $id)) <= 0) {
+			throw new RestException(404, 'Expense report with id='.((int) $id).' not found');
+		}
+		if (!DolibarrApi::_checkAccessToResource('expensereport', $expense->id)) {
+			throw new RestException(403, 'Access not allowed on expense report for login '.DolibarrApiAccess::$user->login);
+		}
+		if ((int) $expense->status !== ExpenseReport::STATUS_DRAFT) {
+			throw new RestException(409, 'Only a draft expense report can be deleted');
+		}
+		if ($expense->delete(DolibarrApiAccess::$user) < 0) {
+			throw new RestException(500, 'Error deleting expense report', array_merge(array($expense->error), $expense->errors));
+		}
+		return array('id' => (int) $id, 'ref' => $expense->ref, 'deleted' => true);
+	}
+
+	/**
+	 * Validate an expense report.
+	 *
+	 * @param int $id Expense report rowid
+	 * @return array<string,mixed> Serialized expense report
+	 *
+	 * @url POST v1/expenses/{id}/validate
+	 *
+	 * @throws RestException 400 Validation refused
+	 * @throws RestException 403 Rights missing or access denied
+	 * @throws RestException 404 Expense report not found
+	 *
+	 * @OA\Post(
+	 *     path="/restplus/v1/expenses/{id}/validate",
+	 *     @OA\Parameter(name="Idempotency-Key", in="header", @OA\Schema(type="string")),
+	 *     summary="Validate an expense report",
+	 *     @OA\Parameter(name="id", in="path", required=true, @OA\Schema(type="integer")),
+	 *     @OA\Response(response=200, description="Serialized expense report", @OA\JsonContent(ref="#/components/schemas/Expense")),
+	 *     @OA\Response(response=400, description="Validation refused", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=403, description="Rights missing", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=404, description="Expense report not found", @OA\JsonContent(ref="#/components/schemas/Error"))
+	 * )
+	 */
+	public function postExpenseValidate($id)
+	{
+		$this->checkRateLimit();
+		if (!DolibarrApiAccess::$user->hasRight('expensereport', 'creer')) {
+			throw new RestException(403, 'Insufficient rights');
+		}
+		return $this->idempotentPost('v1/expenses/'.((int) $id).'/validate', array(), function () use ($id) {
+			require_once DOL_DOCUMENT_ROOT.'/expensereport/class/expensereport.class.php';
+			$expense = new ExpenseReport($this->db);
+			if ($expense->fetch(((int) $id)) <= 0) {
+				throw new RestException(404, 'Expense report with id='.((int) $id).' not found');
+			}
+			if (!DolibarrApi::_checkAccessToResource('expensereport', $expense->id)) {
+				throw new RestException(403, 'Access not allowed on expense report for login '.DolibarrApiAccess::$user->login);
+			}
+			if ($expense->setValidate(DolibarrApiAccess::$user) < 0) {
+				throw new RestException(400, 'Error validating expense report. '.$expense->errorsToString());
+			}
+			$expense->fetch($expense->id);
+			return $this->serializer->serializeExpense($expense);
+		});
+	}
+
+	/**
+	 * Approve an expense report.
+	 *
+	 * @param int $id Expense report rowid
+	 * @return array<string,mixed> Serialized expense report
+	 *
+	 * @url POST v1/expenses/{id}/approve
+	 *
+	 * @throws RestException 400 Approval refused
+	 * @throws RestException 403 Rights missing or access denied
+	 * @throws RestException 404 Expense report not found
+	 *
+	 * @OA\Post(
+	 *     path="/restplus/v1/expenses/{id}/approve",
+	 *     @OA\Parameter(name="Idempotency-Key", in="header", @OA\Schema(type="string")),
+	 *     summary="Approve an expense report",
+	 *     @OA\Parameter(name="id", in="path", required=true, @OA\Schema(type="integer")),
+	 *     @OA\Response(response=200, description="Serialized expense report", @OA\JsonContent(ref="#/components/schemas/Expense")),
+	 *     @OA\Response(response=400, description="Approval refused", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=403, description="Rights missing", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=404, description="Expense report not found", @OA\JsonContent(ref="#/components/schemas/Error"))
+	 * )
+	 */
+	public function postExpenseApprove($id)
+	{
+		$this->checkRateLimit();
+		if (!DolibarrApiAccess::$user->hasRight('expensereport', 'creer')) {
+			throw new RestException(403, 'Insufficient rights');
+		}
+		return $this->idempotentPost('v1/expenses/'.((int) $id).'/approve', array(), function () use ($id) {
+			require_once DOL_DOCUMENT_ROOT.'/expensereport/class/expensereport.class.php';
+			$expense = new ExpenseReport($this->db);
+			if ($expense->fetch(((int) $id)) <= 0) {
+				throw new RestException(404, 'Expense report with id='.((int) $id).' not found');
+			}
+			if (!DolibarrApi::_checkAccessToResource('expensereport', $expense->id)) {
+				throw new RestException(403, 'Access not allowed on expense report for login '.DolibarrApiAccess::$user->login);
+			}
+			if ($expense->setApproved(DolibarrApiAccess::$user) < 0) {
+				throw new RestException(400, 'Error approving expense report. '.$expense->errorsToString());
+			}
+			$expense->fetch($expense->id);
+			return $this->serializer->serializeExpense($expense);
+		});
+	}
+
+	/**
+	 * Mark an approved expense report as paid.
+	 *
+	 * @param int $id Expense report rowid
+	 * @return array<string,mixed> Serialized expense report
+	 *
+	 * @url POST v1/expenses/{id}/pay
+	 *
+	 * @throws RestException 400 Payment refused
+	 * @throws RestException 403 Rights missing or access denied
+	 * @throws RestException 404 Expense report not found
+	 * @throws RestException 409 Expense report is not approved
+	 *
+	 * @OA\Post(
+	 *     path="/restplus/v1/expenses/{id}/pay",
+	 *     @OA\Parameter(name="Idempotency-Key", in="header", @OA\Schema(type="string")),
+	 *     summary="Mark an approved expense report as paid",
+	 *     @OA\Parameter(name="id", in="path", required=true, @OA\Schema(type="integer")),
+	 *     @OA\Response(response=200, description="Serialized expense report", @OA\JsonContent(ref="#/components/schemas/Expense")),
+	 *     @OA\Response(response=400, description="Payment refused", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=403, description="Rights missing", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=404, description="Expense report not found", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=409, description="Expense report is not approved", @OA\JsonContent(ref="#/components/schemas/Error"))
+	 * )
+	 */
+	public function postExpensePay($id)
+	{
+		$this->checkRateLimit();
+		if (!DolibarrApiAccess::$user->hasRight('expensereport', 'to_paid')) {
+			throw new RestException(403, 'Insufficient rights');
+		}
+		return $this->idempotentPost('v1/expenses/'.((int) $id).'/pay', array(), function () use ($id) {
+			require_once DOL_DOCUMENT_ROOT.'/expensereport/class/expensereport.class.php';
+			$expense = new ExpenseReport($this->db);
+			if ($expense->fetch(((int) $id)) <= 0) {
+				throw new RestException(404, 'Expense report with id='.((int) $id).' not found');
+			}
+			if (!DolibarrApi::_checkAccessToResource('expensereport', $expense->id)) {
+				throw new RestException(403, 'Access not allowed on expense report for login '.DolibarrApiAccess::$user->login);
+			}
+			$result = $expense->setPaid($expense->id, DolibarrApiAccess::$user);
+			if ($result === 0) {
+				throw new RestException(409, 'Expense report is not approved or already paid');
+			}
+			if ($result < 0) {
+				throw new RestException(400, 'Error paying expense report. '.$expense->errorsToString());
+			}
+			$expense->fetch($expense->id);
+			return $this->serializer->serializeExpense($expense);
+		});
+	}
+
+	/**
+	 * Upload a receipt file on an expense report.
+	 *
+	 * @param int $id Expense report rowid
+	 * @param array $request_data Filename and base64 content
+	 * @return array<string,mixed> Stored receipt metadata
+	 *
+	 * @url POST v1/expenses/{id}/receipts
+	 * @status 201
+	 *
+	 * @throws RestException 400 Invalid filename or base64 content
+	 * @throws RestException 403 Rights missing or access denied
+	 * @throws RestException 404 Expense report not found
+	 * @throws RestException 500 Storage failed
+	 *
+	 * @OA\Post(
+	 *     path="/restplus/v1/expenses/{id}/receipts",
+	 *     @OA\Parameter(name="Idempotency-Key", in="header", @OA\Schema(type="string")),
+	 *     summary="Upload a receipt file on an expense report",
+	 *     @OA\Parameter(name="id", in="path", required=true, @OA\Schema(type="integer")),
+	 *     @OA\RequestBody(required=true, @OA\JsonContent(type="object",
+	 *         required={"filename","content_base64"},
+	 *         @OA\Property(property="filename", type="string"),
+	 *         @OA\Property(property="content_base64", type="string", format="byte")
+	 *     )),
+	 *     @OA\Response(response=201, description="Stored receipt metadata", @OA\JsonContent(type="object",
+	 *         @OA\Property(property="id", type="integer"),
+	 *         @OA\Property(property="filename", type="string"),
+	 *         @OA\Property(property="size", type="integer")
+	 *     )),
+	 *     @OA\Response(response=400, description="Invalid receipt content", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=403, description="Rights missing", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=404, description="Expense report not found", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=500, description="Storage failed", @OA\JsonContent(ref="#/components/schemas/Error"))
+	 * )
+	 */
+	public function postExpenseReceipt($id, $request_data = null)
+	{
+		$this->checkRateLimit();
+		if (!DolibarrApiAccess::$user->hasRight('expensereport', 'creer')) {
+			throw new RestException(403, 'Insufficient rights');
+		}
+		$data = is_array($request_data) ? $request_data : array();
+		return $this->idempotentPost('v1/expenses/'.((int) $id).'/receipts', $data, function () use ($id, $data) {
+			require_once DOL_DOCUMENT_ROOT.'/expensereport/class/expensereport.class.php';
+			$expense = new ExpenseReport($this->db);
+			if ($expense->fetch(((int) $id)) <= 0) {
+				throw new RestException(404, 'Expense report with id='.((int) $id).' not found');
+			}
+			if (!DolibarrApi::_checkAccessToResource('expensereport', $expense->id)) {
+				throw new RestException(403, 'Access not allowed on expense report for login '.DolibarrApiAccess::$user->login);
+			}
+			$filename = isset($data['filename']) ? (string) $data['filename'] : '';
+			$content = isset($data['content_base64']) ? (string) $data['content_base64'] : '';
+			if ($filename === '' || $content === '') {
+				throw new RestException(400, "Fields 'filename' and 'content_base64' are mandatory");
+			}
+			$stored = RestplusReceiptStore::save((int) $id, $filename, $content);
+			return array('id' => (int) $id, 'filename' => $stored['filename'], 'size' => $stored['size']);
+		}, 201);
+	}
+
+	/**
+	 * Download a receipt file as raw bytes.
+	 *
+	 * @param int $id Expense report rowid
+	 * @param string $file Receipt filename
+	 * @return void Streams bytes and exits
+	 *
+	 * @url GET v1/expenses/{id}/receipts/{file}
+	 *
+	 * @throws RestException 403 Rights missing or access denied
+	 * @throws RestException 404 Expense report or receipt not found
+	 *
+	 * @OA\Get(
+	 *     path="/restplus/v1/expenses/{id}/receipts/{file}",
+	 *     summary="Download a receipt file as raw bytes",
+	 *     @OA\Parameter(name="id", in="path", required=true, @OA\Schema(type="integer")),
+	 *     @OA\Parameter(name="file", in="path", required=true, @OA\Schema(type="string")),
+	 *     @OA\Response(response=200, description="Raw receipt bytes",
+	 *         @OA\MediaType(mediaType="application/octet-stream", @OA\Schema(type="string", format="binary"))
+	 *     ),
+	 *     @OA\Response(response=403, description="Rights missing", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=404, description="Receipt not found", @OA\JsonContent(ref="#/components/schemas/Error"))
+	 * )
+	 */
+	public function getExpenseReceipt($id, $file)
+	{
+		if (!DolibarrApiAccess::$user->hasRight('expensereport', 'lire')) {
+			throw new RestException(403, 'Insufficient rights');
+		}
+		require_once DOL_DOCUMENT_ROOT.'/expensereport/class/expensereport.class.php';
+		$expense = new ExpenseReport($this->db);
+		if ($expense->fetch(((int) $id)) <= 0) {
+			throw new RestException(404, 'Expense report with id='.((int) $id).' not found');
+		}
+		if (!DolibarrApi::_checkAccessToResource('expensereport', $expense->id)) {
+			throw new RestException(403, 'Access not allowed on expense report for login '.DolibarrApiAccess::$user->login);
+		}
+		$path = RestplusReceiptStore::path((int) $id, (string) $file);
+		$filename = basename($path);
+		header('Content-Type: '.dol_mimetype($filename));
+		header('Content-Disposition: '.RestplusDocumentDownload::buildContentDisposition($filename));
+		header('Content-Length: '.((int) filesize($path)));
+		readfileLowMemory($path);
+		exit;
+	}
+
+	/**
+	 * Fetch one tax rate row.
+	 *
+	 * @param int $id Tax rate rowid
+	 * @return object Row with id alias
+	 * @throws RestException 404 or 503
+	 */
+	private function fetchTaxRateRow(int $id)
+	{
+		global $conf;
+		$sql = 'SELECT t.rowid AS id, t.entity, t.fk_pays, t.type_vat, t.code, t.taux,';
+		$sql .= ' t.localtax1, t.localtax2, t.localtax1_type, t.localtax2_type, t.use_default,';
+		$sql .= ' t.recuperableonly, t.note, t.active, t.accountancy_code_sell, t.accountancy_code_buy';
+		$sql .= ' FROM '.$this->db->prefix().'c_tva AS t WHERE t.rowid = '.((int) $id);
+		$sql .= ' AND t.entity IN (0, '.((int) $conf->entity).')';
+		$resql = $this->db->query($sql);
+		if (!$resql) {
+			throw new RestException(503, 'Error when retrieving tax rate');
+		}
+		$obj = $this->db->fetch_object($resql);
+		$this->db->free($resql);
+		if (!$obj) {
+			throw new RestException(404, 'Tax rate with id='.((int) $id).' not found');
+		}
+		return $obj;
+	}
+
+	/**
+	 * List tax rates with paging and sorting.
+	 *
+	 * @return array{data: array<int,array<string,mixed>>, meta: array{paging: array<string,mixed>}}
+	 *
+	 * @url GET v1/tax-rates
+	 *
+	 * @throws RestException 400 Bad list parameter
+	 * @throws RestException 503 Database error when retrieving the list
+	 *
+	 * @OA\Get(
+	 *     path="/restplus/v1/tax-rates",
+	 *     summary="List tax rates with paging and sorting",
+	 *     @OA\Parameter(name="page", in="query", @OA\Schema(type="integer", minimum=0)),
+	 *     @OA\Parameter(name="pageSize", in="query", @OA\Schema(type="integer", minimum=1, maximum=1000)),
+	 *     @OA\Parameter(name="country_id", in="query", @OA\Schema(type="integer")),
+	 *     @OA\Parameter(name="active", in="query", @OA\Schema(type="integer", enum={0,1})),
+	 *     @OA\Parameter(name="sortfield", in="query", @OA\Schema(type="string", enum={"rowid","code","taux"})),
+	 *     @OA\Parameter(name="sortorder", in="query", @OA\Schema(type="string", enum={"ASC","DESC"})),
+	 *     @OA\Response(response=200, description="Paged tax rate list",
+	 *         @OA\JsonContent(type="object",
+	 *             @OA\Property(property="data", type="array", @OA\Items(ref="#/components/schemas/TaxRate")),
+	 *             @OA\Property(property="meta", type="object", @OA\Property(property="paging", ref="#/components/schemas/Paging"))
+	 *         )
+	 *     ),
+	 *     @OA\Response(response=400, description="Bad value for a list parameter", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=503, description="Database error when retrieving the list", @OA\JsonContent(ref="#/components/schemas/Error"))
+	 * )
+	 */
+	public function getTaxRateList()
+	{
+		global $conf;
+		$page = RestplusListQuery::normalizePage(GETPOSTINT('page'));
+		$pageSize = RestplusListQuery::normalizePageSize(GETPOSTINT('pageSize'));
+		$countryId = GETPOSTINT('country_id');
+		$active = GETPOSTINT('active');
+		$sortfield = RestplusListQuery::normalizeSortfield(GETPOST('sortfield', 'nohtml'), self::TAX_RATE_SORTFIELDS, 'rowid');
+		$sortorder = RestplusListQuery::normalizeSortorder(GETPOST('sortorder', 'nohtml'));
+
+		$sql = 'SELECT t.rowid AS id, t.entity, t.fk_pays, t.type_vat, t.code, t.taux,';
+		$sql .= ' t.localtax1, t.localtax2, t.localtax1_type, t.localtax2_type, t.use_default,';
+		$sql .= ' t.recuperableonly, t.note, t.active, t.accountancy_code_sell, t.accountancy_code_buy';
+		$sql .= ' FROM '.$this->db->prefix().'c_tva AS t';
+		$sql .= ' WHERE t.entity IN (0, '.((int) $conf->entity).')';
+		if ($countryId > 0) {
+			$sql .= ' AND t.fk_pays = '.((int) $countryId);
+		}
+		if (GETPOST('active', 'nohtml') !== '') {
+			$sql .= ' AND t.active = '.($active > 0 ? 1 : 0);
+		}
+		$sqlTotals = str_replace('SELECT t.rowid AS id', 'SELECT COUNT(t.rowid) as total', $sql);
+		$sql .= $this->db->order($sortfield, $sortorder);
+		$sql .= $this->db->plimit($pageSize, $pageSize * $page);
+
+		$resql = $this->db->query($sql);
+		if (!$resql) {
+			dol_syslog(__METHOD__.' SQL error when retrieving tax rate list: '.$this->db->lasterror(), LOG_ERR);
+			throw new RestException(503, 'Error when retrieving tax rate list');
+		}
+		$rows = array();
+		while ($obj = $this->db->fetch_object($resql)) {
+			$rows[] = $obj;
+		}
+		$this->db->free($resql);
+
+		$resqlTotals = $this->db->query($sqlTotals);
+		if (!$resqlTotals) {
+			dol_syslog(__METHOD__.' SQL error when counting tax rate list: '.$this->db->lasterror(), LOG_ERR);
+			throw new RestException(503, 'Error when retrieving tax rate list');
+		}
+		$totalObj = $this->db->fetch_object($resqlTotals);
+		$total = $totalObj ? (int) $totalObj->total : 0;
+		$this->db->free($resqlTotals);
+
+		return array(
+			'data' => $this->serializer->serializeTaxRateList($rows),
+			'meta' => array(
+				'paging' => RestplusListQuery::buildPaging(
+					$page,
+					$pageSize,
+					$total,
+					$this->listBaseUrl('v1/tax-rates'),
+					$this->currentListParams(array('country_id', 'active', 'sortfield', 'sortorder', 'pageSize'))
+				),
+			),
+		);
+	}
+
+	/**
+	 * Get one tax rate.
+	 *
+	 * @param int $id Tax rate rowid
+	 * @return array<string,mixed> Serialized tax rate
+	 *
+	 * @url GET v1/tax-rates/{id}
+	 *
+	 * @throws RestException 404 Tax rate not found
+	 * @throws RestException 503 Database error
+	 *
+	 * @OA\Get(
+	 *     path="/restplus/v1/tax-rates/{id}",
+	 *     summary="Get one tax rate",
+	 *     @OA\Parameter(name="id", in="path", required=true, @OA\Schema(type="integer")),
+	 *     @OA\Response(response=200, description="Serialized tax rate", @OA\JsonContent(ref="#/components/schemas/TaxRate")),
+	 *     @OA\Response(response=404, description="Tax rate not found", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=503, description="Database error", @OA\JsonContent(ref="#/components/schemas/Error"))
+	 * )
+	 */
+	public function getTaxRate($id)
+	{
+		return $this->serializer->serializeTaxRate($this->fetchTaxRateRow((int) $id));
+	}
+
+	/**
+	 * Create a tax rate.
+	 *
+	 * @param array $request_data Tax rate fields
+	 * @return array<string,mixed> Serialized tax rate
+	 *
+	 * @url POST v1/tax-rates
+	 * @status 201
+	 *
+	 * @throws RestException 400 Validation failed
+	 * @throws RestException 403 Admin right missing
+	 * @throws RestException 409 Idempotency key already being processed
+	 * @throws RestException 422 Idempotency key reused with a different payload
+	 * @throws RestException 500 Creation failed
+	 *
+	 * @OA\Post(
+	 *     path="/restplus/v1/tax-rates",
+	 *     summary="Create a tax rate",
+	 *     @OA\Parameter(name="Idempotency-Key", in="header", @OA\Schema(type="string")),
+	 *     @OA\RequestBody(required=true, @OA\JsonContent(ref="#/components/schemas/TaxRateInput")),
+	 *     @OA\Response(response=201, description="Serialized tax rate", @OA\JsonContent(ref="#/components/schemas/TaxRate")),
+	 *     @OA\Response(response=400, description="Validation failed", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=403, description="Admin right missing", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=409, description="Idempotency key already being processed", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=422, description="Idempotency key reused with a different payload", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=500, description="Creation failed", @OA\JsonContent(ref="#/components/schemas/Error"))
+	 * )
+	 */
+	public function postTaxRate($request_data = null)
+	{
+		global $conf;
+		$this->checkRateLimit();
+		if (empty(DolibarrApiAccess::$user->admin)) {
+			throw new RestException(403, 'Admin right required');
+		}
+		$data = is_array($request_data) ? $request_data : array();
+		return $this->idempotentPost(self::IDEMPOTENCY_ENDPOINT_TAX_RATE, $data, function () use ($data, $conf) {
+			$input = RestplusResourceInput::taxRate();
+			$errors = $input->collectErrors($data);
+			if (!empty($errors)) {
+				throw new RestException(400, 'Validation failed', array('errors' => $errors));
+			}
+			$header = $input->normalizeHeader($data);
+			$columns = array('entity', 'fk_pays', 'code', 'taux', 'localtax1', 'localtax2', 'localtax1_type', 'localtax2_type', 'type_vat', 'use_default', 'recuperableonly', 'note', 'active', 'accountancy_code_sell', 'accountancy_code_buy');
+			$defaults = array(
+				'entity' => (int) $conf->entity,
+				'fk_pays' => 0,
+				'code' => '',
+				'taux' => 0,
+				'localtax1' => '0',
+				'localtax2' => '0',
+				'localtax1_type' => '0',
+				'localtax2_type' => '0',
+				'type_vat' => 0,
+				'use_default' => 0,
+				'recuperableonly' => 0,
+				'note' => '',
+				'active' => 1,
+				'accountancy_code_sell' => '',
+				'accountancy_code_buy' => '',
+			);
+			$values = array();
+			foreach ($columns as $column) {
+				$value = array_key_exists($column, $header) ? $header[$column] : $defaults[$column];
+				if (in_array($column, array('entity', 'fk_pays', 'type_vat', 'use_default', 'recuperableonly', 'active'), true)) {
+					$values[] = (string) ((int) $value);
+				} elseif ($column === 'taux') {
+					$values[] = (string) ((float) $value);
+				} else {
+					$values[] = "'".$this->db->escape((string) $value)."'";
+				}
+			}
+			$sql = 'INSERT INTO '.$this->db->prefix().'c_tva ('.implode(', ', $columns).') VALUES ('.implode(', ', $values).')';
+			if (!$this->db->query($sql)) {
+				throw new RestException(500, 'Error creating tax rate: '.$this->db->lasterror());
+			}
+			$newId = (int) $this->db->last_insert_id($this->db->prefix().'c_tva');
+			return $this->serializer->serializeTaxRate($this->fetchTaxRateRow($newId));
+		}, 201);
+	}
+
+	/**
+	 * Update a tax rate.
+	 *
+	 * @param int $id Tax rate rowid
+	 * @param array $request_data Partial tax rate fields
+	 * @return array<string,mixed> Serialized tax rate
+	 *
+	 * @url PUT v1/tax-rates/{id}
+	 *
+	 * @throws RestException 400 Validation failed
+	 * @throws RestException 403 Admin right missing
+	 * @throws RestException 404 Tax rate not found
+	 * @throws RestException 500 Update failed
+	 *
+	 * @OA\Put(
+	 *     path="/restplus/v1/tax-rates/{id}",
+	 *     summary="Update a tax rate",
+	 *     @OA\Parameter(name="id", in="path", required=true, @OA\Schema(type="integer")),
+	 *     @OA\RequestBody(required=true, @OA\JsonContent(ref="#/components/schemas/TaxRateInput")),
+	 *     @OA\Response(response=200, description="Serialized tax rate", @OA\JsonContent(ref="#/components/schemas/TaxRate")),
+	 *     @OA\Response(response=400, description="Validation failed", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=403, description="Admin right missing", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=404, description="Tax rate not found", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=500, description="Update failed", @OA\JsonContent(ref="#/components/schemas/Error"))
+	 * )
+	 */
+	public function putTaxRate($id, $request_data = null)
+	{
+		$this->checkRateLimit();
+		if (empty(DolibarrApiAccess::$user->admin)) {
+			throw new RestException(403, 'Admin right required');
+		}
+		$data = is_array($request_data) ? $request_data : array();
+		$input = RestplusResourceInput::taxRate();
+		$errors = $input->collectUpdateErrors($data);
+		if (!empty($errors)) {
+			throw new RestException(400, 'Validation failed', array('errors' => $errors));
+		}
+		$this->fetchTaxRateRow((int) $id);
+		$header = $input->normalizeHeader($data);
+		$sets = array();
+		$intFields = array('fk_pays', 'type_vat', 'use_default', 'recuperableonly', 'active');
+		$stringFields = array('code', 'localtax1', 'localtax2', 'localtax1_type', 'localtax2_type', 'note', 'accountancy_code_sell', 'accountancy_code_buy');
+		foreach ($intFields as $field) {
+			if (array_key_exists($field, $header)) {
+				$sets[] = $field.' = '.((int) $header[$field]);
+			}
+		}
+		if (array_key_exists('taux', $header)) {
+			$sets[] = 'taux = '.((float) $header['taux']);
+		}
+		foreach ($stringFields as $field) {
+			if (array_key_exists($field, $header)) {
+				$sets[] = $field." = '".$this->db->escape((string) $header[$field])."'";
+			}
+		}
+		if (!empty($sets)) {
+			$sql = 'UPDATE '.$this->db->prefix().'c_tva SET '.implode(', ', $sets).' WHERE rowid = '.((int) $id);
+			if (!$this->db->query($sql)) {
+				throw new RestException(500, 'Error updating tax rate: '.$this->db->lasterror());
+			}
+		}
+		return $this->serializer->serializeTaxRate($this->fetchTaxRateRow((int) $id));
+	}
+
+	/**
+	 * Delete a tax rate when no document or product uses it.
+	 *
+	 * @param int $id Tax rate rowid
+	 * @return array<string,mixed> Identity of the deleted resource
+	 *
+	 * @url DELETE v1/tax-rates/{id}
+	 *
+	 * @throws RestException 403 Admin right missing
+	 * @throws RestException 404 Tax rate not found
+	 * @throws RestException 409 Tax rate is in use
+	 * @throws RestException 500 Deletion failed
+	 *
+	 * @OA\Delete(
+	 *     path="/restplus/v1/tax-rates/{id}",
+	 *     summary="Delete a tax rate when no document or product uses it",
+	 *     @OA\Parameter(name="id", in="path", required=true, @OA\Schema(type="integer")),
+	 *     @OA\Response(response=200, description="Identity of the deleted resource", @OA\JsonContent(ref="#/components/schemas/DeleteResult")),
+	 *     @OA\Response(response=403, description="Admin right missing", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=404, description="Tax rate not found", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=409, description="Tax rate is in use", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=500, description="Deletion failed", @OA\JsonContent(ref="#/components/schemas/Error"))
+	 * )
+	 */
+	public function deleteTaxRate($id)
+	{
+		$this->checkRateLimit();
+		if (empty(DolibarrApiAccess::$user->admin)) {
+			throw new RestException(403, 'Admin right required');
+		}
+		$row = $this->fetchTaxRateRow((int) $id);
+		$rate = (float) $row->taux;
+		$code = (string) $row->code;
+		$tables = array(
+			array('facturedet', 'vat_src_code'),
+			array('propaldet', 'vat_src_code'),
+			array('commandedet', 'vat_src_code'),
+			array('product', 'default_vat_code'),
+		);
+		foreach ($tables as $table) {
+			$sql = 'SELECT COUNT(rowid) AS total FROM '.$this->db->prefix().$table[0];
+			$sql .= ' WHERE tva_tx = '.((float) $rate);
+			if ($code !== '') {
+				$sql .= " OR ".$table[1]." = '".$this->db->escape($code)."'";
+			}
+			$resql = $this->db->query($sql);
+			if ($resql) {
+				$obj = $this->db->fetch_object($resql);
+				$this->db->free($resql);
+				if ($obj && (int) $obj->total > 0) {
+					throw new RestException(409, 'Tax rate is in use and cannot be deleted');
+				}
+			}
+		}
+		$sql = 'DELETE FROM '.$this->db->prefix().'c_tva WHERE rowid = '.((int) $id);
+		if (!$this->db->query($sql)) {
+			throw new RestException(500, 'Error deleting tax rate: '.$this->db->lasterror());
+		}
+		return array('id' => (int) $id, 'ref' => $code, 'deleted' => true);
 	}
 
 	/**

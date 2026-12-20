@@ -89,7 +89,7 @@ final class WebhookEnqueueTest extends TestCase
 			'ORDER_CLASSIFY_BILLED' => 'order.billed',
 		];
 
-		$this->assertCount(29, RestplusWebhookEnqueue::TRIGGER_EVENT_MAP);
+		$this->assertCount(51, RestplusWebhookEnqueue::TRIGGER_EVENT_MAP);
 		foreach ($expected as $code => $eventType) {
 			$this->assertSame($eventType, $this->enqueue->eventTypeForTrigger($code), 'Mapping for '.$code);
 		}
@@ -98,7 +98,7 @@ final class WebhookEnqueueTest extends TestCase
 	public function testUnknownTriggerCodeReturnsNull(): void
 	{
 		// An unmapped code must produce no event. Guessing a type would emit wrong webhooks.
-		$this->assertNull($this->enqueue->eventTypeForTrigger('PROPAL_CREATE'));
+		$this->assertNull($this->enqueue->eventTypeForTrigger('BOGUS_EVENT'));
 		$this->assertNull($this->enqueue->eventTypeForTrigger(''));
 	}
 

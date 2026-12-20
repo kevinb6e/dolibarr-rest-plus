@@ -120,7 +120,7 @@ class RestplusTargetAdmin
 	 */
 	public function eventTypes(): array
 	{
-		return array_values(RestplusWebhookEnqueue::TRIGGER_EVENT_MAP);
+		return array_values(array_unique(RestplusWebhookEnqueue::TRIGGER_EVENT_MAP));
 	}
 
 	/**

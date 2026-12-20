@@ -261,6 +261,244 @@ class RestplusSerializer
 		'fk_fournprice' => 'int',
 	];
 
+
+	/**
+	 * @var array<string,string> Map of source property to conversion type
+	 */
+	private const PROPOSAL_WHITELIST = [
+		'id' => 'int',
+		'ref' => 'string',
+		'ref_client' => 'string',
+		'ref_ext' => 'string',
+		'socid' => 'int',
+		'statut' => 'int',
+		'status' => 'int',
+		'date' => 'date',
+		'fin_validite' => 'date',
+		'date_validation' => 'date',
+		'date_signature' => 'date',
+		'total_ht' => 'money',
+		'total_tva' => 'money',
+		'total_ttc' => 'money',
+		'total_localtax1' => 'money',
+		'total_localtax2' => 'money',
+		'fk_project' => 'int',
+		'cond_reglement_id' => 'int',
+		'mode_reglement_id' => 'int',
+		'demand_reason_id' => 'int',
+		'availability_id' => 'int',
+		'shipping_method_id' => 'int',
+		'deposit_percent' => 'float',
+		'fk_account' => 'int',
+		'note_public' => 'string',
+		'model_pdf' => 'string',
+		'multicurrency_code' => 'string',
+		'multicurrency_tx' => 'float',
+		'multicurrency_total_ht' => 'money',
+		'multicurrency_total_tva' => 'money',
+		'multicurrency_total_ttc' => 'money',
+		'import_key' => 'string',
+	];
+
+	/**
+	 * @var array<string,string> Map of source property to conversion type
+	 */
+	private const PROPOSAL_LINE_WHITELIST = [
+		'id' => 'int',
+		'fk_propal' => 'int',
+		'fk_parent_line' => 'int',
+		'desc' => 'string',
+		'label' => 'string',
+		'fk_product' => 'int',
+		'product_type' => 'int',
+		'qty' => 'float',
+		'tva_tx' => 'float',
+		'vat_src_code' => 'string',
+		'localtax1_tx' => 'float',
+		'localtax2_tx' => 'float',
+		'subprice' => 'money',
+		'remise_percent' => 'float',
+		'rang' => 'int',
+		'fk_fournprice' => 'int',
+		'pa_ht' => 'money',
+		'special_code' => 'int',
+		'info_bits' => 'int',
+		'total_ht' => 'money',
+		'total_tva' => 'money',
+		'total_ttc' => 'money',
+		'date_start' => 'date',
+		'date_end' => 'date',
+		'fk_unit' => 'int',
+		'ref_ext' => 'string',
+	];
+
+	/**
+	 * @var array<string,string> Map of source property to conversion type
+	 */
+	private const PAYMENT_WHITELIST = [
+		'id' => 'int',
+		'ref' => 'string',
+		'ref_ext' => 'string',
+		'date' => 'date',
+		'datepaye' => 'date',
+		'amount' => 'money',
+		'multicurrency_amount' => 'money',
+		'num_payment' => 'string',
+		'statut' => 'int',
+		'status' => 'int',
+		'fk_account' => 'int',
+		'bank_line' => 'int',
+		'paiementid' => 'int',
+		'fk_paiement' => 'int',
+		'paiementcode' => 'string',
+		'type_code' => 'string',
+		'type_label' => 'string',
+		'ext_payment_id' => 'string',
+		'ext_payment_site' => 'string',
+	];
+
+	/**
+	 * @var array<string,string> Map of source property to conversion type
+	 */
+	private const PRODUCT_WHITELIST = [
+		'id' => 'int',
+		'ref' => 'string',
+		'label' => 'string',
+		'description' => 'string',
+		'other' => 'string',
+		'type' => 'int',
+		'price' => 'money',
+		'price_ttc' => 'money',
+		'price_min' => 'money',
+		'price_min_ttc' => 'money',
+		'price_base_type' => 'string',
+		'price_label' => 'string',
+		'tva_tx' => 'float',
+		'tva_npr' => 'int',
+		'localtax1_tx' => 'float',
+		'localtax2_tx' => 'float',
+		'localtax1_type' => 'string',
+		'localtax2_type' => 'string',
+		'default_vat_code' => 'string',
+		'status' => 'int',
+		'status_buy' => 'int',
+		'tosell' => 'int',
+		'tobuy' => 'int',
+		'finished' => 'int',
+		'weight' => 'float',
+		'weight_units' => 'int',
+		'length' => 'float',
+		'length_units' => 'int',
+		'width' => 'float',
+		'width_units' => 'int',
+		'height' => 'float',
+		'height_units' => 'int',
+		'surface' => 'float',
+		'surface_units' => 'int',
+		'volume' => 'float',
+		'volume_units' => 'int',
+		'barcode' => 'string',
+		'barcode_type' => 'string',
+		'barcode_type_code' => 'string',
+		'seuil_stock_alerte' => 'float',
+		'desiredstock' => 'float',
+		'accountancy_code_sell' => 'string',
+		'accountancy_code_sell_intra' => 'string',
+		'accountancy_code_sell_export' => 'string',
+		'accountancy_code_buy' => 'string',
+		'accountancy_code_buy_intra' => 'string',
+		'accountancy_code_buy_export' => 'string',
+		'duration_value' => 'int',
+		'duration_unit' => 'string',
+		'fk_default_workstation' => 'int',
+		'customcode' => 'string',
+		'url' => 'string',
+		'fk_unit' => 'int',
+		'date_creation' => 'date',
+		'date_modification' => 'date',
+	];
+
+	/**
+	 * @var array<string,string> Map of source property to conversion type
+	 */
+	private const TAX_RATE_WHITELIST = [
+		'id' => 'int',
+		'code' => 'string',
+		'taux' => 'float',
+		'localtax1' => 'string',
+		'localtax2' => 'string',
+		'localtax1_type' => 'string',
+		'localtax2_type' => 'string',
+		'type_vat' => 'int',
+		'use_default' => 'int',
+		'note' => 'string',
+		'active' => 'int',
+		'fk_pays' => 'int',
+		'recuperableonly' => 'int',
+		'accountancy_code_sell' => 'string',
+		'accountancy_code_buy' => 'string',
+	];
+
+	/**
+	 * @var array<string,string> Map of source property to conversion type
+	 */
+	private const EXPENSE_WHITELIST = [
+		'id' => 'int',
+		'ref' => 'string',
+		'date_debut' => 'date',
+		'date_fin' => 'date',
+		'date_creation' => 'date',
+		'date_modification' => 'date',
+		'date_create' => 'date',
+		'date_modif' => 'date',
+		'date_valid' => 'date',
+		'date_approve' => 'date',
+		'date_refuse' => 'date',
+		'date_cancel' => 'date',
+		'fk_user_author' => 'int',
+		'fk_user_creat' => 'int',
+		'fk_user_valid' => 'int',
+		'fk_user_approve' => 'int',
+		'fk_user_refuse' => 'int',
+		'fk_user_cancel' => 'int',
+		'status' => 'int',
+		'fk_statut' => 'int',
+		'paid' => 'int',
+		'fk_c_paiement' => 'int',
+		'modepaymentid' => 'int',
+		'total_ht' => 'money',
+		'total_tva' => 'money',
+		'total_ttc' => 'money',
+		'total_localtax1' => 'money',
+		'total_localtax2' => 'money',
+		'note_public' => 'string',
+		'detail_refuse' => 'string',
+		'detail_cancel' => 'string',
+	];
+
+	/**
+	 * @var array<string,string> Map of source property to conversion type
+	 */
+	private const EXPENSE_LINE_WHITELIST = [
+		'id' => 'int',
+		'fk_expensereport' => 'int',
+		'fk_c_type_fees' => 'int',
+		'fk_c_exp_tax_cat' => 'int',
+		'fk_project' => 'int',
+		'type' => 'int',
+		'date' => 'date',
+		'qty' => 'float',
+		'value_unit' => 'money',
+		'vatrate' => 'float',
+		'comments' => 'string',
+		'total_ht' => 'money',
+		'total_tva' => 'money',
+		'total_ttc' => 'money',
+		'total_localtax1' => 'money',
+		'total_localtax2' => 'money',
+		'fk_ecm_files' => 'int',
+	];
+
 	/**
 	 * Serialize an invoice business object.
 	 *
@@ -475,6 +713,199 @@ class RestplusSerializer
 	public function serializeOrderLine(object $line): array
 	{
 		return $this->serializeWithWhitelist($line, self::ORDER_LINE_WHITELIST);
+	}
+
+
+	/**
+	 * Serialize a proposal business object.
+	 *
+	 * @param object      $proposal   Propal instance or stdClass mock
+	 * @param object|null $thirdparty Societe to embed, null when not requested
+	 * @return array<string,mixed> Cleaned resource
+	 */
+	public function serializeProposal(object $proposal, ?object $thirdparty = null): array
+	{
+		$result = $this->serializeWithWhitelist($proposal, self::PROPOSAL_WHITELIST);
+		if (isset($proposal->lines) && is_array($proposal->lines)) {
+			$result['lines'] = [];
+			foreach ($proposal->lines as $line) {
+				$result['lines'][] = $this->serializeProposalLine($line);
+			}
+		}
+		if ($thirdparty !== null) {
+			$result['thirdparty'] = $this->serializeThirdparty($thirdparty);
+		}
+		return $result;
+	}
+
+	/**
+	 * @param array<int,object> $proposals Propal instances or stdClass mocks
+	 * @param array<int,object> $thirdpartyBySocid Map of socid to Societe
+	 * @return array<int,array<string,mixed>>
+	 */
+	public function serializeProposalList(array $proposals, array $thirdpartyBySocid = []): array
+	{
+		$result = [];
+		foreach ($proposals as $proposal) {
+			$thirdparty = null;
+			if (isset($proposal->socid) && isset($thirdpartyBySocid[(int) $proposal->socid])) {
+				$thirdparty = $thirdpartyBySocid[(int) $proposal->socid];
+			}
+			$result[] = $this->serializeProposal($proposal, $thirdparty);
+		}
+		return $result;
+	}
+
+	/**
+	 * @param object $line PropaleLigne instance or stdClass mock
+	 * @return array<string,mixed>
+	 */
+	public function serializeProposalLine(object $line): array
+	{
+		return $this->serializeWithWhitelist($line, self::PROPOSAL_LINE_WHITELIST);
+	}
+
+	/**
+	 * Serialize a payment business object.
+	 *
+	 * @param object      $payment  Paiement instance or stdClass mock
+	 * @param object|null $invoice  Facture to embed, null when not requested
+	 * @param object|null $thirdparty Societe to embed, null when not requested
+	 * @return array<string,mixed>
+	 */
+	public function serializePayment(object $payment, ?object $invoice = null, ?object $thirdparty = null): array
+	{
+		$result = $this->serializeWithWhitelist($payment, self::PAYMENT_WHITELIST);
+		if ($invoice !== null) {
+			$result['invoice'] = $this->serializeInvoice($invoice);
+		}
+		if ($thirdparty !== null) {
+			$result['thirdparty'] = $this->serializeThirdparty($thirdparty);
+		}
+		return $result;
+	}
+
+	/**
+	 * @param array<int,object> $payments Paiement instances or stdClass mocks
+	 * @return array<int,array<string,mixed>>
+	 */
+	public function serializePaymentList(array $payments): array
+	{
+		$result = [];
+		foreach ($payments as $payment) {
+			$result[] = $this->serializePayment($payment);
+		}
+		return $result;
+	}
+
+	/**
+	 * Serialize a product business object.
+	 *
+	 * @param object $product Product instance or stdClass mock
+	 * @param array<int,object>|null $categories Category rows to embed, null when not requested
+	 * @param array<string,mixed>|null $stock Stock summary to embed, null when not requested
+	 * @return array<string,mixed>
+	 */
+	public function serializeProduct(object $product, ?array $categories = null, ?array $stock = null): array
+	{
+		$result = $this->serializeWithWhitelist($product, self::PRODUCT_WHITELIST);
+		if ($categories !== null) {
+			$result['categories'] = [];
+			foreach ($categories as $category) {
+				$result['categories'][] = $this->serializeWithWhitelist($category, [
+					'id' => 'int',
+					'label' => 'string',
+					'ref_ext' => 'string',
+					'type' => 'string',
+				]);
+			}
+		}
+		if ($stock !== null) {
+			$result['stock'] = $stock;
+		}
+		return $result;
+	}
+
+	/**
+	 * @param array<int,object> $products Product instances or stdClass mocks
+	 * @return array<int,array<string,mixed>>
+	 */
+	public function serializeProductList(array $products): array
+	{
+		$result = [];
+		foreach ($products as $product) {
+			$result[] = $this->serializeProduct($product);
+		}
+		return $result;
+	}
+
+	/**
+	 * @param object $taxRate Tax rate row object
+	 * @return array<string,mixed>
+	 */
+	public function serializeTaxRate(object $taxRate): array
+	{
+		return $this->serializeWithWhitelist($taxRate, self::TAX_RATE_WHITELIST);
+	}
+
+	/**
+	 * @param array<int,object> $taxRates Tax rate row objects
+	 * @return array<int,array<string,mixed>>
+	 */
+	public function serializeTaxRateList(array $taxRates): array
+	{
+		$result = [];
+		foreach ($taxRates as $taxRate) {
+			$result[] = $this->serializeTaxRate($taxRate);
+		}
+		return $result;
+	}
+
+	/**
+	 * Serialize an expense report business object.
+	 *
+	 * @param object $expense ExpenseReport instance or stdClass mock
+	 * @return array<string,mixed>
+	 */
+	public function serializeExpense(object $expense, ?object $thirdparty = null): array
+	{
+		$result = $this->serializeWithWhitelist($expense, self::EXPENSE_WHITELIST);
+		if (isset($expense->lines) && is_array($expense->lines)) {
+			$result['lines'] = [];
+			foreach ($expense->lines as $line) {
+				$result['lines'][] = $this->serializeExpenseLine($line);
+			}
+		}
+		if ($thirdparty !== null) {
+			$result['thirdparty'] = $this->serializeThirdparty($thirdparty);
+		}
+		return $result;
+	}
+
+	/**
+	 * @param array<int,object> $expenses ExpenseReport instances or stdClass mocks
+	 * @return array<int,array<string,mixed>>
+	 */
+	public function serializeExpenseList(array $expenses): array
+	{
+		$result = [];
+		foreach ($expenses as $expense) {
+			$result[] = $this->serializeExpense($expense);
+		}
+		return $result;
+	}
+
+	/**
+	 * @param object $line ExpenseReportLine instance or stdClass mock
+	 * @return array<string,mixed>
+	 */
+	public function serializeExpenseLine(object $line): array
+	{
+		$result = $this->serializeWithWhitelist($line, self::EXPENSE_LINE_WHITELIST);
+		if (!isset($result['id']) && isset($line->rowid)) {
+			$result = array('id' => (int) $line->rowid) + $result;
+		}
+		return $result;
 	}
 
 	/**

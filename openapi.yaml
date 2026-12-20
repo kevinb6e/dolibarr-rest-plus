@@ -335,6 +335,59 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+    post:
+      summary: 'Create a thirdparty'
+      description: 'Create a thirdparty.'
+      operationId: 70c736dc7212eacd9095d427c2f3a847
+      parameters:
+        -
+          name: Idempotency-Key
+          in: header
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ThirdpartyInput'
+      responses:
+        '201':
+          description: 'Serialized thirdparty'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Thirdparty'
+        '400':
+          description: 'Validation failed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: 'Rights missing'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: 'Idempotency key already being processed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: 'Idempotency key reused with a different payload'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: 'Creation failed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   '/restplus/v1/thirdparties/{id}':
     get:
       summary: 'Get one thirdparty with on demand embeds'
@@ -381,6 +434,98 @@ paths:
                 $ref: '#/components/schemas/Error'
         '503':
           description: 'Database error when retrieving the contacts embed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    put:
+      summary: 'Update a thirdparty'
+      description: 'Update a thirdparty.'
+      operationId: e9f9a94628e26ee1e9521b5ab9860df8
+      parameters:
+        -
+          name: id
+          in: path
+          description: 'Thirdparty rowid'
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ThirdpartyInput'
+      responses:
+        '200':
+          description: 'Serialized thirdparty'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Thirdparty'
+        '400':
+          description: 'Validation failed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: 'Rights missing'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: 'Thirdparty not found'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: 'Update failed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    delete:
+      summary: 'Delete a thirdparty when it has no invoice or order'
+      description: 'Delete a thirdparty when it has no invoice or order.'
+      operationId: f187c1a50a8aae7f21fef4ef63ff94f8
+      parameters:
+        -
+          name: id
+          in: path
+          description: 'Thirdparty rowid'
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: 'Identity of the deleted resource'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeleteResult'
+        '403':
+          description: 'Rights missing'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: 'Thirdparty not found'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: 'Thirdparty has invoices or orders'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: 'Deletion failed'
           content:
             application/json:
               schema:
@@ -1033,6 +1178,2255 @@ paths:
                 $ref: '#/components/schemas/Error'
         '500':
           description: 'Closure failed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /restplus/v1/proposals:
+    get:
+      summary: 'List proposals with paging, filtering, sorting and on demand embeds'
+      description: 'List proposals with paging, filtering, sorting and on demand embeds.'
+      operationId: 85e63cf6fcbee45434a3c8d93d9bc16e
+      parameters:
+        -
+          name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+        -
+          name: pageSize
+          in: query
+          schema:
+            type: integer
+            maximum: 1000
+            minimum: 1
+        -
+          name: status
+          in: query
+          schema:
+            type: string
+            enum:
+              - draft
+              - validated
+              - signed
+              - refused
+              - billed
+        -
+          name: thirdparty_id
+          in: query
+          schema:
+            type: integer
+        -
+          name: sortfield
+          in: query
+          schema:
+            type: string
+            enum:
+              - rowid
+              - ref
+              - date
+              - total_ht
+              - total_ttc
+        -
+          name: sortorder
+          in: query
+          schema:
+            type: string
+            enum:
+              - ASC
+              - DESC
+        -
+          name: include
+          in: query
+          description: 'Comma separated embeds: lines, thirdparty'
+          schema:
+            type: string
+      responses:
+        '200':
+          description: 'Paged proposal list'
+          content:
+            application/json:
+              schema:
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/Proposal' } }
+                  meta: { properties: { paging: { $ref: '#/components/schemas/Paging' } }, type: object }
+                type: object
+        '400':
+          description: 'Bad value for a list parameter'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: 'Rights missing'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: 'Database error when retrieving the list'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    post:
+      summary: 'Create a proposal with its lines in one call'
+      description: 'Create a proposal with its lines in one call.'
+      operationId: ad3f42feb940d4fe28a531bef34d8519
+      parameters:
+        -
+          name: Idempotency-Key
+          in: header
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProposalInput'
+      responses:
+        '201':
+          description: 'Serialized proposal'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Proposal'
+        '400':
+          description: 'Validation failed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: 'Rights missing'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: 'Thirdparty not found'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: 'Idempotency key already being processed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: 'Idempotency key reused with a different payload'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: 'Creation failed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  '/restplus/v1/proposals/{id}':
+    get:
+      summary: 'Get one proposal with on demand embeds'
+      description: 'Get one proposal with on demand embeds.'
+      operationId: c0146caa5c6e4ca5226fa5c1f3b62b90
+      parameters:
+        -
+          name: id
+          in: path
+          description: 'Proposal rowid'
+          required: true
+          schema:
+            type: integer
+        -
+          name: include
+          in: query
+          description: 'Comma separated embeds: lines, thirdparty'
+          schema:
+            type: string
+      responses:
+        '200':
+          description: 'Serialized proposal'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Proposal'
+        '400':
+          description: 'Bad value for parameter include'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: 'Rights missing or access denied'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: 'Proposal not found'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    put:
+      summary: 'Update a proposal header and optionally replace its lines'
+      description: 'Update a proposal header and optionally replace its lines.'
+      operationId: 43db1536997db8052a015a0e895cb670
+      parameters:
+        -
+          name: id
+          in: path
+          description: 'Proposal rowid'
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProposalInput'
+      responses:
+        '200':
+          description: 'Serialized proposal'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Proposal'
+        '400':
+          description: 'Validation failed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: 'Rights missing'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: 'Proposal not found'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: 'Lines changed on a non draft proposal'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: 'Update failed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    delete:
+      summary: 'Delete a draft proposal'
+      description: 'Delete a draft proposal.'
+      operationId: 80aed6f8f60d7e00efa28d9ca08a3a17
+      parameters:
+        -
+          name: id
+          in: path
+          description: 'Proposal rowid'
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: 'Identity of the deleted resource'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeleteResult'
+        '403':
+          description: 'Rights missing'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: 'Proposal not found'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: 'Proposal is not a draft'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: 'Deletion failed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  '/restplus/v1/proposals/{id}/validate':
+    post:
+      summary: 'Validate a proposal'
+      description: 'Validate a proposal.'
+      operationId: 9f8523d14a9b30c728207aa5a6aaa6b0
+      parameters:
+        -
+          name: Idempotency-Key
+          in: header
+          schema:
+            type: string
+        -
+          name: id
+          in: path
+          description: 'Proposal rowid'
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: 'Serialized proposal'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Proposal'
+        '400':
+          description: 'Validation refused'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: 'Rights missing'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: 'Proposal not found'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  '/restplus/v1/proposals/{id}/close':
+    post:
+      summary: 'Close a proposal as signed or refused'
+      description: 'Close a proposal as signed or refused.'
+      operationId: 62307701ae9cc8e5981258830b3e2bad
+      parameters:
+        -
+          name: Idempotency-Key
+          in: header
+          schema:
+            type: string
+        -
+          name: id
+          in: path
+          description: 'Proposal rowid'
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              properties:
+                status:
+                  type: string
+                  enum: [signed, refused]
+                note_private:
+                  type: string
+              type: object
+      responses:
+        '200':
+          description: 'Serialized proposal'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Proposal'
+        '400':
+          description: 'Invalid status'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: 'Rights missing'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: 'Proposal not found'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: 'Closure failed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  '/restplus/v1/proposals/{id}/create-invoice':
+    post:
+      summary: 'Convert a proposal to an invoice'
+      description: 'Convert a proposal to an invoice.'
+      operationId: 03b7ae8b8e084700d42747f672f3c74d
+      parameters:
+        -
+          name: Idempotency-Key
+          in: header
+          schema:
+            type: string
+        -
+          name: id
+          in: path
+          description: 'Proposal rowid'
+          required: true
+          schema:
+            type: integer
+      responses:
+        '201':
+          description: 'Serialized invoice'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Invoice'
+        '403':
+          description: 'Rights missing'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: 'Proposal not found'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: 'Proposal is already billed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: 'Conversion failed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  '/restplus/v1/proposals/{id}/send':
+    post:
+      summary: 'Send a proposal by email'
+      description: 'Send a proposal by email.'
+      operationId: ceaf055553efb81990b10c4c9b3893d1
+      parameters:
+        -
+          name: Idempotency-Key
+          in: header
+          schema:
+            type: string
+        -
+          name: id
+          in: path
+          description: 'Proposal rowid'
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              properties:
+                email:
+                  type: string
+                subject:
+                  type: string
+                body:
+                  type: string
+              type: object
+      responses:
+        '200':
+          description: 'Send result'
+          content:
+            application/json:
+              schema:
+                properties:
+                  id: { type: integer }
+                  sent: { type: boolean }
+                  to: { type: string }
+                type: object
+        '400':
+          description: 'No valid recipient email'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: 'Rights missing'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: 'Proposal not found'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: 'Mail send failed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /restplus/v1/payments:
+    get:
+      summary: 'List payments with paging, sorting and on demand embeds'
+      description: 'List payments with paging, sorting and on demand embeds.'
+      operationId: 4792c110ec4d977e292dcfcf91dd1b95
+      parameters:
+        -
+          name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+        -
+          name: pageSize
+          in: query
+          schema:
+            type: integer
+            maximum: 1000
+            minimum: 1
+        -
+          name: thirdparty_id
+          in: query
+          schema:
+            type: integer
+        -
+          name: sortfield
+          in: query
+          schema:
+            type: string
+            enum:
+              - rowid
+              - ref
+              - date
+              - amount
+        -
+          name: sortorder
+          in: query
+          schema:
+            type: string
+            enum:
+              - ASC
+              - DESC
+        -
+          name: include
+          in: query
+          description: 'Comma separated embeds: invoice, thirdparty'
+          schema:
+            type: string
+      responses:
+        '200':
+          description: 'Paged payment list'
+          content:
+            application/json:
+              schema:
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/Payment' } }
+                  meta: { properties: { paging: { $ref: '#/components/schemas/Paging' } }, type: object }
+                type: object
+        '400':
+          description: 'Bad value for a list parameter'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: 'Rights missing'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: 'Database error when retrieving the list'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    post:
+      summary: 'Create a payment linked to an invoice'
+      description: 'Create a payment linked to an invoice.'
+      operationId: f8ddfb332edc73e0d7343e4db3d17478
+      parameters:
+        -
+          name: Idempotency-Key
+          in: header
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PaymentInput'
+      responses:
+        '201':
+          description: 'Serialized payment'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Payment'
+        '400':
+          description: 'Validation failed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: 'Rights missing'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: 'Invoice not found'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: 'Idempotency key already being processed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: 'Idempotency key reused with a different payload'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  '/restplus/v1/payments/{id}':
+    get:
+      summary: 'Get one payment with on demand embeds'
+      description: 'Get one payment with on demand embeds.'
+      operationId: e988d0bddcb1a7539bacddddedd10530
+      parameters:
+        -
+          name: id
+          in: path
+          description: 'Payment rowid'
+          required: true
+          schema:
+            type: integer
+        -
+          name: include
+          in: query
+          description: 'Comma separated embeds: invoice, thirdparty'
+          schema:
+            type: string
+      responses:
+        '200':
+          description: 'Serialized payment'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Payment'
+        '400':
+          description: 'Bad value for parameter include'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: 'Rights missing'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: 'Payment not found'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    put:
+      summary: 'Update a payment date, number, bank account or note'
+      description: 'Update a payment.'
+      operationId: 0cfb065147e0d3c3150c3abb4ffceb78
+      parameters:
+        -
+          name: id
+          in: path
+          description: 'Payment rowid'
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PaymentUpdateInput'
+      responses:
+        '200':
+          description: 'Serialized payment'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Payment'
+        '400':
+          description: 'Validation failed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: 'Rights missing'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: 'Payment not found'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: 'Update failed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    delete:
+      summary: 'Delete a payment'
+      description: 'Delete a payment.'
+      operationId: a1d94267ec58fddba9335bdbd052d6e8
+      parameters:
+        -
+          name: id
+          in: path
+          description: 'Payment rowid'
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: 'Identity of the deleted resource'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeleteResult'
+        '403':
+          description: 'Rights missing'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: 'Payment not found'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: 'Payment is linked to a closed invoice'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: 'Deletion failed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  '/restplus/v1/payments/{id}/send':
+    post:
+      summary: 'Send a payment receipt by email'
+      description: 'Send a payment receipt by email.'
+      operationId: 2bde09a76793b366601a70867d6aa0f0
+      parameters:
+        -
+          name: Idempotency-Key
+          in: header
+          schema:
+            type: string
+        -
+          name: id
+          in: path
+          description: 'Payment rowid'
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              properties:
+                email:
+                  type: string
+                subject:
+                  type: string
+                body:
+                  type: string
+              type: object
+      responses:
+        '200':
+          description: 'Send result'
+          content:
+            application/json:
+              schema:
+                properties:
+                  id: { type: integer }
+                  sent: { type: boolean }
+                  to: { type: string }
+                type: object
+        '400':
+          description: 'No valid recipient email'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: 'Rights missing'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: 'Payment not found'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: 'Mail send failed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /restplus/v1/products:
+    get:
+      summary: 'List products with paging, filtering and on demand embeds'
+      description: 'List products with paging, filtering and on demand embeds.'
+      operationId: a049927e9ca2d991e7a7f637828da9e2
+      parameters:
+        -
+          name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+        -
+          name: pageSize
+          in: query
+          schema:
+            type: integer
+            maximum: 1000
+            minimum: 1
+        -
+          name: status
+          in: query
+          schema:
+            type: string
+            enum:
+              - active
+              - inactive
+        -
+          name: sortfield
+          in: query
+          schema:
+            type: string
+            enum:
+              - rowid
+              - ref
+              - label
+              - price
+              - date_creation
+        -
+          name: sortorder
+          in: query
+          schema:
+            type: string
+            enum:
+              - ASC
+              - DESC
+        -
+          name: include
+          in: query
+          description: 'Comma separated embeds: category, stock'
+          schema:
+            type: string
+      responses:
+        '200':
+          description: 'Paged product list'
+          content:
+            application/json:
+              schema:
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/Product' } }
+                  meta: { properties: { paging: { $ref: '#/components/schemas/Paging' } }, type: object }
+                type: object
+        '400':
+          description: 'Bad value for a list parameter'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: 'Rights missing'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: 'Database error when retrieving the list'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    post:
+      summary: 'Create a product'
+      description: 'Create a product.'
+      operationId: 05f5719cd805b96a825ed88cc3ddd589
+      parameters:
+        -
+          name: Idempotency-Key
+          in: header
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProductInput'
+      responses:
+        '201':
+          description: 'Serialized product'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Product'
+        '400':
+          description: 'Validation failed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: 'Rights missing'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: 'Idempotency key already being processed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: 'Idempotency key reused with a different payload'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: 'Creation failed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  '/restplus/v1/products/{id}':
+    get:
+      summary: 'Get one product with on demand embeds'
+      description: 'Get one product with on demand embeds.'
+      operationId: 2c7ab0441bf31aab7c459d937d7e0225
+      parameters:
+        -
+          name: id
+          in: path
+          description: 'Product rowid'
+          required: true
+          schema:
+            type: integer
+        -
+          name: include
+          in: query
+          description: 'Comma separated embeds: category, stock'
+          schema:
+            type: string
+      responses:
+        '200':
+          description: 'Serialized product'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Product'
+        '400':
+          description: 'Bad value for parameter include'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: 'Rights missing'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: 'Product not found'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    put:
+      summary: 'Update a product'
+      description: 'Update a product.'
+      operationId: ab78439024f224463f738accccaad23f
+      parameters:
+        -
+          name: id
+          in: path
+          description: 'Product rowid'
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProductInput'
+      responses:
+        '200':
+          description: 'Serialized product'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Product'
+        '400':
+          description: 'Validation failed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: 'Rights missing'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: 'Product not found'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: 'Update failed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    delete:
+      summary: 'Delete a product'
+      description: 'Delete a product.'
+      operationId: 26e9aad167e1b27f6a814800e604d537
+      parameters:
+        -
+          name: id
+          in: path
+          description: 'Product rowid'
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: 'Identity of the deleted resource'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeleteResult'
+        '403':
+          description: 'Rights missing'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: 'Product not found'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: 'Product is used'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: 'Deletion failed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  '/restplus/v1/thirdparties/{id}/stats':
+    get:
+      summary: 'Get revenue, outstanding amount and invoice count of a thirdparty'
+      description: 'Get revenue, outstanding amount and invoice count of a thirdparty.'
+      operationId: 59b6b8f89c82d52dacd6da6559389434
+      parameters:
+        -
+          name: id
+          in: path
+          description: 'Thirdparty rowid'
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: 'Thirdparty stats'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ThirdpartyStats'
+        '403':
+          description: 'Rights missing'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: 'Thirdparty not found'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: 'Database error'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  '/restplus/v1/invoices/{id}/clone':
+    post:
+      summary: 'Clone an invoice as a new draft'
+      description: 'Clone an invoice as a new draft.'
+      operationId: f2f92d78e47cba26008b46f9e4ee015a
+      parameters:
+        -
+          name: Idempotency-Key
+          in: header
+          schema:
+            type: string
+        -
+          name: id
+          in: path
+          description: 'Source invoice rowid'
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              properties:
+                socid:
+                  type: integer
+                date:
+                  type: string
+              type: object
+      responses:
+        '201':
+          description: 'Serialized cloned invoice'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Invoice'
+        '400':
+          description: 'Validation failed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: 'Rights missing'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: 'Invoice not found'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: 'Clone failed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  '/restplus/v1/invoices/{id}/validate':
+    post:
+      summary: 'Validate an invoice'
+      description: 'Validate an invoice.'
+      operationId: a6debb1f037a09d3392621bd27c6555a
+      parameters:
+        -
+          name: Idempotency-Key
+          in: header
+          schema:
+            type: string
+        -
+          name: id
+          in: path
+          description: 'Invoice rowid'
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: 'Serialized invoice'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Invoice'
+        '400':
+          description: 'Validation refused'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: 'Rights missing'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: 'Invoice not found'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  '/restplus/v1/invoices/{id}/send':
+    post:
+      summary: 'Send an invoice by email'
+      description: 'Send an invoice by email.'
+      operationId: e2838dc6a41080cebe1fc5a5fe2b5969
+      parameters:
+        -
+          name: Idempotency-Key
+          in: header
+          schema:
+            type: string
+        -
+          name: id
+          in: path
+          description: 'Invoice rowid'
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              properties:
+                email:
+                  type: string
+                subject:
+                  type: string
+                body:
+                  type: string
+              type: object
+      responses:
+        '200':
+          description: 'Send result'
+          content:
+            application/json:
+              schema:
+                properties:
+                  id: { type: integer }
+                  sent: { type: boolean }
+                  to: { type: string }
+                type: object
+        '400':
+          description: 'No valid recipient email'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: 'Rights missing'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: 'Invoice not found'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: 'Mail send failed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  '/restplus/v1/invoices/{id}/status':
+    post:
+      summary: 'Set an invoice status'
+      description: 'Set an invoice status.'
+      operationId: 4dbd191e4383b77217e62624c7fa0125
+      parameters:
+        -
+          name: Idempotency-Key
+          in: header
+          schema:
+            type: string
+        -
+          name: id
+          in: path
+          description: 'Invoice rowid'
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              required:
+                - status
+              properties:
+                status:
+                  type: string
+                  enum: [draft, validated, paid, cancelled, unpaid]
+              type: object
+      responses:
+        '200':
+          description: 'Serialized invoice'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Invoice'
+        '400':
+          description: 'Invalid status or transition refused'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: 'Rights missing'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: 'Invoice not found'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: 'Status change failed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  '/restplus/v1/invoices/{id}/convert-to-estimate':
+    post:
+      summary: 'Convert an invoice to a proposal'
+      description: 'Convert an invoice to a proposal.'
+      operationId: 0ddeff6fa0c472a7e6c2ba43f2919f54
+      parameters:
+        -
+          name: Idempotency-Key
+          in: header
+          schema:
+            type: string
+        -
+          name: id
+          in: path
+          description: 'Invoice rowid'
+          required: true
+          schema:
+            type: integer
+      responses:
+        '201':
+          description: 'Serialized proposal'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Proposal'
+        '403':
+          description: 'Rights missing'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: 'Invoice not found'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: 'Conversion failed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  '/restplus/v1/invoices/{id}/register-payment':
+    post:
+      summary: 'Register a payment on an invoice'
+      description: 'Register a payment on an invoice.'
+      operationId: b4eaba0cdf627950f6051a905136b8d5
+      parameters:
+        -
+          name: Idempotency-Key
+          in: header
+          schema:
+            type: string
+        -
+          name: id
+          in: path
+          description: 'Invoice rowid'
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PaymentInput'
+      responses:
+        '201':
+          description: 'Serialized payment'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Payment'
+        '400':
+          description: 'Validation failed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: 'Rights missing'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: 'Invoice not found'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: 'Idempotency key already being processed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: 'Idempotency key reused with a different payload'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /restplus/v1/expenses:
+    get:
+      summary: 'List expense reports with paging, filtering and on demand embeds'
+      description: 'List expense reports with paging, filtering and on demand embeds.'
+      operationId: fb1ab72bd799542ca821e304b2f77293
+      parameters:
+        -
+          name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+        -
+          name: pageSize
+          in: query
+          schema:
+            type: integer
+            maximum: 1000
+            minimum: 1
+        -
+          name: status
+          in: query
+          schema:
+            type: string
+            enum:
+              - draft
+              - validated
+              - approved
+              - paid
+              - refused
+              - canceled
+        -
+          name: sortfield
+          in: query
+          schema:
+            type: string
+            enum:
+              - rowid
+              - ref
+              - date_debut
+              - total_ttc
+        -
+          name: sortorder
+          in: query
+          schema:
+            type: string
+            enum:
+              - ASC
+              - DESC
+        -
+          name: include
+          in: query
+          description: 'Comma separated embeds: lines, thirdparty'
+          schema:
+            type: string
+      responses:
+        '200':
+          description: 'Paged expense report list'
+          content:
+            application/json:
+              schema:
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/Expense' } }
+                  meta: { properties: { paging: { $ref: '#/components/schemas/Paging' } }, type: object }
+                type: object
+        '400':
+          description: 'Bad value for a list parameter'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: 'Rights missing'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: 'Database error when retrieving the list'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    post:
+      summary: 'Create an expense report with its lines in one call'
+      description: 'Create an expense report with its lines in one call.'
+      operationId: e85f061dc4a4db8f7d05e9a8f85e2534
+      parameters:
+        -
+          name: Idempotency-Key
+          in: header
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ExpenseInput'
+      responses:
+        '201':
+          description: 'Serialized expense report'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Expense'
+        '400':
+          description: 'Validation failed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: 'Rights missing'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: 'Idempotency key already being processed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: 'Idempotency key reused with a different payload'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: 'Creation failed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  '/restplus/v1/expenses/{id}':
+    get:
+      summary: 'Get one expense report with on demand embeds'
+      description: 'Get one expense report with on demand embeds.'
+      operationId: 29b8260c30ce0c9801c3ab0aeb5f0143
+      parameters:
+        -
+          name: id
+          in: path
+          description: 'Expense report rowid'
+          required: true
+          schema:
+            type: integer
+        -
+          name: include
+          in: query
+          description: 'Comma separated embeds: lines, thirdparty'
+          schema:
+            type: string
+      responses:
+        '200':
+          description: 'Serialized expense report'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Expense'
+        '400':
+          description: 'Bad value for parameter include'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: 'Rights missing'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: 'Expense report not found'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    put:
+      summary: 'Update an expense report header and optionally replace its lines'
+      description: 'Update an expense report header and optionally replace its lines.'
+      operationId: 01c053509e4c21590224f911d76a4f70
+      parameters:
+        -
+          name: id
+          in: path
+          description: 'Expense report rowid'
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ExpenseInput'
+      responses:
+        '200':
+          description: 'Serialized expense report'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Expense'
+        '400':
+          description: 'Validation failed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: 'Rights missing'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: 'Expense report not found'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: 'Expense report is not draft or refused'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: 'Update failed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    delete:
+      summary: 'Delete a draft expense report'
+      description: 'Delete a draft expense report.'
+      operationId: 6c37658976d426f5863b8398c5a85ef0
+      parameters:
+        -
+          name: id
+          in: path
+          description: 'Expense report rowid'
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: 'Identity of the deleted resource'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeleteResult'
+        '403':
+          description: 'Rights missing'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: 'Expense report not found'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: 'Expense report is not a draft'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: 'Deletion failed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  '/restplus/v1/expenses/{id}/validate':
+    post:
+      summary: 'Validate an expense report'
+      description: 'Validate an expense report.'
+      operationId: bee0745248ae97e3005ae6019cb12d85
+      parameters:
+        -
+          name: Idempotency-Key
+          in: header
+          schema:
+            type: string
+        -
+          name: id
+          in: path
+          description: 'Expense report rowid'
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: 'Serialized expense report'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Expense'
+        '400':
+          description: 'Validation refused'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: 'Rights missing'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: 'Expense report not found'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  '/restplus/v1/expenses/{id}/approve':
+    post:
+      summary: 'Approve an expense report'
+      description: 'Approve an expense report.'
+      operationId: de94a56f375b42aa727b5489167fd0d6
+      parameters:
+        -
+          name: Idempotency-Key
+          in: header
+          schema:
+            type: string
+        -
+          name: id
+          in: path
+          description: 'Expense report rowid'
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: 'Serialized expense report'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Expense'
+        '400':
+          description: 'Approval refused'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: 'Rights missing'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: 'Expense report not found'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  '/restplus/v1/expenses/{id}/pay':
+    post:
+      summary: 'Mark an approved expense report as paid'
+      description: 'Mark an approved expense report as paid.'
+      operationId: c8cdebf05a5655ed8f8959078672391b
+      parameters:
+        -
+          name: Idempotency-Key
+          in: header
+          schema:
+            type: string
+        -
+          name: id
+          in: path
+          description: 'Expense report rowid'
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: 'Serialized expense report'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Expense'
+        '400':
+          description: 'Payment refused'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: 'Rights missing'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: 'Expense report not found'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: 'Expense report is not approved'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  '/restplus/v1/expenses/{id}/receipts':
+    post:
+      summary: 'Upload a receipt file on an expense report'
+      description: 'Upload a receipt file on an expense report.'
+      operationId: f57cd012d7d6a45ccad9a8370c189a1d
+      parameters:
+        -
+          name: Idempotency-Key
+          in: header
+          schema:
+            type: string
+        -
+          name: id
+          in: path
+          description: 'Expense report rowid'
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              required:
+                - filename
+                - content_base64
+              properties:
+                filename:
+                  type: string
+                content_base64:
+                  type: string
+                  format: byte
+              type: object
+      responses:
+        '201':
+          description: 'Stored receipt metadata'
+          content:
+            application/json:
+              schema:
+                properties:
+                  id: { type: integer }
+                  filename: { type: string }
+                  size: { type: integer }
+                type: object
+        '400':
+          description: 'Invalid receipt content'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: 'Rights missing'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: 'Expense report not found'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: 'Storage failed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  '/restplus/v1/expenses/{id}/receipts/{file}':
+    get:
+      summary: 'Download a receipt file as raw bytes'
+      description: 'Download a receipt file as raw bytes.'
+      operationId: 901f8b96e5a53faff42220de639ae9af
+      parameters:
+        -
+          name: id
+          in: path
+          description: 'Expense report rowid'
+          required: true
+          schema:
+            type: integer
+        -
+          name: file
+          in: path
+          description: 'Receipt filename'
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: 'Raw receipt bytes'
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        '403':
+          description: 'Rights missing'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: 'Receipt not found'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /restplus/v1/tax-rates:
+    get:
+      summary: 'List tax rates with paging and sorting'
+      description: 'List tax rates with paging and sorting.'
+      operationId: 9719aeeaa5271f57c257d0e6fd8f9446
+      parameters:
+        -
+          name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+        -
+          name: pageSize
+          in: query
+          schema:
+            type: integer
+            maximum: 1000
+            minimum: 1
+        -
+          name: country_id
+          in: query
+          schema:
+            type: integer
+        -
+          name: active
+          in: query
+          schema:
+            type: integer
+            enum:
+              - 0
+              - 1
+        -
+          name: sortfield
+          in: query
+          schema:
+            type: string
+            enum:
+              - rowid
+              - code
+              - taux
+        -
+          name: sortorder
+          in: query
+          schema:
+            type: string
+            enum:
+              - ASC
+              - DESC
+      responses:
+        '200':
+          description: 'Paged tax rate list'
+          content:
+            application/json:
+              schema:
+                properties:
+                  data: { type: array, items: { $ref: '#/components/schemas/TaxRate' } }
+                  meta: { properties: { paging: { $ref: '#/components/schemas/Paging' } }, type: object }
+                type: object
+        '400':
+          description: 'Bad value for a list parameter'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: 'Database error when retrieving the list'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    post:
+      summary: 'Create a tax rate'
+      description: 'Create a tax rate.'
+      operationId: d1d7b4044b2ea437cec75331b520f9f5
+      parameters:
+        -
+          name: Idempotency-Key
+          in: header
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TaxRateInput'
+      responses:
+        '201':
+          description: 'Serialized tax rate'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TaxRate'
+        '400':
+          description: 'Validation failed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: 'Admin right missing'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: 'Idempotency key already being processed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '422':
+          description: 'Idempotency key reused with a different payload'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: 'Creation failed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  '/restplus/v1/tax-rates/{id}':
+    get:
+      summary: 'Get one tax rate'
+      description: 'Get one tax rate.'
+      operationId: 23d15b5fb4a0a3a74e7728cbc8e6fd4e
+      parameters:
+        -
+          name: id
+          in: path
+          description: 'Tax rate rowid'
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: 'Serialized tax rate'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TaxRate'
+        '404':
+          description: 'Tax rate not found'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: 'Database error'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    put:
+      summary: 'Update a tax rate'
+      description: 'Update a tax rate.'
+      operationId: ed4686baa6bd96b1044893657e256e6f
+      parameters:
+        -
+          name: id
+          in: path
+          description: 'Tax rate rowid'
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TaxRateInput'
+      responses:
+        '200':
+          description: 'Serialized tax rate'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TaxRate'
+        '400':
+          description: 'Validation failed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: 'Admin right missing'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: 'Tax rate not found'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: 'Update failed'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    delete:
+      summary: 'Delete a tax rate when no document or product uses it'
+      description: 'Delete a tax rate when no document or product uses it.'
+      operationId: c2a6c4bd6ef7c70458bd26f9236106a6
+      parameters:
+        -
+          name: id
+          in: path
+          description: 'Tax rate rowid'
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: 'Identity of the deleted resource'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeleteResult'
+        '403':
+          description: 'Admin right missing'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: 'Tax rate not found'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: 'Tax rate is in use'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '500':
+          description: 'Deletion failed'
           content:
             application/json:
               schema:
@@ -1801,6 +4195,377 @@ components:
               description: 'Serialized resource, same shape as the REST response schemas'
               type: object
           type: object
+      type: object
+    ProposalLine:
+      description: 'Serialized proposal line. Money fields are integer minor units.'
+      properties:
+        id:
+          type: integer
+        fk_propal:
+          type: integer
+        fk_product:
+          type: integer
+        label:
+          type: string
+        desc:
+          type: string
+        product_type:
+          type: integer
+        qty:
+          type: number
+          format: float
+        subprice:
+          description: 'Minor units'
+          type: integer
+        remise_percent:
+          type: number
+          format: float
+        tva_tx:
+          type: number
+          format: float
+        total_ht:
+          description: 'Minor units'
+          type: integer
+        total_tva:
+          description: 'Minor units'
+          type: integer
+        total_ttc:
+          description: 'Minor units'
+          type: integer
+        rang:
+          type: integer
+      type: object
+    Proposal:
+      description: 'Serialized proposal. Money fields are integer minor units, dates ISO 8601 UTC.'
+      properties:
+        id:
+          type: integer
+        ref:
+          type: string
+        ref_client:
+          type: string
+        socid:
+          type: integer
+        statut:
+          type: integer
+        status:
+          type: integer
+        date:
+          type: string
+          format: date-time
+        fin_validite:
+          type: string
+          format: date-time
+        total_ht:
+          description: 'Minor units'
+          type: integer
+        total_tva:
+          description: 'Minor units'
+          type: integer
+        total_ttc:
+          description: 'Minor units'
+          type: integer
+        note_public:
+          type: string
+        lines:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProposalLine'
+        thirdparty:
+          $ref: '#/components/schemas/Thirdparty'
+      type: object
+    ProposalInput:
+      description: 'Proposal create or update input. Unknown fields are rejected with 400.'
+      required:
+        - socid
+      properties:
+        socid:
+          type: integer
+        date:
+          type: string
+        ref_client:
+          type: string
+        note_public:
+          type: string
+        lines:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProposalLine'
+      type: object
+    Payment:
+      description: 'Serialized payment. Money fields are integer minor units.'
+      properties:
+        id:
+          type: integer
+        ref:
+          type: string
+        datepaye:
+          type: string
+          format: date-time
+        amount:
+          description: 'Minor units'
+          type: integer
+        num_payment:
+          type: string
+        type_code:
+          type: string
+        invoice:
+          $ref: '#/components/schemas/Invoice'
+        thirdparty:
+          $ref: '#/components/schemas/Thirdparty'
+      type: object
+    PaymentInput:
+      description: 'Payment create input. Amount is in integer minor units.'
+      required:
+        - invoice_id
+        - amount
+        - payment_mode_id
+      properties:
+        invoice_id:
+          type: integer
+        amount:
+          description: 'Minor units'
+          type: integer
+        date:
+          type: string
+        payment_mode_id:
+          type: integer
+        account_id:
+          type: integer
+        num_payment:
+          type: string
+        note_private:
+          type: string
+        close_paid_invoices:
+          type: integer
+      type: object
+    PaymentUpdateInput:
+      description: 'Payment update input.'
+      properties:
+        date:
+          type: string
+        num_payment:
+          type: string
+        account_id:
+          type: integer
+        note_private:
+          type: string
+      type: object
+    Product:
+      description: 'Serialized product. Money fields are integer minor units.'
+      properties:
+        id:
+          type: integer
+        ref:
+          type: string
+        label:
+          type: string
+        description:
+          type: string
+        type:
+          type: integer
+        price:
+          description: 'Minor units'
+          type: integer
+        price_ttc:
+          description: 'Minor units'
+          type: integer
+        tva_tx:
+          type: number
+          format: float
+        status:
+          type: integer
+        stock_reel:
+          type: number
+          format: float
+        categories:
+          type: array
+          items:
+            type: object
+        stock:
+          type: object
+      type: object
+    ProductInput:
+      description: 'Product create or update input. Money fields are integer minor units. Unknown fields are rejected with 400.'
+      required:
+        - ref
+      properties:
+        ref:
+          type: string
+        label:
+          type: string
+        description:
+          type: string
+        type:
+          type: integer
+        price:
+          description: 'Minor units'
+          type: integer
+        price_ttc:
+          description: 'Minor units'
+          type: integer
+        tva_tx:
+          type: number
+          format: float
+        status:
+          type: integer
+      type: object
+    ThirdpartyInput:
+      description: 'Thirdparty create or update input. Unknown fields are rejected with 400.'
+      required:
+        - nom
+      properties:
+        nom:
+          type: string
+        name_alias:
+          type: string
+        email:
+          type: string
+        phone:
+          type: string
+        client:
+          type: integer
+        fournisseur:
+          type: integer
+        address:
+          type: string
+        zip:
+          type: string
+        town:
+          type: string
+        country_id:
+          type: integer
+      type: object
+    ThirdpartyStats:
+      description: 'Thirdparty billing statistics. Money fields are integer minor units.'
+      properties:
+        thirdparty_id:
+          type: integer
+        revenue:
+          description: 'Minor units'
+          type: integer
+        outstanding:
+          description: 'Minor units'
+          type: integer
+        invoice_count:
+          type: integer
+      type: object
+    ExpenseLine:
+      description: 'Serialized expense report line. Money fields are integer minor units.'
+      properties:
+        id:
+          type: integer
+        fk_c_type_fees:
+          type: integer
+        date:
+          type: string
+          format: date-time
+        qty:
+          type: number
+          format: float
+        value_unit:
+          description: 'Minor units'
+          type: integer
+        vatrate:
+          type: number
+          format: float
+        comments:
+          type: string
+        total_ht:
+          description: 'Minor units'
+          type: integer
+        total_tva:
+          description: 'Minor units'
+          type: integer
+        total_ttc:
+          description: 'Minor units'
+          type: integer
+      type: object
+    Expense:
+      description: 'Serialized expense report. Money fields are integer minor units, dates ISO 8601 UTC.'
+      properties:
+        id:
+          type: integer
+        ref:
+          type: string
+        fk_user_author:
+          type: integer
+        status:
+          type: integer
+        paid:
+          type: integer
+        date_debut:
+          type: string
+          format: date-time
+        date_fin:
+          type: string
+          format: date-time
+        total_ht:
+          description: 'Minor units'
+          type: integer
+        total_tva:
+          description: 'Minor units'
+          type: integer
+        total_ttc:
+          description: 'Minor units'
+          type: integer
+        lines:
+          type: array
+          items:
+            $ref: '#/components/schemas/ExpenseLine'
+        thirdparty:
+          $ref: '#/components/schemas/Thirdparty'
+      type: object
+    ExpenseInput:
+      description: 'Expense report create or update input. Money fields are integer minor units. Unknown fields are rejected with 400.'
+      properties:
+        fk_user_author:
+          type: integer
+        date_debut:
+          type: string
+        date_fin:
+          type: string
+        note_public:
+          type: string
+        lines:
+          type: array
+          items:
+            $ref: '#/components/schemas/ExpenseLine'
+      type: object
+    TaxRate:
+      description: 'Serialized tax rate.'
+      properties:
+        id:
+          type: integer
+        code:
+          type: string
+        taux:
+          type: number
+          format: float
+        fk_pays:
+          type: integer
+        active:
+          type: integer
+        note:
+          type: string
+      type: object
+    TaxRateInput:
+      description: 'Tax rate create or update input. Unknown fields are rejected with 400.'
+      required:
+        - code
+        - taux
+      properties:
+        code:
+          type: string
+        taux:
+          type: number
+          format: float
+        fk_pays:
+          type: integer
+        active:
+          type: integer
+        note:
+          type: string
       type: object
   securitySchemes:
     dolapikey:

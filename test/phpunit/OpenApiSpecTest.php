@@ -42,6 +42,35 @@ final class OpenApiSpecTest extends TestCase
 		'/restplus/v1/orders/{id}' => 'get,put,delete',
 		'/restplus/v1/orders/{id}/validate' => 'post',
 		'/restplus/v1/orders/{id}/close' => 'post',
+		'/restplus/v1/proposals' => 'get,post',
+		'/restplus/v1/proposals/{id}' => 'get,put,delete',
+		'/restplus/v1/proposals/{id}/validate' => 'post',
+		'/restplus/v1/proposals/{id}/close' => 'post',
+		'/restplus/v1/proposals/{id}/create-invoice' => 'post',
+		'/restplus/v1/proposals/{id}/send' => 'post',
+		'/restplus/v1/payments' => 'get,post',
+		'/restplus/v1/payments/{id}' => 'get,put,delete',
+		'/restplus/v1/payments/{id}/send' => 'post',
+		'/restplus/v1/products' => 'get,post',
+		'/restplus/v1/products/{id}' => 'get,put,delete',
+		'/restplus/v1/thirdparties' => 'get,post',
+		'/restplus/v1/thirdparties/{id}' => 'get,put,delete',
+		'/restplus/v1/thirdparties/{id}/stats' => 'get',
+		'/restplus/v1/invoices/{id}/clone' => 'post',
+		'/restplus/v1/invoices/{id}/validate' => 'post',
+		'/restplus/v1/invoices/{id}/send' => 'post',
+		'/restplus/v1/invoices/{id}/status' => 'post',
+		'/restplus/v1/invoices/{id}/convert-to-estimate' => 'post',
+		'/restplus/v1/invoices/{id}/register-payment' => 'post',
+		'/restplus/v1/expenses' => 'get,post',
+		'/restplus/v1/expenses/{id}' => 'get,put,delete',
+		'/restplus/v1/expenses/{id}/validate' => 'post',
+		'/restplus/v1/expenses/{id}/approve' => 'post',
+		'/restplus/v1/expenses/{id}/pay' => 'post',
+		'/restplus/v1/expenses/{id}/receipts' => 'post',
+		'/restplus/v1/expenses/{id}/receipts/{file}' => 'get',
+		'/restplus/v1/tax-rates' => 'get,post',
+		'/restplus/v1/tax-rates/{id}' => 'get,put,delete',
 	];
 
 	/** @var array<string> POST routes that honor the Idempotency-Key header */
@@ -49,6 +78,27 @@ final class OpenApiSpecTest extends TestCase
 		'/restplus/v1/invoices',
 		'/restplus/v1/recurring-invoices',
 		'/restplus/v1/orders',
+		'/restplus/v1/proposals',
+		'/restplus/v1/payments',
+		'/restplus/v1/products',
+		'/restplus/v1/thirdparties',
+		'/restplus/v1/expenses',
+		'/restplus/v1/tax-rates',
+		'/restplus/v1/proposals/{id}/validate',
+		'/restplus/v1/proposals/{id}/close',
+		'/restplus/v1/proposals/{id}/create-invoice',
+		'/restplus/v1/proposals/{id}/send',
+		'/restplus/v1/payments/{id}/send',
+		'/restplus/v1/invoices/{id}/clone',
+		'/restplus/v1/invoices/{id}/validate',
+		'/restplus/v1/invoices/{id}/send',
+		'/restplus/v1/invoices/{id}/status',
+		'/restplus/v1/invoices/{id}/convert-to-estimate',
+		'/restplus/v1/invoices/{id}/register-payment',
+		'/restplus/v1/expenses/{id}/validate',
+		'/restplus/v1/expenses/{id}/approve',
+		'/restplus/v1/expenses/{id}/pay',
+		'/restplus/v1/expenses/{id}/receipts',
 	];
 
 	private static function spec(): array
@@ -128,7 +178,7 @@ final class OpenApiSpecTest extends TestCase
 	{
 		$spec = self::spec();
 		$schemas = $spec['components']['schemas'] ?? [];
-		foreach (['Invoice', 'InvoiceLine', 'Thirdparty', 'Contact', 'RecurringInvoice', 'Order', 'OrderLine', 'Error', 'WebhookEvent'] as $name) {
+		foreach (['Invoice', 'InvoiceLine', 'Thirdparty', 'Contact', 'RecurringInvoice', 'Order', 'OrderLine', 'Proposal', 'ProposalLine', 'Payment', 'Product', 'Expense', 'ExpenseLine', 'TaxRate', 'Error', 'WebhookEvent'] as $name) {
 			$this->assertArrayHasKey($name, $schemas, "Missing component schema $name");
 		}
 	}

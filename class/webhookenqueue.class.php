@@ -58,6 +58,27 @@ class RestplusWebhookEnqueue
 	public const EVENT_ORDER_CLOSED = 'order.closed';
 	public const EVENT_ORDER_CANCELLED = 'order.cancelled';
 	public const EVENT_ORDER_BILLED = 'order.billed';
+	public const EVENT_PROPOSAL_CREATED = 'proposal.created';
+	public const EVENT_PROPOSAL_UPDATED = 'proposal.updated';
+	public const EVENT_PROPOSAL_DELETED = 'proposal.deleted';
+	public const EVENT_PROPOSAL_VALIDATED = 'proposal.validated';
+	public const EVENT_PROPOSAL_CLOSED = 'proposal.closed';
+	public const EVENT_PROPOSAL_SENT = 'proposal.sent';
+	public const EVENT_PROPOSAL_CONVERTED = 'proposal.converted';
+	public const EVENT_PAYMENT_CREATED = 'payment.created';
+	public const EVENT_PAYMENT_UPDATED = 'payment.updated';
+	public const EVENT_PAYMENT_DELETED = 'payment.deleted';
+	public const EVENT_PAYMENT_SENT = 'payment.sent';
+	public const EVENT_PRODUCT_CREATED = 'product.created';
+	public const EVENT_PRODUCT_UPDATED = 'product.updated';
+	public const EVENT_PRODUCT_DELETED = 'product.deleted';
+	public const EVENT_EXPENSE_CREATED = 'expense.created';
+	public const EVENT_EXPENSE_UPDATED = 'expense.updated';
+	public const EVENT_EXPENSE_DELETED = 'expense.deleted';
+	public const EVENT_EXPENSE_VALIDATED = 'expense.validated';
+	public const EVENT_EXPENSE_APPROVED = 'expense.approved';
+	public const EVENT_EXPENSE_PAID = 'expense.paid';
+	public const EVENT_INVOICE_SENT = 'invoice.sent';
 
 	/**
 	 * @var string Test event sent by the admin ping button, not trigger-derived
@@ -101,6 +122,28 @@ class RestplusWebhookEnqueue
 		'ORDER_CLOSE' => self::EVENT_ORDER_CLOSED,
 		'ORDER_CANCEL' => self::EVENT_ORDER_CANCELLED,
 		'ORDER_CLASSIFY_BILLED' => self::EVENT_ORDER_BILLED,
+		'PROPAL_CREATE' => self::EVENT_PROPOSAL_CREATED,
+		'PROPAL_MODIFY' => self::EVENT_PROPOSAL_UPDATED,
+		'PROPAL_DELETE' => self::EVENT_PROPOSAL_DELETED,
+		'PROPAL_VALIDATE' => self::EVENT_PROPOSAL_VALIDATED,
+		'PROPAL_CLOSE_SIGNED' => self::EVENT_PROPOSAL_CLOSED,
+		'PROPAL_CLOSE_REFUSED' => self::EVENT_PROPOSAL_CLOSED,
+		'PROPAL_SENTBYMAIL' => self::EVENT_PROPOSAL_SENT,
+		'PROPAL_CLASSIFY_BILLED' => self::EVENT_PROPOSAL_CONVERTED,
+		'PAYMENT_CUSTOMER_CREATE' => self::EVENT_PAYMENT_CREATED,
+		'PAYMENT_CUSTOMER_MODIFY' => self::EVENT_PAYMENT_UPDATED,
+		'PAYMENT_CUSTOMER_DELETE' => self::EVENT_PAYMENT_DELETED,
+		'PAYMENT_CUSTOMER_SENT' => self::EVENT_PAYMENT_SENT,
+		'PRODUCT_CREATE' => self::EVENT_PRODUCT_CREATED,
+		'PRODUCT_MODIFY' => self::EVENT_PRODUCT_UPDATED,
+		'PRODUCT_DELETE' => self::EVENT_PRODUCT_DELETED,
+		'EXPENSE_REPORT_CREATE' => self::EVENT_EXPENSE_CREATED,
+		'EXPENSE_REPORT_MODIFY' => self::EVENT_EXPENSE_UPDATED,
+		'EXPENSE_REPORT_DELETE' => self::EVENT_EXPENSE_DELETED,
+		'EXPENSE_REPORT_VALIDATE' => self::EVENT_EXPENSE_VALIDATED,
+		'EXPENSE_REPORT_APPROVE' => self::EVENT_EXPENSE_APPROVED,
+		'EXPENSE_REPORT_PAID' => self::EVENT_EXPENSE_PAID,
+		'BILL_SENTBYMAIL' => self::EVENT_INVOICE_SENT,
 	];
 
 	/**
@@ -208,6 +251,10 @@ class RestplusWebhookEnqueue
 			'contact' => $this->serializer->serializeContact($object),
 			'facturerec' => $this->serializer->serializeRecurringInvoice($object),
 			'commande' => $this->serializer->serializeOrder($object),
+			'propal' => $this->serializer->serializeProposal($object),
+			'payment' => $this->serializer->serializePayment($object),
+			'product' => $this->serializer->serializeProduct($object),
+			'expensereport' => $this->serializer->serializeExpense($object),
 			default => throw new InvalidArgumentException('No serializer for element '.$element),
 		};
 	}

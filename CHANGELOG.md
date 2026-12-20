@@ -7,6 +7,14 @@ TAG: `NEW`, `FIX`, `CHANGE`, `PERF`, `SEC`, `DEPRECATE`, `REMOVE`.
 
 ## Unreleased
 
+- [SEC] API: tax rate single-read, update and delete now filter on entity IN (0, current), because fetchTaxRateRow had no entity clause and allowed cross-entity read and admin cross-entity modify on llx_c_tva. #32
+- [NEW] API: proposals CRUD with nested lines, validate, close, convert-to-invoice and send actions, plus proposal.* webhook events. #26
+- [NEW] API: payments CRUD with invoice linking and receipt send, plus payment.* webhook events. #27
+- [NEW] API: products CRUD with category and stock embeds, plus product.* webhook events. #28
+- [NEW] API: thirdparties create, update, delete with usage guard and stats endpoint. #29
+- [NEW] API: invoice clone, validate, send, status, convert-to-estimate and register-payment actions, plus invoice.sent event. #30
+- [NEW] API: expenses CRUD with nested lines, validate, approve, pay actions and receipt upload/download, plus expense.* webhook events. #31
+- [NEW] API: tax-rates CRUD with in-use delete guard. #32
 - [FIX] Module descriptor: override getDescLong() to return plain text instead of parent method that wraps README markdown in nested <div class="moduledesclong"> tags, which modulehelp.php double-wraps and some renderers display as escaped HTML with literal \n. #27
 - [NEW] Docs: interactive Swagger UI page at /custom/restplus/api-doc.php, accessible to any logged-in user, serving the OpenAPI spec with the server URL rewritten to the current instance and DOLAPIKEY pre-fill from browser localStorage for "Try it out". Linked from the admin setup page and the Tools menu. #26
 - [FIX] Webhooks: payload encoding throws on unencodable input instead of storing false, a failed enqueue deletes the rows it already inserted because the trigger swallows the error and the business transaction commits, and the envelope created field is epoch seconds like Stripe instead of an ISO string. #23

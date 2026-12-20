@@ -242,6 +242,83 @@ class RestplusListQuery
 		return ' AND t.fk_statut = '.$map[$name];
 	}
 
+
+	/**
+	 * Map a proposal status name to its SQL filter fragment.
+	 *
+	 * @param string $status Raw status parameter
+	 * @return string SQL fragment starting with AND, empty when no filter
+	 * @throws RestException 400 When the status name is unknown
+	 */
+	public static function proposalStatusSql(string $status): string
+	{
+		$map = [
+			'draft' => 0,
+			'validated' => 1,
+			'signed' => 2,
+			'refused' => 3,
+			'billed' => 4,
+		];
+		$name = strtolower(trim($status));
+		if ($name === '') {
+			return '';
+		}
+		if (!isset($map[$name])) {
+			throw new RestException(400, 'Bad value for parameter status. Expected one of: '.implode(', ', array_keys($map)));
+		}
+		return ' AND t.fk_statut = '.$map[$name];
+	}
+
+	/**
+	 * Map an expense report status name to its SQL filter fragment.
+	 *
+	 * @param string $status Raw status parameter
+	 * @return string SQL fragment starting with AND, empty when no filter
+	 * @throws RestException 400 When the status name is unknown
+	 */
+	public static function expenseStatusSql(string $status): string
+	{
+		$map = [
+			'draft' => 0,
+			'validated' => 2,
+			'canceled' => 4,
+			'approved' => 5,
+			'paid' => 6,
+			'refused' => 99,
+		];
+		$name = strtolower(trim($status));
+		if ($name === '') {
+			return '';
+		}
+		if (!isset($map[$name])) {
+			throw new RestException(400, 'Bad value for parameter status. Expected one of: '.implode(', ', array_keys($map)));
+		}
+		return ' AND t.fk_statut = '.$map[$name];
+	}
+
+	/**
+	 * Map a product status name to its SQL filter fragment.
+	 *
+	 * @param string $status Raw status parameter
+	 * @return string SQL fragment starting with AND, empty when no filter
+	 * @throws RestException 400 When the status name is unknown
+	 */
+	public static function productStatusSql(string $status): string
+	{
+		$map = [
+			'active' => 1,
+			'inactive' => 0,
+		];
+		$name = strtolower(trim($status));
+		if ($name === '') {
+			return '';
+		}
+		if (!isset($map[$name])) {
+			throw new RestException(400, 'Bad value for parameter status. Expected one of: '.implode(', ', array_keys($map)));
+		}
+		return ' AND t.tosell = '.$map[$name];
+	}
+
 	/**
 	 * Build the meta.paging block with absolute navigation URLs.
 	 *
