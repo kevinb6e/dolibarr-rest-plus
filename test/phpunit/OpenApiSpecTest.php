@@ -26,62 +26,53 @@ use PHPUnit\Framework\TestCase;
  * These tests read the committed files, so a drift between code annotations
  * and the committed spec fails the suite, not only the CI diff check.
  * Regenerate with `composer openapi` after touching the annotations.
+ *
+ * Routes are derived from the @url annotations in the API class, so adding
+ * or removing an endpoint never requires hand-editing this file. Parameter
+ * and response-shape contracts of pre-existing operations are pinned in
+ * PINNED_CONTRACTS: silently gutting a docblock (dropping a query parameter
+ * or a response schema) fails the suite even though the route still exists.
  */
 final class OpenApiSpecTest extends TestCase
 {
-	/** @var array<string,string> Every routed operation, path to method */
-	private const EXPECTED_OPERATIONS = [
-		'/restplus/v1/documents/download' => 'get',
-		'/restplus/v1/invoices' => 'get,post',
-		'/restplus/v1/invoices/{id}' => 'get',
-		'/restplus/v1/thirdparties' => 'get',
-		'/restplus/v1/thirdparties/{id}' => 'get',
-		'/restplus/v1/recurring-invoices' => 'get,post',
-		'/restplus/v1/recurring-invoices/{id}' => 'get,put,delete',
-		'/restplus/v1/orders' => 'get,post',
-		'/restplus/v1/orders/{id}' => 'get,put,delete',
-		'/restplus/v1/orders/{id}/validate' => 'post',
-		'/restplus/v1/orders/{id}/close' => 'post',
-		'/restplus/v1/proposals' => 'get,post',
-		'/restplus/v1/proposals/{id}' => 'get,put,delete',
-		'/restplus/v1/proposals/{id}/validate' => 'post',
-		'/restplus/v1/proposals/{id}/close' => 'post',
-		'/restplus/v1/proposals/{id}/create-invoice' => 'post',
-		'/restplus/v1/proposals/{id}/send' => 'post',
-		'/restplus/v1/payments' => 'get,post',
-		'/restplus/v1/payments/{id}' => 'get,put,delete',
-		'/restplus/v1/payments/{id}/send' => 'post',
-		'/restplus/v1/products' => 'get,post',
-		'/restplus/v1/products/{id}' => 'get,put,delete',
-		'/restplus/v1/thirdparties' => 'get,post',
-		'/restplus/v1/thirdparties/{id}' => 'get,put,delete',
-		'/restplus/v1/thirdparties/{id}/stats' => 'get',
-		'/restplus/v1/invoices/{id}/clone' => 'post',
-		'/restplus/v1/invoices/{id}/validate' => 'post',
-		'/restplus/v1/invoices/{id}/send' => 'post',
-		'/restplus/v1/invoices/{id}/status' => 'post',
-		'/restplus/v1/invoices/{id}/convert-to-estimate' => 'post',
-		'/restplus/v1/invoices/{id}/register-payment' => 'post',
-		'/restplus/v1/expenses' => 'get,post',
-		'/restplus/v1/expenses/{id}' => 'get,put,delete',
-		'/restplus/v1/expenses/{id}/validate' => 'post',
-		'/restplus/v1/expenses/{id}/approve' => 'post',
-		'/restplus/v1/expenses/{id}/pay' => 'post',
-		'/restplus/v1/expenses/{id}/receipts' => 'post',
-		'/restplus/v1/expenses/{id}/receipts/{file}' => 'get',
-		'/restplus/v1/tax-rates' => 'get,post',
-		'/restplus/v1/tax-rates/{id}' => 'get,put,delete',
-		'/restplus/v1/business-expenses' => 'get,post',
-		'/restplus/v1/business-expenses/{id}' => 'get,put,delete',
-		'/restplus/v1/business-expenses/categories' => 'get',
-		'/restplus/v1/business-expenses/{id}/receipt' => 'post',
-		'/restplus/v1/business-expenses/{id}/receipt/{file}' => 'get',
-		'/restplus/v1/accounting/journal-entries' => 'get',
-		'/restplus/v1/accounting/journal-entries/{id}' => 'get',
-		'/restplus/v1/accounting/accounts' => 'get',
-		'/restplus/v1/accounting/accounts/{id}' => 'get',
-		'/restplus/v1/accounting/accounts/{id}/balance' => 'get',
-		'/restplus/v1/accounting/trial-balance' => 'get',
+	/**
+	 * @var array<string,array<string,array{params: array<int,string>, responseRef?: string, listRef?: string}>>
+	 * Contract pins for pre-existing operations: path => method => expectations.
+	 * params: query/path parameter names that must stay documented.
+	 * responseRef: 200 response schema must be a $ref to this component schema.
+	 * listRef: 200 response data items must $ref this component schema.
+	 */
+	private const PINNED_CONTRACTS = [
+		'/restplus/v1/invoices' => [
+			'get' => [
+				'params' => array('status', 'thirdparty_id', 'sortfield', 'sortorder', 'include', 'page', 'pageSize'),
+				'listRef' => 'Invoice',
+			],
+		],
+		'/restplus/v1/invoices/{id}' => [
+			'get' => ['params' => array('include'), 'responseRef' => 'Invoice'],
+		],
+		'/restplus/v1/thirdparties' => [
+			'get' => [
+				'params' => array('status', 'sortfield', 'sortorder', 'page', 'pageSize'),
+				'listRef' => 'Thirdparty',
+			],
+		],
+		'/restplus/v1/thirdparties/{id}' => [
+			'get' => ['params' => array('include'), 'responseRef' => 'Thirdparty'],
+		],
+		'/restplus/v1/orders' => [
+			'get' => [
+				'params' => array('status', 'thirdparty_id', 'sortfield', 'sortorder', 'include', 'page', 'pageSize'),
+				'listRef' => 'Order',
+			],
+		],
+		'/restplus/v1/payments' => [
+			'get' => [
+				'params' => array('thirdparty_id', 'sortfield', 'sortorder', 'include', 'page', 'pageSize'),
+				'listRef' => 'Payment',
+			],
+		],
 	];
 
 	/** @var array<string> POST routes that honor the Idempotency-Key header */
@@ -127,6 +118,39 @@ final class OpenApiSpecTest extends TestCase
 		return $spec;
 	}
 
+	/**
+	 * Routes declared by the @url annotations of the API class.
+	 *
+	 * @return array<string,array<int,string>> Spec path => list of lowercased methods
+	 */
+	private static function codeRoutes(): array
+	{
+		$file = dirname(__DIR__, 2).'/class/api_restplus.class.php';
+		$source = (string) file_get_contents($file);
+		$routes = array();
+		if (preg_match_all('/@url\s+(GET|POST|PUT|DELETE)\s+(v1\/\S+)/', $source, $matches, PREG_SET_ORDER) === false) {
+			self::fail('Could not read the @url annotations of '.$file);
+		}
+		foreach ($matches as $match) {
+			$routes['/restplus/'.$match[2]][] = strtolower($match[1]);
+		}
+		return $routes;
+	}
+
+	/**
+	 * First content schema of a response, whatever the media type key.
+	 */
+	private static function responseSchema(array $operation, string $status): array
+	{
+		$content = $operation['responses'][$status]['content'] ?? array();
+		foreach ($content as $media) {
+			if (isset($media['schema']) && is_array($media['schema'])) {
+				return $media['schema'];
+			}
+		}
+		return array();
+	}
+
 	public function testSpecDeclaresOpenApi31(): void
 	{
 		$spec = self::spec();
@@ -143,23 +167,76 @@ final class OpenApiSpecTest extends TestCase
 	public function testEveryRoutedOperationIsDocumented(): void
 	{
 		$spec = self::spec();
-		$paths = $spec['paths'] ?? [];
-		foreach (self::EXPECTED_OPERATIONS as $path => $methods) {
-			$this->assertArrayHasKey($path, $paths, "Missing path $path");
-			foreach (explode(',', $methods) as $method) {
-				$this->assertArrayHasKey($method, $paths[$path], "Missing $method on $path");
+		$paths = $spec['paths'] ?? array();
+		$routes = self::codeRoutes();
+		$this->assertNotEmpty($routes, 'No @url annotation found in the API class');
+		$expected = 0;
+		foreach ($routes as $path => $methods) {
+			$this->assertArrayHasKey($path, $paths, "Route $path has no OpenAPI path (run composer openapi)");
+			foreach ($methods as $method) {
+				$expected++;
+				$this->assertArrayHasKey($method, $paths[$path], "Route $method $path is not documented with that method");
 			}
 		}
 		// No undocumented extra operations either: the spec mirrors the routes exactly.
 		$documented = 0;
 		foreach ($paths as $operations) {
-			$documented += count(array_intersect(array_keys($operations), ['get', 'post', 'put', 'delete']));
+			$documented += count(array_intersect(array_keys($operations), array('get', 'post', 'put', 'delete')));
 		}
-		$expected = 0;
-		foreach (self::EXPECTED_OPERATIONS as $methods) {
-			$expected += count(explode(',', $methods));
+		$this->assertSame($expected, $documented, 'Spec documents operations that no @url route serves (or an @url annotation was removed without regenerating)');
+	}
+
+	public function testEveryOperationDocumentsASuccessResponse(): void
+	{
+		$spec = self::spec();
+		foreach ($spec['paths'] as $path => $operations) {
+			foreach ($operations as $method => $operation) {
+				if (!in_array($method, array('get', 'post', 'put', 'delete'), true)) {
+					continue;
+				}
+				$successes = array_filter(
+					array_keys($operation['responses'] ?? array()),
+					static fn ($code) => ((int) $code) >= 200 && ((int) $code) < 300
+				);
+				$this->assertNotEmpty($successes, "$method $path documents no success response");
+				foreach ($successes as $code) {
+					$this->assertNotEmpty(
+						$operation['responses'][$code]['description'] ?? null,
+						"$method $path response $code has no description"
+					);
+				}
+			}
 		}
-		$this->assertSame($expected, $documented, 'Spec documents operations that no route serves');
+	}
+
+	public function testPreExistingOperationContractsArePinned(): void
+	{
+		$spec = self::spec();
+		foreach (self::PINNED_CONTRACTS as $path => $methods) {
+			foreach ($methods as $method => $contract) {
+				$operation = $spec['paths'][$path][$method] ?? null;
+				$this->assertIsArray($operation, "Pinned operation $method $path is missing from the spec");
+				$names = array_column($operation['parameters'] ?? array(), 'name');
+				foreach ($contract['params'] as $param) {
+					$this->assertContains($param, $names, "$method $path lost its '$param' parameter documentation");
+				}
+				$schema = self::responseSchema($operation, '200');
+				if (isset($contract['responseRef'])) {
+					$this->assertSame(
+						'#/components/schemas/'.$contract['responseRef'],
+						$schema['$ref'] ?? null,
+						"$method $path 200 response lost its ".$contract['responseRef']." schema"
+					);
+				}
+				if (isset($contract['listRef'])) {
+					$this->assertSame(
+						'#/components/schemas/'.$contract['listRef'],
+						$schema['properties']['data']['items']['$ref'] ?? null,
+						"$method $path 200 response lost its ".$contract['listRef']." list schema"
+					);
+				}
+			}
+		}
 	}
 
 	public function testEveryOperationDocumentsItsErrorResponses(): void
