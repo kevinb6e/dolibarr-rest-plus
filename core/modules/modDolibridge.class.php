@@ -121,21 +121,21 @@ class modDolibridge extends DolibarrModules
 		$this->const = array();
 
 		// Cron jobs (registered at module enable)
+		// The descriptor key is 'method', not 'methodename'. insert_cronjobs()
+		// reads 'method', so the wrong key would silently register no method.
 		$this->cronjobs = array(
-			// Delivery worker — picks pending webhook deliveries and sends them
-			// Uncommented in ticket #10 when the delivery worker is implemented.
-			// 0 => array(
-			// 	'label' => 'DolibridgeWebhookDelivery',
-			// 	'jobtype' => 'method',
-			// 	'class' => '/dolibridge/class/webhookdelivery.class.php',
-			// 	'objectname' => 'WebhookDelivery',
-			// 	'methodename' => 'run',
-			// 	'frequency' => 5,
-			// 	'unitfrequency' => 60, // every 5 minutes
-			// 	'status' => 1,
-			// 	'test' => 'isModEnabled("dolibridge")',
-			// 	'priority' => 50,
-			// ),
+			0 => array(
+				'label' => 'DolibridgeWebhookDelivery',
+				'jobtype' => 'method',
+				'class' => '/dolibridge/class/deliveryworker.class.php',
+				'objectname' => 'DolibridgeDeliveryWorker',
+				'method' => 'processDeliveries',
+				'frequency' => 5,
+				'unitfrequency' => 60, // every 5 minutes
+				'status' => 1,
+				'test' => 'isModEnabled("dolibridge")',
+				'priority' => 50,
+			),
 		);
 
 		// Module rights (permissions)

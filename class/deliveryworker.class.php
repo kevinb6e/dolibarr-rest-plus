@@ -1,0 +1,294 @@
+<?php
+/* Copyright (C) 2026		Kevin Bataille		<kevin.bataille@cyanet.fr>
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program. If not, see <https://www.gnu.org/licenses/>.
+ */
+
+declare(strict_types=1);
+
+/**
+ * Delivery worker for the Dolibridge module.
+ *
+ * The cron job runs processDeliveries outside any database transaction,
+ * because provider IO must never happen inside one. Pure decision methods
+ * stay free of Dolibarr dependencies so the unit suite runs without an
+ * install. Status values mirror the enum of llx_dolibridge_delivery.
+ */
+class DolibridgeDeliveryWorker
+{
+	public const STATUS_PENDING = 'pending';
+	public const STATUS_SENT = 'sent';
+	public const STATUS_FAILED = 'failed';
+
+	/**
+	 * @var int Delivery is marked failed once this many attempts ran
+	 */
+	public const MAX_ATTEMPTS = 10;
+
+	/**
+	 * @var int Seconds allowed per HTTP request
+	 */
+	public const TIMEOUT = 10;
+
+	/**
+	 * @var int Max deliveries sent in one cron run
+	 */
+	public const BATCH_SIZE = 100;
+
+	/**
+	 * @var DoliDB|null Database handler, null in the unit suite
+	 */
+	protected $db;
+
+	/**
+	 * @var string Last error message, read by the cron runner
+	 */
+	public $error = '';
+
+	/**
+	 * Constructor.
+	 *
+	 * @param DoliDB|null $db Database handler, null when only pure methods are used
+	 */
+	public function __construct($db = null)
+	{
+		$this->db = $db;
+	}
+
+	/**
+	 * Compute the X-Dolibridge-Signature header value.
+	 *
+	 * The timestamp signs the payload, so a captured request stops verifying
+	 * once the receiver tolerance window passes. The scheme mirrors Stripe.
+	 *
+	 * @param string $secret Per-target secret
+	 * @param int $timestamp Unix seconds of the attempt
+	 * @param string $payload Raw request body, exactly as sent
+	 * @return string Header value like 't=<timestamp>,v1=<64 hex>'
+	 */
+	public function computeSignatureHeader(string $secret, int $timestamp, string $payload): string
+	{
+		$signature = hash_hmac('sha256', $timestamp.'.'.$payload, $secret);
+		return 't='.$timestamp.',v1='.$signature;
+	}
+
+	/**
+	 * Seconds to wait before the given attempt number.
+	 *
+	 * The schedule is fixed instead of exponential so the total retry window
+	 * stays predictable for receivers planning their own outage windows.
+	 *
+	 * @param int $attempt Attempt number, 1 based
+	 * @return int Delay in seconds, 0 for the first attempt
+	 */
+	public function delayBeforeAttempt(int $attempt): int
+	{
+		return match (true) {
+			$attempt <= 1 => 0,
+			$attempt === 2 => 30,
+			$attempt === 3 => 300,
+			$attempt === 4 => 1800,
+			default => 7200,
+		};
+	}
+
+	/**
+	 * Status of a delivery after one attempt resolved.
+	 *
+	 * @param bool $success True when the receiver answered 2xx without transport error
+	 * @param int $attempts Attempt count including the attempt that just ran
+	 * @return string One of the STATUS_* constants
+	 */
+	public function nextStatusForAttempt(bool $success, int $attempts): string
+	{
+		if ($success) {
+			return self::STATUS_SENT;
+		}
+		if ($attempts >= self::MAX_ATTEMPTS) {
+			return self::STATUS_FAILED;
+		}
+		return self::STATUS_PENDING;
+	}
+
+	/**
+	 * Tell whether an HTTP result counts as a delivered webhook.
+	 *
+	 * @param int $httpCode HTTP status code, 0 when the transport failed
+	 * @param int $curlErrorNo Transport error number, 0 when none
+	 * @return bool True for a 2xx answer without transport error
+	 */
+	public function isSuccessCode(int $httpCode, int $curlErrorNo): bool
+	{
+		return $curlErrorNo === 0 && $httpCode >= 200 && $httpCode < 300;
+	}
+
+	/**
+	 * Deliver every pending delivery whose next attempt is due.
+	 *
+	 * Called by the module cron job. Returns 0 on success so the cron runner
+	 * records a clean run, -1 on database failure.
+	 *
+	 * @return int 0 when the run completed, -1 on error
+	 */
+	public function processDeliveries(): int
+	{
+		if (!function_exists('getURLContent')) {
+			// The library is not auto loaded, each consumer requires it like core does.
+			require_once DOL_DOCUMENT_ROOT.'/core/lib/geturl.lib.php';
+		}
+
+		$now = dol_now();
+		$deliveries = $this->findDueDeliveries($now);
+		if ($deliveries === null) {
+			return -1;
+		}
+
+		foreach ($deliveries as $delivery) {
+			$this->deliverOne($delivery, $now);
+		}
+
+		return 0;
+	}
+
+	/**
+	 * Read pending deliveries due for an attempt, with their event and target.
+	 *
+	 * @param int $now Epoch of the run
+	 * @return array<object>|null List of rows, null on database error
+	 */
+	private function findDueDeliveries(int $now): ?array
+	{
+		global $conf;
+
+		$sql = 'SELECT d.rowid, d.fk_event, d.fk_target, d.attempts, e.payload, t.url, t.secret';
+		$sql .= ' FROM '.$this->db->prefix().'dolibridge_delivery d';
+		$sql .= ' INNER JOIN '.$this->db->prefix().'dolibridge_event e ON e.event_id = d.fk_event';
+		$sql .= ' INNER JOIN '.$this->db->prefix().'dolibridge_target t ON t.rowid = d.fk_target';
+		$sql .= " WHERE d.status = '".$this->db->escape(self::STATUS_PENDING)."'";
+		$sql .= " AND (d.next_attempt_at IS NULL OR d.next_attempt_at <= '".$this->db->idate($now)."')";
+		$sql .= ' AND t.active = 1 AND t.entity = '.((int) $conf->entity);
+		$sql .= ' ORDER BY d.rowid ASC';
+		// A backlog must not monopolize the cron run, the next run picks the rest up.
+		$sql .= ' LIMIT '.self::BATCH_SIZE;
+
+		$resql = $this->db->query($sql);
+		if (!$resql) {
+			$this->error = 'Failed to read pending deliveries: '.$this->db->lasterror();
+			return null;
+		}
+
+		$deliveries = array();
+		while ($obj = $this->db->fetch_object($resql)) {
+			$deliveries[] = $obj;
+		}
+		return $deliveries;
+	}
+
+	/**
+	 * Send one delivery and record the attempt outcome on its row.
+	 *
+	 * @param object $delivery Row from findDueDeliveries
+	 * @param int $now Epoch of the run, shared by the whole batch
+	 * @return void
+	 */
+	private function deliverOne(object $delivery, int $now): void
+	{
+		$timestamp = $now;
+		$payload = (string) $delivery->payload;
+		$signature = $this->computeSignatureHeader((string) $delivery->secret, $timestamp, $payload);
+
+		$headers = array(
+			'Content-Type: application/json',
+			'X-Dolibridge-Signature: '.$signature,
+			// Receivers deduplicate on this id, stable across every retry.
+			'X-Dolibridge-Event-Id: '.(string) $delivery->fk_event,
+		);
+
+		// Local receivers are refused unless the admin opts in, same flag as core webhooks.
+		global $dolibarr_allow_localurl_for_webhooks;
+		$localurl = empty($dolibarr_allow_localurl_for_webhooks) ? 0 : 2;
+
+		// The per-call timeout arguments only exist since Dolibarr 22.0. Older
+		// versions ignore the extra arguments and fall back to their global
+		// timeout constants, so one call shape serves the whole supported range.
+		$response = getURLContent(
+			(string) $delivery->url,
+			'POSTALREADYFORMATED',
+			$payload,
+			1,
+			$headers,
+			array('http', 'https'),
+			$localurl,
+			-1,
+			self::TIMEOUT,
+			self::TIMEOUT
+		);
+
+		$httpCode = isset($response['http_code']) ? (int) $response['http_code'] : 0;
+		$curlErrorNo = isset($response['curl_error_no']) ? (int) $response['curl_error_no'] : 0;
+		$success = $this->isSuccessCode($httpCode, $curlErrorNo);
+
+		$attempts = ((int) $delivery->attempts) + 1;
+		$status = $this->nextStatusForAttempt($success, $attempts);
+
+		$nextAttemptAt = null;
+		if ($status === self::STATUS_PENDING) {
+			$nextAttemptAt = $now + $this->delayBeforeAttempt($attempts + 1);
+		}
+
+		$this->recordAttempt($delivery, $status, $attempts, $httpCode, $success, $response, $now, $nextAttemptAt);
+	}
+
+	/**
+	 * Persist the outcome of one attempt on the delivery row.
+	 *
+	 * @param object $delivery Row from findDueDeliveries
+	 * @param string $status New status
+	 * @param int $attempts New attempt count
+	 * @param int $httpCode HTTP status code of the attempt
+	 * @param bool $success True when the attempt succeeded
+	 * @param array<string,mixed> $response Raw getURLContent result
+	 * @param int $now Epoch of the attempt
+	 * @param int|null $nextAttemptAt Epoch of the next attempt, null when none
+	 * @return void
+	 */
+	private function recordAttempt(object $delivery, string $status, int $attempts, int $httpCode, bool $success, array $response, int $now, ?int $nextAttemptAt): void
+	{
+		$lastError = null;
+		if (!$success) {
+			// The admin reads this column to diagnose a failed delivery without SQL.
+			if ($curlErrorNo = (int) ($response['curl_error_no'] ?? 0)) {
+				$lastError = 'curl '.$curlErrorNo.': '.((string) ($response['curl_error_msg'] ?? ''));
+			} else {
+				$lastError = 'HTTP '.$httpCode;
+			}
+			$lastError = dol_trunc($lastError, 255);
+		}
+
+		$sql = 'UPDATE '.$this->db->prefix().'dolibridge_delivery SET';
+		$sql .= " status = '".$this->db->escape($status)."'";
+		$sql .= ', attempts = '.((int) $attempts);
+		$sql .= ', last_http_code = '.($httpCode > 0 ? $httpCode : 'NULL');
+		$sql .= ', last_error = '.($lastError === null ? 'NULL' : "'".$this->db->escape($lastError)."'");
+		$sql .= ", last_attempt_at = '".$this->db->idate($now)."'";
+		$sql .= ', next_attempt_at = '.($nextAttemptAt === null ? 'NULL' : "'".$this->db->idate($nextAttemptAt)."'");
+		$sql .= ' WHERE rowid = '.((int) $delivery->rowid);
+
+		if (!$this->db->query($sql)) {
+			// A lost update would retry a delivered webhook, so fail loud in the cron log.
+			$this->error = 'Failed to update delivery '.((int) $delivery->rowid).': '.$this->db->lasterror();
+			dol_syslog('DolibridgeDeliveryWorker::recordAttempt '.$this->error, LOG_ERR);
+		}
+	}
+}

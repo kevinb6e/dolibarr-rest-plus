@@ -67,4 +67,5 @@ $langs = array(
 	'DolibridgeModuleVersion' => 'Module version',
 	'DolibridgeSetupTargetsLink' => 'Manage webhook targets (URL, secret, event subscriptions)',
 	'DolibridgeSetupDeliveriesLink' => 'View the delivery log and replay failed deliveries',
+	'DolibridgeWebhookDelivery' => 'Dolibridge webhook delivery',
 );
