@@ -967,29 +967,33 @@ class Restplus extends DolibarrApi
 	 *
 	 * Query parameters mirror the core download endpoint: modulepart,
 	 * original_file and an optional subdir joined ahead of original_file.
+	 * The object_id variant replaces original_file for the moduleparts
+	 * whose documents live in the ref-named directory, with the same
+	 * resolution as the build endpoint, and never generates a file.
 	 * Access checks mirror core as well, so a consumer switches by changing
 	 * one path segment only. Parameters are read with GETPOST because the
 	 * module convention forbids raw superglobals.
 	 *
 	 * @url GET v1/documents/download
 	 *
-	 * @throws RestException 400 Bad value for parameter modulepart or original_file
+	 * @throws RestException 400 Bad value for parameter modulepart, original_file or object_id
 	 * @throws RestException 403 Access denied
-	 * @throws RestException 404 File not found
+	 * @throws RestException 404 Object or file not found
 	 *
 	 * @OA\Get(
 	 *     path="/restplus/v1/documents/download",
 	 *     summary="Download a document as raw bytes with proper headers",
-	 *     description="Drop-in replacement for the core download endpoint, which returns a base64 JSON envelope. Parameters and access checks mirror core.",
+	 *     description="Drop-in replacement for the core download endpoint, which returns a base64 JSON envelope. Parameters and access checks mirror core. The object_id variant resolves the document path from the object ref like the build endpoint does, but never generates a file: a missing document answers 404.",
 	 *     @OA\Parameter(name="modulepart", in="query", required=true, description="Module part, e.g. facture", @OA\Schema(type="string")),
-	 *     @OA\Parameter(name="original_file", in="query", required=true, description="Relative file path, e.g. FA2412-0001/FA2412-0001.pdf", @OA\Schema(type="string")),
+	 *     @OA\Parameter(name="original_file", in="query", description="Relative file path, e.g. FA2412-0001/FA2412-0001.pdf. Required unless object_id is passed.", @OA\Schema(type="string")),
+	 *     @OA\Parameter(name="object_id", in="query", description="Object rowid. Read-only alternative to original_file for the moduleparts whose documents live in the ref-named directory. Never generates a file.", @OA\Schema(type="integer")),
 	 *     @OA\Parameter(name="subdir", in="query", description="Optional subdirectory joined ahead of original_file", @OA\Schema(type="string")),
 	 *     @OA\Response(response=200, description="Raw file bytes with Content-Type, Content-Disposition and Content-Length headers",
 	 *         @OA\MediaType(mediaType="application/octet-stream", @OA\Schema(type="string", format="binary"))
 	 *     ),
-	 *     @OA\Response(response=400, description="Bad value for parameter modulepart or original_file", @OA\JsonContent(ref="#/components/schemas/Error")),
+	 *     @OA\Response(response=400, description="Bad value for parameter modulepart, original_file or object_id", @OA\JsonContent(ref="#/components/schemas/Error")),
 	 *     @OA\Response(response=403, description="Access denied, including path traversal attempts", @OA\JsonContent(ref="#/components/schemas/Error")),
-	 *     @OA\Response(response=404, description="File not found", @OA\JsonContent(ref="#/components/schemas/Error"))
+	 *     @OA\Response(response=404, description="Object or file not found", @OA\JsonContent(ref="#/components/schemas/Error"))
 	 * )
 	 */
 	public function getDocumentDownload()
@@ -1006,10 +1010,37 @@ class Restplus extends DolibarrApi
 		// A stricter filter would silently rewrite traversal attempts into other paths.
 		$modulepart = $this->getSingleValueParam('modulepart', 'alpha');
 		$original_file = $this->getSingleValueParam('original_file');
+		$objectId = RestplusDocumentDownload::parseObjectId($this->getSingleValueParam('object_id'));
 		$subdir = $this->getSingleValueParam('subdir');
 
-		RestplusDocumentDownload::assertRequiredParams($modulepart, $original_file);
+		if ($modulepart === '') {
+			throw new RestException(400, 'bad value for parameter modulepart');
+		}
 		$modulepart = RestplusDocumentDownload::normalizeModulepart($modulepart, !empty(DolibarrApiAccess::$user->admin));
+
+		if ($objectId > 0) {
+			// Object id variant: fetch the object to learn its ref, derive the
+			// ref-directory relative path and rejoin the shared pipeline. The
+			// coarse read right check runs before the fetch so a caller without
+			// any right on the module cannot probe object existence. Nothing is
+			// generated here: a missing file answers 404 further down.
+			$refClass = RestplusDocumentDownload::refDirectoryDocumentClass($modulepart);
+			if ($refClass === null) {
+				throw new RestException(400, 'bad value for parameter object_id');
+			}
+			if (!DolibarrApiAccess::$user->hasRight(...$refClass['read_rights'])) {
+				throw new RestException(403, 'Insufficient rights');
+			}
+			require_once DOL_DOCUMENT_ROOT.$refClass['file'];
+			$className = $refClass['class'];
+			$object = new $className($this->db);
+			if ($object->fetch($objectId) <= 0) {
+				throw new RestException(404, 'Object with id='.$objectId.' not found');
+			}
+			$original_file = RestplusDocumentDownload::originalFileFromRef((string) $object->ref);
+		}
+
+		RestplusDocumentDownload::assertRequiredParams($modulepart, $original_file);
 
 		$relativefile = RestplusDocumentDownload::buildRelativeFile($original_file, $subdir);
 
@@ -1118,7 +1149,7 @@ class Restplus extends DolibarrApi
 		}
 		$modulepart = RestplusDocumentDownload::normalizeModulepart($modulepart, !empty(DolibarrApiAccess::$user->admin));
 
-		$generable = RestplusDocumentDownload::generableDocumentClass($modulepart);
+		$generable = RestplusDocumentDownload::refDirectoryDocumentClass($modulepart);
 		if ($generable === null) {
 			throw new RestException(403, 'Generation not available for this modulepart');
 		}
@@ -1128,7 +1159,7 @@ class Restplus extends DolibarrApi
 			// ref-directory relative path and rejoin the shared pipeline. The
 			// coarse right check runs before the fetch so a caller without any
 			// right on the module cannot probe object existence.
-			if (!DolibarrApiAccess::$user->hasRight(...$generable['rights'])) {
+			if (!DolibarrApiAccess::$user->hasRight(...$generable['write_rights'])) {
 				throw new RestException(403, 'Insufficient rights');
 			}
 			require_once DOL_DOCUMENT_ROOT.$generable['file'];
@@ -1137,8 +1168,7 @@ class Restplus extends DolibarrApi
 			if ($object->fetch($objectId) <= 0) {
 				throw new RestException(404, 'Object with id='.$objectId.' not found');
 			}
-			$ref = dol_sanitizeFileName((string) $object->ref);
-			$original_file = $ref.'/'.$ref.'.pdf';
+			$original_file = RestplusDocumentDownload::originalFileFromRef((string) $object->ref);
 		}
 
 		RestplusDocumentDownload::assertRequiredParams($modulepart, $original_file);

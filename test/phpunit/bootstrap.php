@@ -48,6 +48,19 @@ if (!function_exists('dol_syslog')) {
 	}
 }
 
+// The suite runs without Dolibarr, so the filename sanitizer is stubbed.
+// The stub mirrors the core contract the tests pin: the filesystem
+// forbidden chars collapse into the replacement char, dot dot sequences
+// are removed and parentheses survive, like core leaves them.
+if (!function_exists('dol_sanitizeFileName')) {
+	function dol_sanitizeFileName(string $str, string $newstr = '_', bool $unaccent = true): string
+	{
+		$tmp = str_replace(array('<', '>', '/', '\\', '?', '*', '|', '"', ':', '°', '$', ';', '`'), $newstr, $str);
+		$tmp = (string) preg_replace('/\-\-+/', '_', $tmp);
+		return str_replace('..', '', $tmp);
+	}
+}
+
 // Scriptable getURLContent stand-in. Tests read the captured calls in
 // $GLOBALS['restplus_geturl_calls'] and script responses in
 // $GLOBALS['restplus_geturl_responses'], a 200 answers when the queue is empty.

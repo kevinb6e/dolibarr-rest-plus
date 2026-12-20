@@ -11,7 +11,7 @@ paths:
   /restplus/v1/documents/download:
     get:
       summary: 'Download a document as raw bytes with proper headers'
-      description: 'Drop-in replacement for the core download endpoint, which returns a base64 JSON envelope. Parameters and access checks mirror core.'
+      description: 'Drop-in replacement for the core download endpoint, which returns a base64 JSON envelope. Parameters and access checks mirror core. The object_id variant resolves the document path from the object ref like the build endpoint does, but never generates a file: a missing document answers 404.'
       operationId: d2056dbe4349d513aafce67f323dd0cc
       parameters:
         -
@@ -24,10 +24,15 @@ paths:
         -
           name: original_file
           in: query
-          description: 'Relative file path, e.g. FA2412-0001/FA2412-0001.pdf'
-          required: true
+          description: 'Relative file path, e.g. FA2412-0001/FA2412-0001.pdf. Required unless object_id is passed.'
           schema:
             type: string
+        -
+          name: object_id
+          in: query
+          description: 'Object rowid. Read-only alternative to original_file for the moduleparts whose documents live in the ref-named directory. Never generates a file.'
+          schema:
+            type: integer
         -
           name: subdir
           in: query
@@ -43,7 +48,7 @@ paths:
                 type: string
                 format: binary
         '400':
-          description: 'Bad value for parameter modulepart or original_file'
+          description: 'Bad value for parameter modulepart, original_file or object_id'
           content:
             application/json:
               schema:
@@ -55,7 +60,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '404':
-          description: 'File not found'
+          description: 'Object or file not found'
           content:
             application/json:
               schema:

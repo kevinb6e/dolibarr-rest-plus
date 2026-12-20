@@ -153,42 +153,85 @@ class RestplusDocumentDownload
 	}
 
 	/**
-	 * Resolve the business class that generates documents for a modulepart.
+	 * Parse the optional object_id query parameter.
 	 *
-	 * Generation goes through the business layer (the object generateDocument
-	 * method), never through the core API class, per the module invariant.
-	 * The map mirrors the moduleparts the core builddoc endpoint supports,
-	 * minus the ones whose documents are not ref-directory based (mrp,
-	 * holiday, product, stock): those answer 403 like core answers for an
-	 * unknown modulepart. Aliases are resolved here so the API class never
-	 * carries a second copy of the list.
+	 * An absent parameter answers 0 so the caller falls back to
+	 * original_file. A present value must be a positive integer: anything
+	 * else is a bad parameter, refused with a 400 before any access check
+	 * runs, so an invalid id never reaches the object fetch.
+	 *
+	 * @param string $raw Raw parameter value after GETPOST sanitization
+	 * @return int Positive object id, 0 when the parameter is absent
+	 * @throws RestException 400 When the value is present but not a positive integer
+	 */
+	public static function parseObjectId(string $raw): int
+	{
+		if ($raw === '') {
+			return 0;
+		}
+		if (!ctype_digit($raw) || (int) $raw <= 0) {
+			throw new RestException(400, 'bad value for parameter object_id');
+		}
+		return (int) $raw;
+	}
+
+	/**
+	 * Derive the relative document path from an object ref.
+	 *
+	 * Ref-directory moduleparts store the main document as
+	 * <ref>/<ref>.pdf. The ref carries user input, so it is sanitized
+	 * before it reaches a filesystem path. Shared by the build and the
+	 * download endpoints so the resolution cannot drift apart.
+	 *
+	 * @param string $ref Object ref as stored on the business object
+	 * @return string Relative file path like FA2026-0042/FA2026-0042.pdf
+	 */
+	public static function originalFileFromRef(string $ref): string
+	{
+		$ref = dol_sanitizeFileName($ref);
+		return $ref.'/'.$ref.'.pdf';
+	}
+
+	/**
+	 * Resolve the business class behind a ref-directory modulepart.
+	 *
+	 * The map covers the moduleparts whose documents live in the ref-named
+	 * directory. The build endpoint generates through it and the download
+	 * endpoint resolves an object_id through it, so both endpoints share
+	 * one list. Generation goes through the business layer (the object
+	 * generateDocument method), never through the core API class, per the
+	 * module invariant. Moduleparts whose documents are not ref-directory
+	 * based (mrp, holiday, product, stock) are absent: the build endpoint
+	 * answers 403 like core answers for an unknown modulepart and the
+	 * download endpoint refuses object_id with a 400. Aliases are resolved
+	 * here so the API class never carries a second copy of the list.
 	 *
 	 * @param string $modulepart Raw or normalized modulepart
-	 * @return array{file: string, class: string, element: string, rights: array<int,string>}|null
+	 * @return array{file: string, class: string, element: string, write_rights: array<int,string>, read_rights: array<int,string>}|null
 	 *         Class file relative to DOL_DOCUMENT_ROOT, class name, element
-	 *         name for access checks and the hasRight arguments, null when
-	 *         generation is not available for this modulepart
+	 *         name for access checks and the hasRight arguments for write
+	 *         and read, null when the modulepart is not ref-directory based
 	 */
-	public static function generableDocumentClass(string $modulepart): ?array
+	public static function refDirectoryDocumentClass(string $modulepart): ?array
 	{
 		$map = [
-			'facture' => ['file' => '/compta/facture/class/facture.class.php', 'class' => 'Facture', 'element' => 'facture', 'rights' => ['facture', 'creer']],
-			'invoice' => ['file' => '/compta/facture/class/facture.class.php', 'class' => 'Facture', 'element' => 'facture', 'rights' => ['facture', 'creer']],
-			'facture_fournisseur' => ['file' => '/fourn/class/fournisseur.facture.class.php', 'class' => 'FactureFournisseur', 'element' => 'invoice_supplier', 'rights' => ['fournisseur', 'facture', 'creer']],
-			'invoice_supplier' => ['file' => '/fourn/class/fournisseur.facture.class.php', 'class' => 'FactureFournisseur', 'element' => 'invoice_supplier', 'rights' => ['fournisseur', 'facture', 'creer']],
-			'supplier_invoice' => ['file' => '/fourn/class/fournisseur.facture.class.php', 'class' => 'FactureFournisseur', 'element' => 'invoice_supplier', 'rights' => ['fournisseur', 'facture', 'creer']],
-			'commande' => ['file' => '/commande/class/commande.class.php', 'class' => 'Commande', 'element' => 'commande', 'rights' => ['commande', 'creer']],
-			'order' => ['file' => '/commande/class/commande.class.php', 'class' => 'Commande', 'element' => 'commande', 'rights' => ['commande', 'creer']],
-			'propal' => ['file' => '/comm/propal/class/propal.class.php', 'class' => 'Propal', 'element' => 'propal', 'rights' => ['propal', 'creer']],
-			'proposal' => ['file' => '/comm/propal/class/propal.class.php', 'class' => 'Propal', 'element' => 'propal', 'rights' => ['propal', 'creer']],
-			'contrat' => ['file' => '/contrat/class/contrat.class.php', 'class' => 'Contrat', 'element' => 'contrat', 'rights' => ['contrat', 'creer']],
-			'contract' => ['file' => '/contrat/class/contrat.class.php', 'class' => 'Contrat', 'element' => 'contrat', 'rights' => ['contrat', 'creer']],
-			'expedition' => ['file' => '/expedition/class/expedition.class.php', 'class' => 'Expedition', 'element' => 'expedition', 'rights' => ['expedition', 'creer']],
-			'shipment' => ['file' => '/expedition/class/expedition.class.php', 'class' => 'Expedition', 'element' => 'expedition', 'rights' => ['expedition', 'creer']],
-			'expensereport' => ['file' => '/expensereport/class/expensereport.class.php', 'class' => 'ExpenseReport', 'element' => 'expensereport', 'rights' => ['expensereport', 'creer']],
-			'fichinter' => ['file' => '/fichinter/class/fichinter.class.php', 'class' => 'Fichinter', 'element' => 'fichinter', 'rights' => ['fichinter', 'creer']],
-			'ficheinter' => ['file' => '/fichinter/class/fichinter.class.php', 'class' => 'Fichinter', 'element' => 'fichinter', 'rights' => ['fichinter', 'creer']],
-			'intervention' => ['file' => '/fichinter/class/fichinter.class.php', 'class' => 'Fichinter', 'element' => 'fichinter', 'rights' => ['fichinter', 'creer']],
+			'facture' => ['file' => '/compta/facture/class/facture.class.php', 'class' => 'Facture', 'element' => 'facture', 'write_rights' => ['facture', 'creer'], 'read_rights' => ['facture', 'lire']],
+			'invoice' => ['file' => '/compta/facture/class/facture.class.php', 'class' => 'Facture', 'element' => 'facture', 'write_rights' => ['facture', 'creer'], 'read_rights' => ['facture', 'lire']],
+			'facture_fournisseur' => ['file' => '/fourn/class/fournisseur.facture.class.php', 'class' => 'FactureFournisseur', 'element' => 'invoice_supplier', 'write_rights' => ['fournisseur', 'facture', 'creer'], 'read_rights' => ['fournisseur', 'facture', 'lire']],
+			'invoice_supplier' => ['file' => '/fourn/class/fournisseur.facture.class.php', 'class' => 'FactureFournisseur', 'element' => 'invoice_supplier', 'write_rights' => ['fournisseur', 'facture', 'creer'], 'read_rights' => ['fournisseur', 'facture', 'lire']],
+			'supplier_invoice' => ['file' => '/fourn/class/fournisseur.facture.class.php', 'class' => 'FactureFournisseur', 'element' => 'invoice_supplier', 'write_rights' => ['fournisseur', 'facture', 'creer'], 'read_rights' => ['fournisseur', 'facture', 'lire']],
+			'commande' => ['file' => '/commande/class/commande.class.php', 'class' => 'Commande', 'element' => 'commande', 'write_rights' => ['commande', 'creer'], 'read_rights' => ['commande', 'lire']],
+			'order' => ['file' => '/commande/class/commande.class.php', 'class' => 'Commande', 'element' => 'commande', 'write_rights' => ['commande', 'creer'], 'read_rights' => ['commande', 'lire']],
+			'propal' => ['file' => '/comm/propal/class/propal.class.php', 'class' => 'Propal', 'element' => 'propal', 'write_rights' => ['propal', 'creer'], 'read_rights' => ['propal', 'lire']],
+			'proposal' => ['file' => '/comm/propal/class/propal.class.php', 'class' => 'Propal', 'element' => 'propal', 'write_rights' => ['propal', 'creer'], 'read_rights' => ['propal', 'lire']],
+			'contrat' => ['file' => '/contrat/class/contrat.class.php', 'class' => 'Contrat', 'element' => 'contrat', 'write_rights' => ['contrat', 'creer'], 'read_rights' => ['contrat', 'lire']],
+			'contract' => ['file' => '/contrat/class/contrat.class.php', 'class' => 'Contrat', 'element' => 'contrat', 'write_rights' => ['contrat', 'creer'], 'read_rights' => ['contrat', 'lire']],
+			'expedition' => ['file' => '/expedition/class/expedition.class.php', 'class' => 'Expedition', 'element' => 'expedition', 'write_rights' => ['expedition', 'creer'], 'read_rights' => ['expedition', 'lire']],
+			'shipment' => ['file' => '/expedition/class/expedition.class.php', 'class' => 'Expedition', 'element' => 'expedition', 'write_rights' => ['expedition', 'creer'], 'read_rights' => ['expedition', 'lire']],
+			'expensereport' => ['file' => '/expensereport/class/expensereport.class.php', 'class' => 'ExpenseReport', 'element' => 'expensereport', 'write_rights' => ['expensereport', 'creer'], 'read_rights' => ['expensereport', 'lire']],
+			'fichinter' => ['file' => '/fichinter/class/fichinter.class.php', 'class' => 'Fichinter', 'element' => 'fichinter', 'write_rights' => ['fichinter', 'creer'], 'read_rights' => ['fichinter', 'lire']],
+			'ficheinter' => ['file' => '/fichinter/class/fichinter.class.php', 'class' => 'Fichinter', 'element' => 'fichinter', 'write_rights' => ['fichinter', 'creer'], 'read_rights' => ['fichinter', 'lire']],
+			'intervention' => ['file' => '/fichinter/class/fichinter.class.php', 'class' => 'Fichinter', 'element' => 'fichinter', 'write_rights' => ['fichinter', 'creer'], 'read_rights' => ['fichinter', 'lire']],
 		];
 		return $map[$modulepart] ?? null;
 	}
