@@ -1,10 +1,15 @@
 # test/hurl/api/restplus/05_invoices_create.hurl
-# POST tests for the Restplus invoice create-with-lines endpoint.
+# Write tests for the Restplus invoice endpoints: create-with-lines (POST)
+# and draft delete (DELETE).
 # Preconditions: the restplus module is deployed and enabled, and the
-#   runner supplies hostnport, dolapikey, dolapikey_restricted, socid and
-#   runid variables. A thirdparty with id {{socid}} must exist and be
-#   readable by the API key user. The runid variable keeps idempotency
+#   runner supplies hostnport, dolapikey, dolapikey_restricted, socid,
+#   invoiceid and runid variables. A thirdparty with id {{socid}} must exist
+#   and be readable by the API key user. The runid variable keeps idempotency
 #   keys unique across reruns on a kept instance.
+# The delete tests live in this file, not in a separate one: hurl --test runs
+#   files in parallel, and this file is the single mutator of the invoice
+#   list. A second file creating or deleting invoices would race the list
+#   total pins below.
 # Run with (easiest through the harness):
 #   test/docker/run.sh [dolibarr-image]
 #
@@ -193,3 +198,155 @@ HTTP 403
 [Asserts]
 body contains "rights"
 body not contains "xdebug-error"
+
+# --- DELETE /invoices/{id} (draft only) ---
+
+# Nonexistent invoice returns 404.
+DELETE http://{{hostnport}}/api/index.php/restplus/v1/invoices/999999999
+DOLAPIKEY: {{dolapikey}}
+HTTP 404
+[Asserts]
+body contains "not found"
+body not contains "xdebug-error"
+
+# An API key without the facture delete right is rejected with 403.
+# The fixture invoice must survive, so the read below still answers 200.
+DELETE http://{{hostnport}}/api/index.php/restplus/v1/invoices/{{invoiceid}}
+DOLAPIKEY: {{dolapikey_restricted}}
+HTTP 403
+[Asserts]
+body contains "rights"
+body not contains "xdebug-error"
+
+GET http://{{hostnport}}/api/index.php/restplus/v1/invoices/{{invoiceid}}
+DOLAPIKEY: {{dolapikey}}
+HTTP 200
+
+# Happy path: a draft invoice is deleted through the core business object
+# and the answer carries the deleted identity.
+POST http://{{hostnport}}/api/index.php/restplus/v1/invoices
+DOLAPIKEY: {{dolapikey}}
+Idempotency-Key: ci-{{runid}}-delete-draft
+Content-Type: application/json
+{
+  "socid": {{socid}},
+  "type": 0,
+  "lines": [
+    { "desc": "Delete me", "subprice": 1000, "qty": 1 }
+  ]
+}
+HTTP 201
+[Captures]
+draft_id: jsonpath "$.id"
+
+DELETE http://{{hostnport}}/api/index.php/restplus/v1/invoices/{{draft_id}}
+DOLAPIKEY: {{dolapikey}}
+HTTP 200
+[Asserts]
+jsonpath "$.id" == {{draft_id}}
+jsonpath "$.ref" exists
+jsonpath "$.deleted" == true
+body not contains "xdebug-error"
+
+# Repeating the delete after success answers 404, the invoice is gone.
+DELETE http://{{hostnport}}/api/index.php/restplus/v1/invoices/{{draft_id}}
+DOLAPIKEY: {{dolapikey}}
+HTTP 404
+[Asserts]
+body contains "not found"
+
+GET http://{{hostnport}}/api/index.php/restplus/v1/invoices/{{draft_id}}
+DOLAPIKEY: {{dolapikey}}
+HTTP 404
+
+# A validated invoice is refused with 409 and survives the attempt.
+POST http://{{hostnport}}/api/index.php/restplus/v1/invoices
+DOLAPIKEY: {{dolapikey}}
+Idempotency-Key: ci-{{runid}}-delete-validated
+Content-Type: application/json
+{
+  "socid": {{socid}},
+  "type": 0,
+  "lines": [
+    { "desc": "Keep me", "subprice": 1000, "qty": 1 }
+  ]
+}
+HTTP 201
+[Captures]
+validated_id: jsonpath "$.id"
+
+POST http://{{hostnport}}/api/index.php/restplus/v1/invoices/{{validated_id}}/validate
+DOLAPIKEY: {{dolapikey}}
+HTTP 200
+
+DELETE http://{{hostnport}}/api/index.php/restplus/v1/invoices/{{validated_id}}
+DOLAPIKEY: {{dolapikey}}
+HTTP 409
+[Asserts]
+body contains "draft"
+body not contains "xdebug-error"
+
+GET http://{{hostnport}}/api/index.php/restplus/v1/invoices/{{validated_id}}
+DOLAPIKEY: {{dolapikey}}
+HTTP 200
+[Asserts]
+jsonpath "$.id" == {{validated_id}}
+
+# A credit note answers 404 on the invoice endpoint. Credit notes keep
+# their own delete endpoint, which external users cannot reach, so the
+# invoice route must not become a back door around that refusal.
+POST http://{{hostnport}}/api/index.php/restplus/v1/credit-notes
+DOLAPIKEY: {{dolapikey}}
+Idempotency-Key: ci-{{runid}}-delete-creditnote
+Content-Type: application/json
+{
+  "socid": {{socid}},
+  "fk_facture_source": {{validated_id}},
+  "lines": [
+    { "desc": "Refund", "subprice": -1000, "qty": 1 }
+  ]
+}
+HTTP 201
+[Captures]
+creditnote_id: jsonpath "$.id"
+
+DELETE http://{{hostnport}}/api/index.php/restplus/v1/invoices/{{creditnote_id}}
+DOLAPIKEY: {{dolapikey}}
+HTTP 404
+[Asserts]
+body contains "not found"
+
+# A cancelled invoice is refused with 409 too. A dedicated invoice keeps
+# this pin independent from the credit note linked above.
+POST http://{{hostnport}}/api/index.php/restplus/v1/invoices
+DOLAPIKEY: {{dolapikey}}
+Idempotency-Key: ci-{{runid}}-delete-cancelled
+Content-Type: application/json
+{
+  "socid": {{socid}},
+  "type": 0,
+  "lines": [
+    { "desc": "Cancel me", "subprice": 1000, "qty": 1 }
+  ]
+}
+HTTP 201
+[Captures]
+cancelled_id: jsonpath "$.id"
+
+POST http://{{hostnport}}/api/index.php/restplus/v1/invoices/{{cancelled_id}}/validate
+DOLAPIKEY: {{dolapikey}}
+HTTP 200
+
+POST http://{{hostnport}}/api/index.php/restplus/v1/invoices/{{cancelled_id}}/status
+DOLAPIKEY: {{dolapikey}}
+Content-Type: application/json
+{
+  "status": "cancelled"
+}
+HTTP 200
+
+DELETE http://{{hostnport}}/api/index.php/restplus/v1/invoices/{{cancelled_id}}
+DOLAPIKEY: {{dolapikey}}
+HTTP 409
+[Asserts]
+body contains "draft"

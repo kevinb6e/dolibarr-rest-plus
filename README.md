@@ -103,7 +103,7 @@ and the admin setup page). The page serves Swagger UI with the spec URL rewritte
 to the current Dolibarr instance, and prompts for your `DOLAPIKEY` to enable
 "Try it out" directly from the browser.
 
-**Resources:** invoices (with actions) · credit-notes (with actions) · proposals · payments · products · thirdparties (with stats, search filters) · expenses (employee reports, with receipts) · business-expenses (simple tracking, with receipts) · tax-rates · recurring-invoices · orders · accounting (journal entries read + balanced manual piece creation, chart of accounts, balances, trial balance) · documents (download and build)
+**Resources:** invoices (with actions, draft-only delete) · credit-notes (with actions) · proposals · payments · products · thirdparties (with stats, search filters) · expenses (employee reports, with receipts) · business-expenses (simple tracking, with receipts) · tax-rates · recurring-invoices · orders · accounting (journal entries read + balanced manual piece creation, chart of accounts, balances, trial balance) · documents (download and build)
 
 **Conventions shared by all endpoints:**
 
@@ -138,6 +138,11 @@ curl -X POST https://example.com/api/index.php/restplus/v1/orders \
 curl -X POST https://example.com/api/index.php/restplus/v1/credit-notes \
   -H "DOLAPIKEY: mykey" -H "Content-Type: application/json" \
   -d '{"socid": 7, "fk_facture_source": 42, "lines": [{"desc": "Refund", "subprice": -1999, "qty": 1, "tva_tx": 20}]}'
+
+# Delete a draft invoice (validated, paid or cancelled invoices answer 409,
+# credit notes answer 404 and keep their own endpoint)
+curl -X DELETE https://example.com/api/index.php/restplus/v1/invoices/42 \
+  -H "DOLAPIKEY: mykey"
 
 # Generate a PDF on demand and stream it (write right required, like core builddoc)
 curl -o invoice.pdf -X POST "https://example.com/api/index.php/restplus/v1/documents/build?modulepart=facture&original_file=FA2412-0001/FA2412-0001.pdf" \
@@ -238,7 +243,7 @@ Write endpoints (POST/PUT/DELETE) rate limited per API user. GET endpoints not l
 | 401 | Authentication required |
 | 403 | Rights missing or access denied |
 | 404 | Resource not found (single read) |
-| 409 | Idempotency key concurrent |
+| 409 | Idempotency key concurrent, state conflict (non draft delete, delete guard) |
 | 422 | Idempotency key reused with different payload |
 | 429 | Rate limit exceeded (`Retry-After` header) |
 | 500 | Creation failed |
