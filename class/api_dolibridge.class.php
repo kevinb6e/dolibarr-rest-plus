@@ -24,6 +24,7 @@ require_once DOL_DOCUMENT_ROOT.'/core/lib/files.lib.php';
 require_once __DIR__.'/serializer.class.php';
 require_once __DIR__.'/invoiceinput.class.php';
 require_once __DIR__.'/documentdownload.class.php';
+require_once __DIR__.'/idempotency.class.php';
 
 /**
  * API class for the Dolibridge bridge endpoints.
@@ -39,6 +40,9 @@ require_once __DIR__.'/documentdownload.class.php';
  */
 class Dolibridge extends DolibarrApi
 {
+	/** @var string Route identifier scoping idempotency keys for invoice creation */
+	private const IDEMPOTENCY_ENDPOINT_INVOICE = 'v1/invoices';
+
 	/**
 	 * @var DolibridgeSerializer Shared whitelist serializer for every resource shape
 	 */
@@ -155,6 +159,12 @@ class Dolibridge extends DolibarrApi
 	 * inside one database transaction. The core business methods do the work,
 	 * so core triggers like BILL_CREATE fire normally.
 	 *
+	 * An Idempotency-Key header makes the create safe to retry. The key is
+	 * claimed through a unique index before any work starts, so a concurrent
+	 * retry reads as 409 and a reused key with another payload reads as 422.
+	 * A replayed request returns the stored response with the header
+	 * X-Dolibridge-Idempotent-Replay set to true.
+	 *
 	 * @param array<string,mixed>|null $request_data Core header field names plus an optional lines array
 	 * @return array<string,mixed> Full serialized invoice resource, money in integer minor units
 	 *
@@ -165,21 +175,80 @@ class Dolibridge extends DolibarrApi
 	 * @throws RestException 401 Authentication required
 	 * @throws RestException 403 Rights missing or thirdparty access denied
 	 * @throws RestException 404 Thirdparty not found
+	 * @throws RestException 409 Idempotency key already being processed
+	 * @throws RestException 422 Idempotency key reused with a different payload
 	 * @throws RestException 500 Creation failed
 	 */
 	public function postInvoice($request_data = null)
 	{
-		global $conf;
-
 		if (!DolibarrApiAccess::$user->hasRight('facture', 'creer')) {
 			throw new RestException(403, 'Insufficient rights');
 		}
+
+		$data = is_array($request_data) ? $request_data : array();
+
+		// GETPOST reads request parameters only, so the header arrives through
+		// $_SERVER like the core API reads DOLAPIKEY in api_access.
+		$idempotencyKey = isset($_SERVER['HTTP_IDEMPOTENCY_KEY']) ? trim((string) $_SERVER['HTTP_IDEMPOTENCY_KEY']) : '';
+
+		$idempotency = null;
+		$requestHash = '';
+		$userId = (int) DolibarrApiAccess::$user->id;
+		if ($idempotencyKey !== '') {
+			$idempotency = new DolibridgeIdempotency($this->db);
+			$requestHash = DolibridgeIdempotency::hashRequest($data);
+			$decision = $idempotency->check($idempotencyKey, self::IDEMPOTENCY_ENDPOINT_INVOICE, $userId, $requestHash);
+			if ($decision['status'] === DolibridgeIdempotency::STATUS_MISMATCH) {
+				throw new RestException(422, 'Idempotency key was already used with a different payload');
+			}
+			if ($decision['status'] === DolibridgeIdempotency::STATUS_CONCURRENT) {
+				throw new RestException(409, 'Idempotency key is already being processed');
+			}
+			if ($decision['status'] === DolibridgeIdempotency::STATUS_REPLAY) {
+				// The stored body is the exact resource the first request returned.
+				header('X-Dolibridge-Idempotent-Replay: true');
+				return json_decode((string) $decision['response_body'], true);
+			}
+		}
+
+		try {
+			$response = $this->createInvoice($data);
+		} catch (\Throwable $e) {
+			// A failed request releases the claim so a retry can run again.
+			if ($idempotency !== null) {
+				$idempotency->release($idempotencyKey, self::IDEMPOTENCY_ENDPOINT_INVOICE, $userId);
+			}
+			throw $e;
+		}
+
+		if ($idempotency !== null) {
+			// The store is best effort because the invoice already exists.
+			// A store failure must not turn a created invoice into an error response.
+			$idempotency->store($idempotencyKey, self::IDEMPOTENCY_ENDPOINT_INVOICE, $userId, $requestHash, 201, (string) json_encode($response));
+		}
+
+		return $response;
+	}
+
+	/**
+	 * Build and persist the invoice behind postInvoice.
+	 *
+	 * The idempotency wrapper owns the key lifecycle, so this method only
+	 * validates and creates. Keeping the creation flow in its own method
+	 * avoids wrapping every statement inside the retry handling.
+	 *
+	 * @param array<string,mixed> $data Boundary payload, already checked as an array
+	 * @return array<string,mixed> Full serialized invoice resource
+	 * @throws RestException When validation or creation fails
+	 */
+	private function createInvoice(array $data): array
+	{
+		global $conf;
 
 		require_once DOL_DOCUMENT_ROOT.'/compta/facture/class/facture.class.php';
 		require_once DOL_DOCUMENT_ROOT.'/societe/class/societe.class.php';
 
 		$input = new DolibridgeInvoiceInput();
-		$data = is_array($request_data) ? $request_data : array();
 
 		$errors = $input->collectErrors($data);
 		if (!empty($errors)) {
