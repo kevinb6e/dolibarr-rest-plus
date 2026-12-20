@@ -62,6 +62,15 @@ final class OpenApiSpecTest extends TestCase
 		'/restplus/v1/thirdparties/{id}' => [
 			'get' => ['params' => array('include'), 'responseRef' => 'Thirdparty'],
 		],
+		'/restplus/v1/contacts' => [
+			'get' => [
+				'params' => array('ref_ext', 'email', 'thirdparty_id', 'sortfield', 'sortorder', 'page', 'pageSize'),
+				'listRef' => 'Contact',
+			],
+		],
+		'/restplus/v1/contacts/{id}' => [
+			'get' => ['params' => array(), 'responseRef' => 'Contact'],
+		],
 		'/restplus/v1/orders' => [
 			'get' => [
 				'params' => array('status', 'thirdparty_id', 'sortfield', 'sortorder', 'include', 'page', 'pageSize'),
@@ -85,6 +94,7 @@ final class OpenApiSpecTest extends TestCase
 		'/restplus/v1/payments',
 		'/restplus/v1/products',
 		'/restplus/v1/thirdparties',
+		'/restplus/v1/contacts',
 		'/restplus/v1/expenses',
 		'/restplus/v1/tax-rates',
 		'/restplus/v1/proposals/{id}/validate',
@@ -286,7 +296,7 @@ final class OpenApiSpecTest extends TestCase
 	{
 		$spec = self::spec();
 		$schemas = $spec['components']['schemas'] ?? [];
-		foreach (['Invoice', 'InvoiceLine', 'Thirdparty', 'Contact', 'RecurringInvoice', 'Order', 'OrderLine', 'Proposal', 'ProposalLine', 'Payment', 'Product', 'Expense', 'ExpenseLine', 'TaxRate', 'BusinessExpense', 'BusinessExpenseInput', 'JournalEntry', 'AccountingAccount', 'AccountBalance', 'TrialBalanceRow', 'Error', 'WebhookEvent'] as $name) {
+		foreach (['Invoice', 'InvoiceLine', 'Thirdparty', 'Contact', 'ContactInput', 'RecurringInvoice', 'Order', 'OrderLine', 'Proposal', 'ProposalLine', 'Payment', 'Product', 'Expense', 'ExpenseLine', 'TaxRate', 'BusinessExpense', 'BusinessExpenseInput', 'JournalEntry', 'AccountingAccount', 'AccountBalance', 'TrialBalanceRow', 'Error', 'WebhookEvent'] as $name) {
 			$this->assertArrayHasKey($name, $schemas, "Missing component schema $name");
 		}
 	}

@@ -194,6 +194,7 @@ final class SerializerTest extends TestCase
 			'phone_perso' => null,
 			'phone_mobile' => '+33600000001',
 			'socid' => 7,
+			'ref_ext' => 'EXT-42',
 			'datec' => 1767607200,
 			'db' => new stdClass(),
 			'note_private' => 'internal',
@@ -202,11 +203,12 @@ final class SerializerTest extends TestCase
 		$out = $this->serializer->serializeContact($contact);
 
 		$this->assertSame(
-			['id', 'lastname', 'firstname', 'email', 'phone_pro', 'phone_perso', 'phone_mobile', 'socid', 'datec'],
+			['id', 'lastname', 'firstname', 'email', 'phone_pro', 'phone_perso', 'phone_mobile', 'socid', 'ref_ext', 'datec'],
 			array_keys($out)
 		);
 		$this->assertSame('Doe', $out['lastname']);
 		$this->assertSame(7, $out['socid']);
+		$this->assertSame('EXT-42', $out['ref_ext']);
 		$this->assertNull($out['phone_perso']);
 		$this->assertSame(gmdate('Y-m-d\TH:i:s\Z', 1767607200), $out['datec']);
 		$this->assertArrayNotHasKey('db', $out);
@@ -381,6 +383,21 @@ final class SerializerTest extends TestCase
 		$this->assertCount(1, $out['contacts']);
 		$this->assertSame('Doe', $out['contacts'][0]['lastname']);
 		$this->assertArrayNotHasKey('db', $out['contacts'][0]);
+	}
+
+	public function testContactListSerializesEachContact(): void
+	{
+		$contacts = [
+			$this->mock(['id' => 11, 'lastname' => 'Doe', 'ref_ext' => 'EXT-1', 'db' => new stdClass()]),
+			$this->mock(['id' => 12, 'lastname' => 'Smith', 'ref_ext' => 'EXT-2']),
+		];
+
+		$out = $this->serializer->serializeContactList($contacts);
+
+		$this->assertCount(2, $out);
+		$this->assertSame('Doe', $out[0]['lastname']);
+		$this->assertSame('EXT-2', $out[1]['ref_ext']);
+		$this->assertArrayNotHasKey('db', $out[0]);
 	}
 
 	public function testInvoiceMoneyRoundsHalfCentsOnTheDecimalString(): void

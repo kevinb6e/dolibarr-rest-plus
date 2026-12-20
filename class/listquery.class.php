@@ -242,6 +242,36 @@ class RestplusListQuery
 	}
 
 	/**
+	 * Map a contact exact-match filter to its SQL fragment.
+	 *
+	 * Same search-before-create semantics as the thirdparty filters, on
+	 * the socpeople columns. The whitelist stays separate from the
+	 * thirdparty one: socpeople carries no VAT column, so reusing that
+	 * map would emit SQL against a nonexistent column.
+	 *
+	 * @param string   $field  Filter name: ref_ext or email
+	 * @param string   $value  Raw filter value, trimmed inside
+	 * @param callable $escape Escaper, usually the database handler escape method
+	 * @return string SQL fragment starting with AND, empty when no filter
+	 * @throws RestException 400 When the filter name is unknown
+	 */
+	public static function contactFilterSql(string $field, string $value, callable $escape): string
+	{
+		$columns = [
+			'ref_ext' => 't.ref_ext',
+			'email' => 't.email',
+		];
+		$value = trim($value);
+		if ($value === '') {
+			return '';
+		}
+		if (!isset($columns[$field])) {
+			throw new RestException(400, 'Bad value for parameter '.$field);
+		}
+		return " AND ".$columns[$field]." = '".$escape($value)."'";
+	}
+
+	/**
 	 * Map a recurring invoice status name to its SQL filter fragment.
 	 *
 	 * The names mirror the core template list, where a draft has no frequency

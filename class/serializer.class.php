@@ -135,6 +135,7 @@ class RestplusSerializer
 		'phone_perso' => 'string',
 		'phone_mobile' => 'string',
 		'socid' => 'int',
+		'ref_ext' => 'string',
 		'datec' => 'date',
 	];
 
@@ -647,6 +648,21 @@ class RestplusSerializer
 	public function serializeContact(object $contact): array
 	{
 		return $this->serializeWithWhitelist($contact, self::CONTACT_WHITELIST);
+	}
+
+	/**
+	 * Serialize a list of contact business objects.
+	 *
+	 * @param array<int,object> $contacts Contact instances or stdClass mocks
+	 * @return array<int,array<string,mixed>> Cleaned resources, one per contact
+	 */
+	public function serializeContactList(array $contacts): array
+	{
+		$result = [];
+		foreach ($contacts as $contact) {
+			$result[] = $this->serializeContact($contact);
+		}
+		return $result;
 	}
 
 	/**

@@ -251,6 +251,29 @@ class RestplusResourceInput extends RestplusInvoiceInput
 	}
 
 	/**
+	 * Build the contact create input.
+	 *
+	 * The socid visibility check cannot run here: it needs the database
+	 * and the API user, so the API class validates it against the
+	 * caller's visible thirdparties before the create.
+	 */
+	public static function contact(): self
+	{
+		return new self([
+			'socid' => self::TYPE_INT,
+			'lastname' => self::TYPE_STRING,
+			'firstname' => self::TYPE_STRING,
+			'email' => self::TYPE_STRING,
+			'phone_pro' => self::TYPE_STRING,
+			'phone_perso' => self::TYPE_STRING,
+			'phone_mobile' => self::TYPE_STRING,
+			'ref_ext' => self::TYPE_STRING,
+			'entity' => self::TYPE_INT,
+			'caller' => self::TYPE_STRING,
+		], [], ['lastname']);
+	}
+
+	/**
 	 * Build the expense report create input.
 	 */
 	public static function expense(): self
