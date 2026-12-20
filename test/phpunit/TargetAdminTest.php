@@ -108,12 +108,14 @@ final class TargetAdminTest extends TestCase
 	{
 		$types = $this->admin->eventTypes();
 
-		$this->assertCount(20, $types);
+		$this->assertCount(29, $types);
 		$this->assertContains('invoice.created', $types);
 		$this->assertContains('contact.status-changed', $types);
 		$this->assertContains('recurringinvoice.created', $types);
 		$this->assertContains('recurringinvoice.updated', $types);
 		$this->assertContains('recurringinvoice.deleted', $types);
+		$this->assertContains('order.created', $types);
+		$this->assertContains('order.billed', $types);
 		// ping is a manual test button, not a subscribable trigger-derived type.
 		$this->assertNotContains('ping', $types);
 		$this->assertSame($types, array_unique($types));
@@ -123,11 +125,12 @@ final class TargetAdminTest extends TestCase
 	{
 		$groups = $this->admin->eventTypesGroupedByResource();
 
-		$this->assertSame(['invoice', 'thirdparty', 'contact', 'recurringinvoice'], array_keys($groups));
+		$this->assertSame(['invoice', 'thirdparty', 'contact', 'recurringinvoice', 'order'], array_keys($groups));
 		$this->assertCount(8, $groups['invoice']);
 		$this->assertCount(5, $groups['thirdparty']);
 		$this->assertCount(4, $groups['contact']);
 		$this->assertCount(3, $groups['recurringinvoice']);
+		$this->assertCount(9, $groups['order']);
 
 		$flat = array_merge(...array_values($groups));
 		sort($flat);

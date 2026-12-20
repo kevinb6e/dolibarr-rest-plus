@@ -25,6 +25,7 @@ require_once __DIR__.'/../../class/settings.class.php';
 require_once __DIR__.'/../../class/serializer.class.php';
 require_once __DIR__.'/../../class/invoiceinput.class.php';
 require_once __DIR__.'/../../class/recurringinvoiceinput.class.php';
+require_once __DIR__.'/../../class/orderinput.class.php';
 require_once __DIR__.'/../../class/documentdownload.class.php';
 require_once __DIR__.'/../../class/idempotency.class.php';
 require_once __DIR__.'/../../class/listquery.class.php';

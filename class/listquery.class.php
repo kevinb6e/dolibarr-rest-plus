@@ -214,6 +214,35 @@ class RestplusListQuery
 	}
 
 	/**
+	 * Map an order status name to its SQL filter fragment.
+	 *
+	 * The names are the bridge vocabulary. Core stores canceled as -1 and
+	 * closed as 3, while 2 means a shipment is in process, so guessing the
+	 * numbers would filter on the wrong states.
+	 *
+	 * @param string $status Raw status parameter
+	 * @return string SQL fragment starting with AND, empty when no filter
+	 * @throws RestException 400 When the status name is unknown
+	 */
+	public static function orderStatusSql(string $status): string
+	{
+		$map = [
+			'draft' => 0,
+			'validated' => 1,
+			'closed' => 3,
+			'cancelled' => -1,
+		];
+		$name = strtolower(trim($status));
+		if ($name === '') {
+			return '';
+		}
+		if (!isset($map[$name])) {
+			throw new RestException(400, 'Bad value for parameter status. Expected one of: '.implode(', ', array_keys($map)));
+		}
+		return ' AND t.fk_statut IN ('.$map[$name].')';
+	}
+
+	/**
 	 * Build the meta.paging block with absolute navigation URLs.
 	 *
 	 * firstUrl and lastUrl stay set even on a single page, because consumers

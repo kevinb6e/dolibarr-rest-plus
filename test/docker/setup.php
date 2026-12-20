@@ -89,7 +89,7 @@ $GLOBALS['user'] = $user;
 // enables modUser, and User::hasRight returns 0 while the module is off,
 // so every bridge endpoint would answer 403 without this step.
 // Recurring invoices are part of modFacture, no separate module needed.
-foreach (array('modSociete', 'modFacture') as $coreModule) {
+foreach (array('modSociete', 'modFacture', 'modCommande') as $coreModule) {
 	setupLog('activating core module '.$coreModule);
 	try {
 		$coreresult = activateModule($coreModule);

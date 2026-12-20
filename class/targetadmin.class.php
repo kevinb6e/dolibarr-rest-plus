@@ -129,12 +129,15 @@ class RestplusTargetAdmin
 	 */
 	public function eventTypesGroupedByResource(): array
 	{
-		$groups = array('invoice' => array(), 'thirdparty' => array(), 'contact' => array(), 'recurringinvoice' => array());
+		// Groups are created from the event types themselves. A hardcoded
+		// list silently drops every type of a newly mapped resource.
+		$groups = array();
 		foreach ($this->eventTypes() as $eventType) {
 			$resource = strstr($eventType, '.', true);
-			if (isset($groups[$resource])) {
-				$groups[$resource][] = $eventType;
+			if (!isset($groups[$resource])) {
+				$groups[$resource] = array();
 			}
+			$groups[$resource][] = $eventType;
 		}
 		return $groups;
 	}

@@ -24,6 +24,7 @@ require_once DOL_DOCUMENT_ROOT.'/core/lib/files.lib.php';
 require_once __DIR__.'/serializer.class.php';
 require_once __DIR__.'/invoiceinput.class.php';
 require_once __DIR__.'/recurringinvoiceinput.class.php';
+require_once __DIR__.'/orderinput.class.php';
 require_once __DIR__.'/documentdownload.class.php';
 require_once __DIR__.'/idempotency.class.php';
 require_once __DIR__.'/listquery.class.php';
@@ -74,6 +75,19 @@ class Restplus extends DolibarrApi
 		'rowid' => 't.rowid',
 		'title' => 't.titre',
 		'date_when' => 't.date_when',
+		'total_ttc' => 't.total_ttc',
+	];
+
+	/** @var string Route identifier scoping idempotency keys for order creation */
+	private const IDEMPOTENCY_ENDPOINT_ORDER = 'v1/orders';
+
+	/** @var array<string,string> Order list sort whitelist, public name to SQL column */
+	private const ORDER_SORTFIELDS = [
+		'rowid' => 't.rowid',
+		'ref' => 't.ref',
+		'ref_client' => 't.ref_client',
+		'date' => 't.date_commande',
+		'total_ht' => 't.total_ht',
 		'total_ttc' => 't.total_ttc',
 	];
 
@@ -1525,5 +1539,737 @@ class Restplus extends DolibarrApi
 		);
 
 		return $result;
+	}
+
+	/**
+	 * List orders with paging, filtering, sorting and on demand embeds.
+	 *
+	 * Rights mirror the core list: an external user only sees their own
+	 * thirdparty, and an internal user without the client voir right only
+	 * sees their own sales perimeter. A zero match list answers 200 with
+	 * an empty data array, because a list endpoint reports a collection,
+	 * not a missing resource.
+	 *
+	 * @return array{data: array<int,array<string,mixed>>, meta: array{paging: array<string,mixed>}}
+	 *
+	 * @url GET v1/orders
+	 *
+	 * @throws RestException 400 Bad value for parameter status, sortfield, sortorder or include
+	 * @throws RestException 403 Rights missing
+	 * @throws RestException 503 Database error when retrieving the list
+	 */
+	public function getOrderList()
+	{
+		if (!DolibarrApiAccess::$user->hasRight('commande', 'lire')) {
+			throw new RestException(403, 'Insufficient rights');
+		}
+
+		require_once DOL_DOCUMENT_ROOT.'/commande/class/commande.class.php';
+		require_once DOL_DOCUMENT_ROOT.'/societe/class/societe.class.php';
+		require_once DOL_DOCUMENT_ROOT.'/core/lib/company.lib.php';
+
+		$page = RestplusListQuery::normalizePage(GETPOSTINT('page'));
+		$pageSize = RestplusListQuery::normalizePageSize(GETPOSTINT('pageSize'));
+		$status = GETPOST('status', 'nohtml');
+		$thirdpartyId = GETPOSTINT('thirdparty_id');
+		$sortfield = RestplusListQuery::normalizeSortfield(GETPOST('sortfield', 'nohtml'), self::ORDER_SORTFIELDS, 'rowid');
+		$sortorder = RestplusListQuery::normalizeSortorder(GETPOST('sortorder', 'nohtml'));
+		$include = RestplusListQuery::parseInclude(GETPOST('include', 'nohtml'), array('lines', 'thirdparty'));
+
+		$sql = 'SELECT t.rowid';
+		$sql .= ' FROM '.$this->db->prefix().'commande AS t';
+		$sql .= ' INNER JOIN '.$this->db->prefix().'societe AS s ON (s.rowid = t.fk_soc)';
+		$sql .= ' WHERE t.entity IN ('.getEntity('commande').')';
+		if (DolibarrApiAccess::$user->socid > 0) {
+			// External users only see their own thirdparty, like the core list does.
+			$sql .= ' AND t.fk_soc = '.((int) DolibarrApiAccess::$user->socid);
+		} elseif ($thirdpartyId > 0) {
+			$sql .= ' AND t.fk_soc = '.((int) $thirdpartyId);
+		}
+		if (!DolibarrApiAccess::$user->socid && !DolibarrApiAccess::$user->hasRight('societe', 'client', 'voir')) {
+			$sql .= ' AND '.getSalesRepresentativeSqlFilter('t.fk_soc', (int) DolibarrApiAccess::$user->id);
+		}
+		$sql .= RestplusListQuery::orderStatusSql($status);
+
+		$sqlTotals = str_replace('SELECT t.rowid', 'SELECT COUNT(t.rowid) as total', $sql);
+
+		$sql .= $this->db->order($sortfield, $sortorder);
+		$sql .= $this->db->plimit($pageSize, $pageSize * $page);
+
+		$resql = $this->db->query($sql);
+		if (!$resql) {
+			dol_syslog(__METHOD__.' SQL error when retrieving order list: '.$this->db->lasterror(), LOG_ERR);
+			throw new RestException(503, 'Error when retrieving order list');
+		}
+
+		$orders = array();
+		while ($obj = $this->db->fetch_object($resql)) {
+			$order = new Commande($this->db);
+			if ($order->fetch($obj->rowid) > 0) {
+				$this->applyOrderLinesInclude($order, $include);
+				$orders[] = $order;
+			}
+		}
+		$this->db->free($resql);
+
+		// One query for every thirdparty of the page, instead of one per order.
+		$thirdpartyBySocid = array();
+		if (in_array('thirdparty', $include, true)) {
+			$socids = array();
+			foreach ($orders as $order) {
+				$socids[(int) $order->socid] = (int) $order->socid;
+			}
+			$thirdpartyBySocid = $this->fetchThirdpartiesBySocid(array_values($socids));
+		}
+
+		$total = 0;
+		$resqlTotals = $this->db->query($sqlTotals);
+		if ($resqlTotals) {
+			$totalObj = $this->db->fetch_object($resqlTotals);
+			$total = $totalObj ? (int) $totalObj->total : 0;
+			$this->db->free($resqlTotals);
+		}
+
+		return array(
+			'data' => $this->serializer->serializeOrderList($orders, $thirdpartyBySocid),
+			'meta' => array(
+				'paging' => RestplusListQuery::buildPaging(
+					$page,
+					$pageSize,
+					$total,
+					$this->listBaseUrl('v1/orders'),
+					$this->currentListParams(array('status', 'thirdparty_id', 'sortfield', 'sortorder', 'include', 'pageSize'))
+				),
+			),
+		);
+	}
+
+	/**
+	 * Get one order with on demand embeds.
+	 *
+	 * @param int $id Order rowid
+	 * @return array<string,mixed> Serialized order resource
+	 *
+	 * @url GET v1/orders/{id}
+	 *
+	 * @throws RestException 400 Bad value for parameter include
+	 * @throws RestException 403 Rights missing or access denied on the order
+	 * @throws RestException 404 Order not found
+	 */
+	public function getOrder($id)
+	{
+		if (!DolibarrApiAccess::$user->hasRight('commande', 'lire')) {
+			throw new RestException(403, 'Insufficient rights');
+		}
+
+		require_once DOL_DOCUMENT_ROOT.'/commande/class/commande.class.php';
+		require_once DOL_DOCUMENT_ROOT.'/societe/class/societe.class.php';
+
+		$order = new Commande($this->db);
+		if ($order->fetch(((int) $id)) <= 0) {
+			throw new RestException(404, 'Order with id='.((int) $id).' not found');
+		}
+		if (!DolibarrApi::_checkAccessToResource('commande', $order->id)) {
+			throw new RestException(403, 'Access not allowed on order for login '.DolibarrApiAccess::$user->login);
+		}
+
+		$include = RestplusListQuery::parseInclude(GETPOST('include', 'nohtml'), array('lines', 'thirdparty'));
+		$this->applyOrderLinesInclude($order, $include);
+
+		$thirdparty = null;
+		if (in_array('thirdparty', $include, true) && $order->socid > 0) {
+			$thirdparty = new Societe($this->db);
+			if ($thirdparty->fetch($order->socid) <= 0) {
+				$thirdparty = null;
+			}
+		}
+
+		return $this->serializer->serializeOrder($order, $thirdparty);
+	}
+
+	/**
+	 * Create an order with its lines in one call.
+	 *
+	 * Core POST /orders ignores the lines array and returns only the rowid,
+	 * which forces N+1 round trips and leaves partial orders behind on
+	 * failure. This endpoint validates strictly, collects every error, and
+	 * creates header plus lines inside one database transaction. The core
+	 * business methods do the work, so core triggers like ORDER_CREATE
+	 * fire normally.
+	 *
+	 * An Idempotency-Key header makes the create safe to retry, with the
+	 * same replay, 422 and 409 semantics as the invoice create endpoint.
+	 *
+	 * @param array $request_data Boundary field names plus an optional lines array
+	 * @return array<string,mixed> Full serialized order resource, money in integer minor units
+	 *
+	 * @url POST v1/orders
+	 * @status 201
+	 *
+	 * @throws RestException 400 Validation failed, unknown field, or rejected line
+	 * @throws RestException 401 Authentication required
+	 * @throws RestException 403 Rights missing or thirdparty access denied
+	 * @throws RestException 404 Thirdparty not found
+	 * @throws RestException 409 Idempotency key already being processed
+	 * @throws RestException 422 Idempotency key reused with a different payload
+	 * @throws RestException 500 Creation failed
+	 */
+	public function postOrder($request_data = null)
+	{
+		if (!DolibarrApiAccess::$user->hasRight('commande', 'creer')) {
+			throw new RestException(403, 'Insufficient rights');
+		}
+
+		$data = is_array($request_data) ? $request_data : array();
+
+		// GETPOST reads request parameters only, so the header arrives through
+		// $_SERVER like the core API reads DOLAPIKEY in api_access.
+		$idempotencyKey = isset($_SERVER['HTTP_IDEMPOTENCY_KEY']) ? trim((string) $_SERVER['HTTP_IDEMPOTENCY_KEY']) : '';
+
+		$idempotency = null;
+		$requestHash = '';
+		$userId = (int) DolibarrApiAccess::$user->id;
+		if ($idempotencyKey !== '') {
+			$idempotency = new RestplusIdempotency($this->db);
+			$requestHash = RestplusIdempotency::hashRequest($data);
+			$decision = $idempotency->check($idempotencyKey, self::IDEMPOTENCY_ENDPOINT_ORDER, $userId, $requestHash);
+			if ($decision['status'] === RestplusIdempotency::STATUS_MISMATCH) {
+				throw new RestException(422, 'Idempotency key was already used with a different payload');
+			}
+			if ($decision['status'] === RestplusIdempotency::STATUS_CONCURRENT) {
+				throw new RestException(409, 'Idempotency key is already being processed');
+			}
+			if ($decision['status'] === RestplusIdempotency::STATUS_REPLAY) {
+				// The stored body is the exact resource the first request returned.
+				header('X-Restplus-Idempotent-Replay: true');
+				return json_decode((string) $decision['response_body'], true);
+			}
+		}
+
+		try {
+			$response = $this->createOrder($data);
+		} catch (\Throwable $e) {
+			// A failed request releases the claim so a retry can run again.
+			if ($idempotency !== null) {
+				$idempotency->release($idempotencyKey, self::IDEMPOTENCY_ENDPOINT_ORDER, $userId);
+			}
+			throw $e;
+		}
+
+		if ($idempotency !== null) {
+			// The store is best effort because the order already exists.
+			// A store failure must not turn a created order into an error response.
+			$idempotency->store($idempotencyKey, self::IDEMPOTENCY_ENDPOINT_ORDER, $userId, $requestHash, 201, (string) json_encode($response));
+		}
+
+		return $response;
+	}
+
+	/**
+	 * Build and persist the order behind postOrder.
+	 *
+	 * The idempotency wrapper owns the key lifecycle, so this method only
+	 * validates and creates. Keeping the creation flow in its own method
+	 * avoids wrapping every statement inside the retry handling.
+	 *
+	 * @param array<string,mixed> $data Boundary payload, already checked as an array
+	 * @return array<string,mixed> Full serialized order resource
+	 * @throws RestException When validation or creation fails
+	 */
+	private function createOrder(array $data): array
+	{
+		global $conf;
+
+		require_once DOL_DOCUMENT_ROOT.'/commande/class/commande.class.php';
+		require_once DOL_DOCUMENT_ROOT.'/societe/class/societe.class.php';
+
+		$input = new RestplusOrderInput();
+
+		$errors = $input->collectErrors($data);
+		if (!empty($errors)) {
+			// One response lists every error so the consumer fixes the payload in a single iteration.
+			throw new RestException(400, 'Validation failed', array('errors' => $errors));
+		}
+
+		$socid = (int) $data['socid'];
+		$thirdparty = new Societe($this->db);
+		if ($thirdparty->fetch($socid) <= 0) {
+			throw new RestException(404, 'Thirdparty with id='.$socid.' not found');
+		}
+		if (!DolibarrApi::_checkAccessToResource('societe', $thirdparty->id)) {
+			throw new RestException(403, 'Access not allowed on thirdparty for login '.DolibarrApiAccess::$user->login);
+		}
+
+		if (isset($data['entity']) && ((int) $data['entity']) !== ((int) $conf->entity)) {
+			throw new RestException(403, 'Creating with entity='.((int) $data['entity']).' MUST match the entity of your API user');
+		}
+
+		$order = new Commande($this->db);
+		foreach ($input->normalizeHeader($data) as $field => $value) {
+			if ($field === 'caller') {
+				// Trigger code filters on this mention to avoid sync loops, same as core create.
+				$order->context['caller'] = sanitizeVal((string) $value, 'aZ09');
+				continue;
+			}
+			if ($field === 'entity') {
+				continue; // Already checked against the API user entity above.
+			}
+			if ($input->headerType($field) === RestplusOrderInput::TYPE_STRING) {
+				// Core sanitization remains the reference for text fields.
+				$value = $this->_checkValForAPI($field, $value, $order);
+			}
+			// The boundary names are the Commande property names, so no mapping table is needed.
+			$order->$field = $value;
+		}
+		if (empty($data['date_commande'])) {
+			$order->date_commande = dol_now();
+		}
+
+		// DoliDB counts nested begin() calls, so the core methods join this transaction
+		// instead of committing early. Any failure below reaches our own rollback.
+		$this->db->begin();
+
+		$result = $order->create(DolibarrApiAccess::$user);
+		if ($result < 0) {
+			$this->db->rollback();
+			throw new RestException(500, 'Error creating order', array_merge(array($order->error), $order->errors));
+		}
+
+		$lines = isset($data['lines']) && is_array($data['lines']) ? $data['lines'] : array();
+		foreach ($lines as $index => $lineData) {
+			$result = $this->addOrderLine($order, $input->normalizeLine($lineData));
+			if ($result < 0) {
+				$this->db->rollback();
+				throw new RestException(400, 'Unable to insert line '.$index.'. '.$order->errorsToString());
+			}
+		}
+
+		$this->db->commit();
+
+		// Reload from the database so the response reflects what the lines actually computed.
+		$order->fetch($order->id);
+
+		return $this->serializer->serializeOrder($order);
+	}
+
+	/**
+	 * Add one validated line to a draft order.
+	 *
+	 * The argument order mirrors the core Commande::addline signature, which
+	 * differs from the invoice one: info_bits and fk_remise_except sit before
+	 * price_base_type, and the dates sit after pu_ttc.
+	 *
+	 * @param Commande $order Draft order being built
+	 * @param array<string,mixed> $line Normalized line values
+	 * @return int Line id, or a negative value on failure
+	 */
+	private function addOrderLine(Commande $order, array $line): int
+	{
+		// Free text is sanitized before it reaches the database, like core postLine does.
+		$desc = sanitizeVal(isset($line['desc']) ? (string) $line['desc'] : '', 'restricthtml');
+		$label = sanitizeVal(isset($line['label']) ? (string) $line['label'] : '');
+		$productType = isset($line['product_type']) ? (int) $line['product_type'] : 0;
+		$fkParentLine = isset($line['fk_parent_line']) ? (int) $line['fk_parent_line'] : 0;
+		if (($productType != 9 && empty($fkParentLine)) || $productType == 9) {
+			$fkParentLine = 0; // Same reset as core postLine for child and title lines.
+		}
+		$subprice = isset($line['subprice']) ? $line['subprice'] : 0;
+
+		$result = $order->addline(
+			$desc,
+			$subprice,
+			isset($line['qty']) ? $line['qty'] : 0,
+			isset($line['tva_tx']) ? $line['tva_tx'] : 0,
+			isset($line['localtax1_tx']) ? $line['localtax1_tx'] : 0,
+			isset($line['localtax2_tx']) ? $line['localtax2_tx'] : 0,
+			isset($line['fk_product']) ? $line['fk_product'] : 0,
+			isset($line['remise_percent']) ? $line['remise_percent'] : 0,
+			isset($line['info_bits']) ? $line['info_bits'] : 0,
+			isset($line['fk_remise_except']) ? $line['fk_remise_except'] : 0,
+			isset($line['price_base_type']) ? $line['price_base_type'] : 'HT',
+			$subprice, // Core postLine passes subprice as pu_ttc here too.
+			isset($line['date_start']) ? $line['date_start'] : '',
+			isset($line['date_end']) ? $line['date_end'] : '',
+			$productType,
+			isset($line['rang']) ? $line['rang'] : -1,
+			isset($line['special_code']) ? $line['special_code'] : 0,
+			$fkParentLine,
+			empty($line['fk_fournprice']) ? null : $line['fk_fournprice'],
+			isset($line['pa_ht']) ? $line['pa_ht'] : 0,
+			$label,
+			isset($line['array_options']) ? $line['array_options'] : array(),
+			isset($line['fk_unit']) ? $line['fk_unit'] : null,
+			isset($line['origin']) ? $line['origin'] : '',
+			isset($line['origin_id']) ? $line['origin_id'] : 0,
+			0, // pu_ht_devise, this boundary accepts no multicurrency input.
+			isset($line['ref_ext']) ? $line['ref_ext'] : '',
+			0,
+			''
+		);
+
+		return $result;
+	}
+
+	/**
+	 * Update an order header and optionally replace its lines.
+	 *
+	 * Only the provided fields change, so a partial payload is a valid update.
+	 * A provided lines array replaces the existing lines wholesale inside the
+	 * same transaction. Core update and the line methods fire ORDER_MODIFY
+	 * each, so the trigger is suppressed here and fired once at the end:
+	 * one update produces one webhook event.
+	 *
+	 * @param int $id Order rowid
+	 * @param array $request_data Boundary field names plus an optional lines array
+	 * @return array<string,mixed> Full serialized order resource
+	 *
+	 * @url PUT v1/orders/{id}
+	 *
+	 * @throws RestException 400 Validation failed, unknown field, or rejected line
+	 * @throws RestException 403 Rights missing or access denied
+	 * @throws RestException 404 Order or thirdparty not found
+	 * @throws RestException 500 Update failed
+	 */
+	public function putOrder($id, $request_data = null)
+	{
+		global $conf;
+
+		if (!DolibarrApiAccess::$user->hasRight('commande', 'creer')) {
+			throw new RestException(403, 'Insufficient rights');
+		}
+
+		require_once DOL_DOCUMENT_ROOT.'/commande/class/commande.class.php';
+		require_once DOL_DOCUMENT_ROOT.'/societe/class/societe.class.php';
+
+		$data = is_array($request_data) ? $request_data : array();
+
+		$input = new RestplusOrderInput();
+		$errors = $input->collectUpdateErrors($data);
+		if (!empty($errors)) {
+			// One response lists every error so the consumer fixes the payload in a single iteration.
+			throw new RestException(400, 'Validation failed', array('errors' => $errors));
+		}
+
+		$order = new Commande($this->db);
+		if ($order->fetch(((int) $id)) <= 0) {
+			throw new RestException(404, 'Order with id='.((int) $id).' not found');
+		}
+		if (!DolibarrApi::_checkAccessToResource('commande', $order->id)) {
+			throw new RestException(403, 'Access not allowed on order for login '.DolibarrApiAccess::$user->login);
+		}
+
+		// A thirdparty change faces the same checks as a create.
+		if (isset($data['socid']) && ((int) $data['socid']) !== ((int) $order->socid)) {
+			$thirdparty = new Societe($this->db);
+			if ($thirdparty->fetch((int) $data['socid']) <= 0) {
+				throw new RestException(404, 'Thirdparty with id='.((int) $data['socid']).' not found');
+			}
+			if (!DolibarrApi::_checkAccessToResource('societe', $thirdparty->id)) {
+				throw new RestException(403, 'Access not allowed on thirdparty for login '.DolibarrApiAccess::$user->login);
+			}
+		}
+
+		if (isset($data['entity']) && ((int) $data['entity']) !== ((int) $conf->entity)) {
+			throw new RestException(403, 'Updating with entity='.((int) $data['entity']).' MUST match the entity of your API user');
+		}
+
+		$header = $input->normalizeHeader($data);
+		foreach ($header as $field => $value) {
+			if ($field === 'caller') {
+				// Trigger code filters on this mention to avoid sync loops, same as core create.
+				$order->context['caller'] = sanitizeVal((string) $value, 'aZ09');
+				continue;
+			}
+			if ($field === 'entity') {
+				continue; // Already checked against the API user entity above.
+			}
+			if ($input->headerType($field) === RestplusOrderInput::TYPE_STRING) {
+				// Core sanitization remains the reference for text fields.
+				$value = $this->_checkValForAPI($field, $value, $order);
+			}
+			$order->$field = $value;
+		}
+
+		$this->db->begin();
+
+		// The trigger is suppressed because it fires once more below, after
+		// the line replacement, so one PUT produces one ORDER_MODIFY event.
+		if ($order->update(DolibarrApiAccess::$user, 1) < 0) {
+			$this->db->rollback();
+			throw new RestException(500, 'Error updating order', array_merge(array($order->error), $order->errors));
+		}
+
+		// Core update writes no column for these boundary fields, so they are
+		// written here. Accepting a field and dropping it silently is the core
+		// bug this module exists to remove.
+		if ($this->updateOrderExtraColumns($order, $header) < 0) {
+			$this->db->rollback();
+			throw new RestException(500, 'Error updating order', array_merge(array($order->error), $order->errors));
+		}
+
+		if (array_key_exists('lines', $data) && is_array($data['lines'])) {
+			if ($this->replaceOrderLines($order, $data['lines'], $input) < 0) {
+				$this->db->rollback();
+				throw new RestException(400, 'Unable to replace lines. '.$order->errorsToString());
+			}
+		}
+
+		// Reload inside the transaction so the trigger and the response carry
+		// the state the database actually holds, lines and totals included.
+		$order->fetch($order->id);
+
+		$result = $order->call_trigger('ORDER_MODIFY', DolibarrApiAccess::$user);
+		if ($result < 0) {
+			$this->db->rollback();
+			throw new RestException(500, 'Error updating order', array_merge(array($order->error), $order->errors));
+		}
+
+		$this->db->commit();
+
+		return $this->serializer->serializeOrder($order);
+	}
+
+	/**
+	 * Write the boundary columns that core Commande::update leaves out.
+	 *
+	 * Only the provided fields are written, so a partial payload leaves every
+	 * other column untouched.
+	 *
+	 * @param Commande $order Order being updated
+	 * @param array<string,mixed> $header Normalized header values
+	 * @return int 1 on success, a negative value on failure
+	 */
+	private function updateOrderExtraColumns(Commande $order, array $header): int
+	{
+		$sets = array();
+
+		$intFields = array(
+			'availability_id' => 'fk_availability',
+			'fk_delivery_address' => 'fk_delivery_address',
+			'fk_incoterms' => 'fk_incoterms',
+			'source' => 'source',
+		);
+		foreach ($intFields as $field => $column) {
+			if (array_key_exists($field, $header)) {
+				$sets[] = $column.' = '.((int) $header[$field]);
+			}
+		}
+
+		if (array_key_exists('location_incoterms', $header)) {
+			$sets[] = "location_incoterms = '".$this->db->escape((string) $header['location_incoterms'])."'";
+		}
+		if (array_key_exists('multicurrency_code', $header)) {
+			$sets[] = "multicurrency_code = '".$this->db->escape((string) $header['multicurrency_code'])."'";
+		}
+		if (array_key_exists('multicurrency_tx', $header)) {
+			$sets[] = 'multicurrency_tx = '.((float) $header['multicurrency_tx']);
+		}
+
+		if (empty($sets)) {
+			return 1; // Nothing to write outside the core update.
+		}
+
+		$sql = 'UPDATE '.$this->db->prefix().'commande SET '.implode(', ', $sets);
+		$sql .= ' WHERE rowid = '.((int) $order->id);
+
+		$resql = $this->db->query($sql);
+		if (!$resql) {
+			$order->error = $this->db->lasterror();
+			return -1;
+		}
+
+		return 1;
+	}
+
+	/**
+	 * Replace every line of an order with the provided ones.
+	 *
+	 * Core deleteLine and addline only run on a draft order, so a line
+	 * replacement on a validated order fails here like it does on the card.
+	 * Each core call joins the surrounding transaction, so a rejected line
+	 * rolls the whole update back.
+	 *
+	 * @param Commande $order Order being updated
+	 * @param array<int,mixed> $lines Raw line payloads, already validated
+	 * @param RestplusOrderInput $input Boundary normalizer
+	 * @return int 1 on success, a negative value on failure
+	 */
+	private function replaceOrderLines(Commande $order, array $lines, RestplusOrderInput $input): int
+	{
+		foreach ($order->lines as $line) {
+			$result = $order->deleteLine(DolibarrApiAccess::$user, (int) $line->id);
+			if ($result < 0) {
+				return $result;
+			}
+		}
+
+		foreach ($lines as $lineData) {
+			if (!is_array($lineData)) {
+				return -1; // Validated earlier, guard anyway.
+			}
+			$result = $this->addOrderLine($order, $input->normalizeLine($lineData));
+			if ($result < 0) {
+				return $result;
+			}
+		}
+
+		return 1;
+	}
+
+	/**
+	 * Delete an order.
+	 *
+	 * Core delete removes the lines, the header, the linked objects and the
+	 * extrafields, and fires ORDER_DELETE inside its own transaction, so the
+	 * call is reused as is.
+	 *
+	 * @param int $id Order rowid
+	 * @return array<string,mixed> Identity of the deleted resource
+	 *
+	 * @url DELETE v1/orders/{id}
+	 *
+	 * @throws RestException 403 Rights missing or access denied
+	 * @throws RestException 404 Order not found
+	 * @throws RestException 500 Deletion failed
+	 */
+	public function deleteOrder($id)
+	{
+		if (!DolibarrApiAccess::$user->hasRight('commande', 'supprimer')) {
+			throw new RestException(403, 'Insufficient rights');
+		}
+
+		require_once DOL_DOCUMENT_ROOT.'/commande/class/commande.class.php';
+
+		$order = new Commande($this->db);
+		if ($order->fetch(((int) $id)) <= 0) {
+			throw new RestException(404, 'Order with id='.((int) $id).' not found');
+		}
+		if (!DolibarrApi::_checkAccessToResource('commande', $order->id)) {
+			throw new RestException(403, 'Access not allowed on order for login '.DolibarrApiAccess::$user->login);
+		}
+
+		$result = $order->delete(DolibarrApiAccess::$user);
+		if ($result < 0) {
+			throw new RestException(500, 'Error deleting order', array_merge(array($order->error), $order->errors));
+		}
+
+		return array('id' => (int) $id, 'ref' => $order->ref, 'deleted' => true);
+	}
+
+	/**
+	 * Validate an order.
+	 *
+	 * The core valid method fires ORDER_VALIDATE inside its own transaction
+	 * and renumbers a provisional ref, so the call is reused as is. Validating
+	 * an already validated order answers the current resource, which makes
+	 * the endpoint safe to retry.
+	 *
+	 * @param int $id Order rowid
+	 * @return array<string,mixed> Full serialized order resource
+	 *
+	 * @url POST v1/orders/{id}/validate
+	 *
+	 * @throws RestException 403 Rights missing or access denied
+	 * @throws RestException 404 Order not found
+	 * @throws RestException 400 Validation refused by the business rules
+	 * @throws RestException 500 Validation failed
+	 */
+	public function postOrderValidate($id)
+	{
+		if (!DolibarrApiAccess::$user->hasRight('commande', 'creer')) {
+			throw new RestException(403, 'Insufficient rights');
+		}
+
+		require_once DOL_DOCUMENT_ROOT.'/commande/class/commande.class.php';
+
+		$order = new Commande($this->db);
+		if ($order->fetch(((int) $id)) <= 0) {
+			throw new RestException(404, 'Order with id='.((int) $id).' not found');
+		}
+		if (!DolibarrApi::_checkAccessToResource('commande', $order->id)) {
+			throw new RestException(403, 'Access not allowed on order for login '.DolibarrApiAccess::$user->login);
+		}
+
+		$result = $order->valid(DolibarrApiAccess::$user);
+		if ($result < 0) {
+			throw new RestException(400, 'Error validating order. '.$order->errorsToString());
+		}
+
+		// Reload so the response carries the definitive ref and status.
+		$order->fetch($order->id);
+
+		return $this->serializer->serializeOrder($order);
+	}
+
+	/**
+	 * Close an order.
+	 *
+	 * The core cloture method fires ORDER_CLOSE inside its own transaction,
+	 * so the call is reused as is. Closing an already closed order answers
+	 * the current resource, which makes the endpoint safe to retry.
+	 *
+	 * @param int $id Order rowid
+	 * @return array<string,mixed> Full serialized order resource
+	 *
+	 * @url POST v1/orders/{id}/close
+	 *
+	 * @throws RestException 403 Rights missing or access denied
+	 * @throws RestException 404 Order not found
+	 * @throws RestException 500 Closure failed
+	 */
+	public function postOrderClose($id)
+	{
+		if (!DolibarrApiAccess::$user->hasRight('commande', 'creer')) {
+			throw new RestException(403, 'Insufficient rights');
+		}
+
+		require_once DOL_DOCUMENT_ROOT.'/commande/class/commande.class.php';
+
+		$order = new Commande($this->db);
+		if ($order->fetch(((int) $id)) <= 0) {
+			throw new RestException(404, 'Order with id='.((int) $id).' not found');
+		}
+		if (!DolibarrApi::_checkAccessToResource('commande', $order->id)) {
+			throw new RestException(403, 'Access not allowed on order for login '.DolibarrApiAccess::$user->login);
+		}
+
+		$result = $order->cloture(DolibarrApiAccess::$user);
+		if ($result < 0) {
+			throw new RestException(500, 'Error closing order', array_merge(array($order->error), $order->errors));
+		}
+
+		// Reload so the response carries the closure status and date.
+		$order->fetch($order->id);
+
+		// cloture answers 0 both when the order was already closed and when
+		// the permission check inside it failed. Only the first case is a
+		// successful retry, so the status decides which answer is honest.
+		if ($result === 0 && (int) $order->status !== Commande::STATUS_CLOSED) {
+			throw new RestException(403, 'Permission denied to close this order');
+		}
+
+		return $this->serializer->serializeOrder($order);
+	}
+
+	/**
+	 * Apply the lines include decision on one order.
+	 *
+	 * Commande::fetch loads the lines unconditionally, so an unrequested
+	 * lines embed is dropped here instead of being sent.
+	 *
+	 * @param Commande          $order Order to complete
+	 * @param array<int,string> $include Requested relationship names
+	 * @return void
+	 */
+	private function applyOrderLinesInclude(Commande $order, array $include): void
+	{
+		if (in_array('lines', $include, true)) {
+			// The guard covers versions where fetch would not load the lines.
+			if (!isset($order->lines)) {
+				$order->getLinesArray();
+			}
+		} else {
+			unset($order->lines);
+		}
 	}
 }

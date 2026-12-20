@@ -7,6 +7,10 @@ TAG: `NEW`, `FIX`, `CHANGE`, `PERF`, `SEC`, `DEPRECATE`, `REMOVE`.
 
 ## Unreleased
 
+- [NEW] API: order endpoints GET/POST/PUT/DELETE /restplus/v1/orders plus validate and close actions, create-with-lines atomic, strict collected validation, Idempotency-Key on POST. #17
+- [NEW] Webhooks: ORDER_CREATE/MODIFY/DELETE/VALIDATE/UNVALIDATE/REOPEN/CLOSE/CANCEL/CLASSIFY_BILLED map to order.* events, serialized through the shared whitelist serializer. #17
+- [FIX] Admin: event type grouping by resource is derived from the map itself, because the hardcoded group list silently dropped every type of a newly mapped resource. #17
+
 - [NEW] Tests: docker integration harness in test/docker/ spinning up real Dolibarr instances from the official image, with a setup script for module activation and fixtures, and a runner for the hurl suite. #12
 - [NEW] CI: integration workflow running the hurl suite on a Dolibarr docker matrix (20.0.4 and 24.0.4), plus a PHPUnit job on PHP 8.1/8.2/8.3 in the lint workflow. #12
 - [NEW] Tests: hurl pins verified against live instances — 201 create with lines and integer minor units, atomicity on a rejected line, idempotency replay and 422, raw download 200 with headers, read 200 shapes with paging URLs, 401 and 403. #12

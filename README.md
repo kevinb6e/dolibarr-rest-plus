@@ -231,13 +231,79 @@ Deletes a recurring invoice with its lines. Requires `facture->supprimer`
 plus access. Core `FactureRec::delete` is reused, so `BILLREC_DELETE`
 fires normally.
 
+### GET /restplus/v1/orders
+
+Lists orders with paging, filtering, sorting and on demand embeds. Requires
+`commande->lire`. External users only see their own thirdparty.
+
+- Query params: `page`, `pageSize`, `status` (`draft|validated|closed|cancelled`,
+  mapped on the core constants 0, 1, 3 and -1), `thirdparty_id`,
+  `sortfield` (`rowid|ref|ref_client|date|total_ht|total_ttc`),
+  `sortorder`, `include` (comma separated: `lines`, `thirdparty`).
+- Lines stay out of the list unless `include=lines` is requested.
+- Response: `{data: [...], meta: {paging: {...}}}` like the invoice list.
+
+### GET /restplus/v1/orders/{id}
+
+Returns one serialized order. 404 when the order does not exist, 403 when
+access is denied. `include=lines,thirdparty` embeds the lines and the
+thirdparty.
+
+### POST /restplus/v1/orders
+
+Creates an order with its lines in one call, atomically, and returns the
+full serialized resource (201). Requires `commande->creer` plus thirdparty
+access. Honors `Idempotency-Key` like the invoice create.
+
+- Body fields: `socid` is mandatory. Optional: `date_commande`,
+  `delivery_date`, `ref_client`, `ref_ext`, `fk_project`, `source`,
+  `note_private`, `note_public`, `model_pdf`, `cond_reglement_id`,
+  `deposit_percent`, `mode_reglement_id`, `fk_account`, `availability_id`,
+  `demand_reason_id`, `shipping_method_id`, `warehouse_id`,
+  `fk_delivery_address`, `fk_incoterms`, `location_incoterms`,
+  `multicurrency_code`, `multicurrency_tx`, `import_key`, `entity`,
+  `caller`, and a `lines` array (`desc`, `label`, `subprice`, `qty`,
+  `tva_tx`, `fk_product`, `remise_percent`, `date_start`, `date_end`, ...).
+- Core `POST /orders` ignores the `lines` array and returns only the rowid.
+  This endpoint creates header plus lines inside one transaction through
+  the core `Commande::create` and `Commande::addline` methods, so
+  `ORDER_CREATE` fires normally and a failing line rolls back all.
+- Money fields are integer minor units, dates are liberal in and ISO 8601
+  UTC out, like the invoice create.
+
+### PUT /restplus/v1/orders/{id}
+
+Updates an order. Requires `commande->creer` plus access. Only the provided
+fields change. A provided `lines` array replaces the existing lines
+wholesale inside the same transaction (draft orders only, like the core
+card). `ORDER_MODIFY` fires once after every change, so one update produces
+one webhook event.
+
+### DELETE /restplus/v1/orders/{id}
+
+Deletes an order with its lines. Requires `commande->supprimer` plus
+access. Core `Commande::delete` is reused, so `ORDER_DELETE` fires normally.
+
+### POST /restplus/v1/orders/{id}/validate
+
+Validates a draft order through core `Commande::valid`, which renumbers a
+provisional ref and fires `ORDER_VALIDATE`. Returns the full serialized
+resource. Validating an already validated order answers the current
+resource, so the call is safe to retry.
+
+### POST /restplus/v1/orders/{id}/close
+
+Closes a validated order through core `Commande::cloture`, which fires
+`ORDER_CLOSE`. Returns the full serialized resource. Closing an already
+closed order answers the current resource, so the call is safe to retry.
+
 ## Webhook guide
 
 The module turns Dolibarr triggers into signed, retried webhook deliveries.
 
 ### Event types
 
-20 trigger-derived event types, plus a `ping` test event sent from the admin page:
+29 trigger-derived event types, plus a `ping` test event sent from the admin page:
 
 | Resource | Event types |
 |----------|-------------|
@@ -245,6 +311,7 @@ The module turns Dolibarr triggers into signed, retried webhook deliveries.
 | Thirdparty | `thirdparty.created`, `thirdparty.updated`, `thirdparty.deleted`, `thirdparty.linked`, `thirdparty.unlinked` |
 | Contact | `contact.created`, `contact.updated`, `contact.deleted`, `contact.status-changed` |
 | Recurring invoice | `recurringinvoice.created`, `recurringinvoice.updated`, `recurringinvoice.deleted` |
+| Order | `order.created`, `order.updated`, `order.deleted`, `order.validated`, `order.unvalidated`, `order.reopened`, `order.closed`, `order.cancelled`, `order.billed` |
 | Test | `ping` (admin "send test ping" button, not trigger-derived) |
 
 ### Envelope

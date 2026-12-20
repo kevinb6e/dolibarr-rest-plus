@@ -165,6 +165,81 @@ class RestplusSerializer
 	];
 
 	/**
+	 * @var array<string,string> Map of source property to conversion type
+	 */
+	private const ORDER_WHITELIST = [
+		'id' => 'int',
+		'ref' => 'string',
+		'ref_client' => 'string',
+		'ref_ext' => 'string',
+		'socid' => 'int',
+		'status' => 'int',
+		'date_commande' => 'date',
+		'date_validation' => 'date',
+		'delivery_date' => 'date',
+		'date_creation' => 'date',
+		'date_modification' => 'date',
+		'total_ht' => 'money',
+		'total_tva' => 'money',
+		'total_ttc' => 'money',
+		'total_localtax1' => 'money',
+		'total_localtax2' => 'money',
+		'fk_project' => 'int',
+		'cond_reglement_id' => 'int',
+		'mode_reglement_id' => 'int',
+		'availability_id' => 'int',
+		'demand_reason_id' => 'int',
+		'fk_account' => 'int',
+		'deposit_percent' => 'float',
+		'note_private' => 'string',
+		'note_public' => 'string',
+		'model_pdf' => 'string',
+		'fk_incoterms' => 'int',
+		'location_incoterms' => 'string',
+		'shipping_method_id' => 'int',
+		'warehouse_id' => 'int',
+		'fk_delivery_address' => 'int',
+		'source' => 'int',
+		'billed' => 'int',
+		'multicurrency_code' => 'string',
+		'multicurrency_tx' => 'float',
+		'multicurrency_total_ht' => 'money',
+		'multicurrency_total_tva' => 'money',
+		'multicurrency_total_ttc' => 'money',
+	];
+
+	/**
+	 * @var array<string,string> Map of source property to conversion type
+	 */
+	private const ORDER_LINE_WHITELIST = [
+		'id' => 'int',
+		'fk_product' => 'int',
+		'label' => 'string',
+		'desc' => 'string',
+		'product_type' => 'int',
+		'qty' => 'float',
+		'subprice' => 'money',
+		'remise_percent' => 'float',
+		'tva_tx' => 'float',
+		'localtax1_tx' => 'float',
+		'localtax2_tx' => 'float',
+		'total_ht' => 'money',
+		'total_tva' => 'money',
+		'total_ttc' => 'money',
+		'rang' => 'int',
+		'date_start' => 'date',
+		'date_end' => 'date',
+		'fk_parent_line' => 'int',
+		'info_bits' => 'int',
+		'special_code' => 'int',
+		'fk_unit' => 'int',
+		'vat_src_code' => 'string',
+		'ref_ext' => 'string',
+		'pa_ht' => 'money',
+		'fk_fournprice' => 'int',
+	];
+
+	/**
 	 * Serialize an invoice business object.
 	 *
 	 * The thirdparty embed is an explicit argument, never a property sniff.
@@ -320,6 +395,64 @@ class RestplusSerializer
 	public function serializeRecurringInvoiceLine(object $line): array
 	{
 		return $this->serializeWithWhitelist($line, self::RECURRING_INVOICE_LINE_WHITELIST);
+	}
+
+	/**
+	 * Serialize an order business object.
+	 *
+	 * The property names are the ones Commande::fetch exposes, so the
+	 * whitelist reads status where the table column is named fk_statut and
+	 * delivery_date where the column is named date_livraison.
+	 *
+	 * @param object      $order      Commande instance, or a stdClass mock with the same properties in tests
+	 * @param object|null $thirdparty Societe to embed, null when include=thirdparty was not requested
+	 * @return array<string,mixed> Cleaned resource, money in integer cents, dates in ISO 8601 UTC
+	 */
+	public function serializeOrder(object $order, ?object $thirdparty = null): array
+	{
+		$result = $this->serializeWithWhitelist($order, self::ORDER_WHITELIST);
+		// Lines travel nested so a create response needs no read-back GET.
+		if (isset($order->lines) && is_array($order->lines)) {
+			$result['lines'] = [];
+			foreach ($order->lines as $line) {
+				$result['lines'][] = $this->serializeOrderLine($line);
+			}
+		}
+		if ($thirdparty !== null) {
+			$result['thirdparty'] = $this->serializeThirdparty($thirdparty);
+		}
+		return $result;
+	}
+
+	/**
+	 * Serialize a list of order business objects.
+	 *
+	 * @param array<int,object> $orders           Commande instances or stdClass mocks
+	 * @param array<int,object> $thirdpartyBySocid Map of socid to Societe, embedded when provided
+	 * @return array<int,array<string,mixed>> Cleaned resources, one per order
+	 */
+	public function serializeOrderList(array $orders, array $thirdpartyBySocid = []): array
+	{
+		$result = [];
+		foreach ($orders as $order) {
+			$thirdparty = null;
+			if (isset($order->socid) && isset($thirdpartyBySocid[(int) $order->socid])) {
+				$thirdparty = $thirdpartyBySocid[(int) $order->socid];
+			}
+			$result[] = $this->serializeOrder($order, $thirdparty);
+		}
+		return $result;
+	}
+
+	/**
+	 * Serialize an order line business object.
+	 *
+	 * @param object $line OrderLine instance, or a stdClass mock with the same properties in tests
+	 * @return array<string,mixed> Cleaned line, money in integer cents, dates in ISO 8601 UTC
+	 */
+	public function serializeOrderLine(object $line): array
+	{
+		return $this->serializeWithWhitelist($line, self::ORDER_LINE_WHITELIST);
 	}
 
 	/**

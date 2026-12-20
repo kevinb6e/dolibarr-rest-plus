@@ -49,6 +49,15 @@ class RestplusWebhookEnqueue
 	public const EVENT_RECURRINGINVOICE_CREATED = 'recurringinvoice.created';
 	public const EVENT_RECURRINGINVOICE_UPDATED = 'recurringinvoice.updated';
 	public const EVENT_RECURRINGINVOICE_DELETED = 'recurringinvoice.deleted';
+	public const EVENT_ORDER_CREATED = 'order.created';
+	public const EVENT_ORDER_UPDATED = 'order.updated';
+	public const EVENT_ORDER_DELETED = 'order.deleted';
+	public const EVENT_ORDER_VALIDATED = 'order.validated';
+	public const EVENT_ORDER_UNVALIDATED = 'order.unvalidated';
+	public const EVENT_ORDER_REOPENED = 'order.reopened';
+	public const EVENT_ORDER_CLOSED = 'order.closed';
+	public const EVENT_ORDER_CANCELLED = 'order.cancelled';
+	public const EVENT_ORDER_BILLED = 'order.billed';
 
 	/**
 	 * @var string Test event sent by the admin ping button, not trigger-derived
@@ -83,6 +92,15 @@ class RestplusWebhookEnqueue
 		'BILLREC_CREATE' => self::EVENT_RECURRINGINVOICE_CREATED,
 		'BILLREC_MODIFY' => self::EVENT_RECURRINGINVOICE_UPDATED,
 		'BILLREC_DELETE' => self::EVENT_RECURRINGINVOICE_DELETED,
+		'ORDER_CREATE' => self::EVENT_ORDER_CREATED,
+		'ORDER_MODIFY' => self::EVENT_ORDER_UPDATED,
+		'ORDER_DELETE' => self::EVENT_ORDER_DELETED,
+		'ORDER_VALIDATE' => self::EVENT_ORDER_VALIDATED,
+		'ORDER_UNVALIDATE' => self::EVENT_ORDER_UNVALIDATED,
+		'ORDER_REOPEN' => self::EVENT_ORDER_REOPENED,
+		'ORDER_CLOSE' => self::EVENT_ORDER_CLOSED,
+		'ORDER_CANCEL' => self::EVENT_ORDER_CANCELLED,
+		'ORDER_CLASSIFY_BILLED' => self::EVENT_ORDER_BILLED,
 	];
 
 	/**
@@ -188,6 +206,7 @@ class RestplusWebhookEnqueue
 			'societe' => $this->serializer->serializeThirdparty($object),
 			'contact' => $this->serializer->serializeContact($object),
 			'facturerec' => $this->serializer->serializeRecurringInvoice($object),
+			'commande' => $this->serializer->serializeOrder($object),
 			default => throw new InvalidArgumentException('No serializer for element '.$element),
 		};
 	}
