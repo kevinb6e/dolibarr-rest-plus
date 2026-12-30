@@ -143,6 +143,33 @@ final class WebhookEnqueueTest extends TestCase
 		);
 	}
 
+	public function testInvoiceAndPaymentEventObjectsExposeStatusTwin(): void
+	{
+		$invoice = $this->mock(['element' => 'facture', 'id' => 42, 'statut' => 1]);
+		$invoiceEnvelope = $this->enqueue->buildEnvelope('invoice.created', $invoice, 'evt_status', 1797777000);
+
+		$this->assertSame(1, $invoiceEnvelope['data']['object']['statut']);
+		$this->assertSame(1, $invoiceEnvelope['data']['object']['status']);
+
+		$GLOBALS['conf'] = (object) array('entity' => 1);
+		$db = new FakeDoliDB();
+		$db->fetchQueue[] = (object) array('rowid' => 7);
+		$db->fetchQueue[] = false;
+		$enqueue = new RestplusWebhookEnqueue($db);
+
+		$enqueue->enqueueEvent('payment.created', $this->mock([
+			'element' => 'payment',
+			'id' => 5,
+			'ref' => 'PAY5',
+			'amount' => 500.0,
+			'statut' => 2,
+		]));
+
+		$payload = $this->insertedEventPayload($db);
+		$this->assertSame(2, $payload['data']['object']['statut']);
+		$this->assertSame(2, $payload['data']['object']['status']);
+	}
+
 	public function testGeneratedEventIdsAreUnique(): void
 	{
 		$first = $this->enqueue->generateEventId();

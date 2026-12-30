@@ -39,6 +39,7 @@ class RestplusSerializer
 		'ref_client' => 'string',
 		'socid' => 'int',
 		'statut' => 'int',
+		'status' => 'int',
 		'type' => 'int',
 		'date' => 'date',
 		'date_pointoftax' => 'date',
@@ -561,6 +562,7 @@ class RestplusSerializer
 	public function serializeInvoice(object $invoice, ?object $thirdparty = null): array
 	{
 		$result = $this->serializeWithWhitelist($invoice, self::INVOICE_WHITELIST);
+		$result = $this->withStatusTwin($result);
 		// Lines travel nested so a create response needs no read-back GET.
 		if (isset($invoice->lines) && is_array($invoice->lines)) {
 			$result['lines'] = [];
@@ -848,6 +850,7 @@ class RestplusSerializer
 	public function serializePayment(object $payment, ?object $invoice = null, ?object $thirdparty = null): array
 	{
 		$result = $this->serializeWithWhitelist($payment, self::PAYMENT_WHITELIST);
+		$result = $this->withStatusTwin($result);
 		// Allocations travel as a dynamic property set by the API class and
 		// the webhook enqueue, the same way the invoice embeds do. A split
 		// payment is only reconcilable when each invoice share is visible.
@@ -863,6 +866,25 @@ class RestplusSerializer
 		if ($thirdparty !== null) {
 			$result['thirdparty'] = $this->serializeThirdparty($thirdparty);
 		}
+		return $result;
+	}
+
+	/**
+	 * Publish the numeric status twin of Dolibarr's statut.
+	 *
+	 * Facture::fetch sets both properties, but Paiement only sets statut and
+	 * the whitelist skips absent properties. The twin keeps every invoice,
+	 * credit note and payment on the consumer contract's status vocabulary.
+	 *
+	 * @param array<string,mixed> $result Whitelisted payload
+	 * @return array<string,mixed>
+	 */
+	private function withStatusTwin(array $result): array
+	{
+		if (!array_key_exists('status', $result) && array_key_exists('statut', $result)) {
+			$result['status'] = $result['statut'];
+		}
+
 		return $result;
 	}
 
