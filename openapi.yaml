@@ -5114,6 +5114,9 @@ components:
           type: integer
         statut:
           type: integer
+        status:
+          description: 'Numeric status twin of statut: 0 draft, 1 validated, 2 paid, 3 cancelled'
+          type: integer
         type:
           type: integer
         date:
@@ -5902,6 +5905,12 @@ components:
           type: string
         num_payment:
           type: string
+        statut:
+          description: 'Dolibarr payment status: 0 to validate, 1 validated, 2 rejected'
+          type: integer
+        status:
+          description: 'Numeric status twin of statut'
+          type: integer
         type_code:
           type: string
         allocations:

@@ -73,12 +73,49 @@ final class SerializerTest extends TestCase
 		$out = $this->serializer->serializeInvoice($invoice);
 
 		$this->assertSame(
-			['id', 'ref', 'ref_ext', 'socid', 'statut', 'date', 'date_lim_reglement', 'total_ht', 'total_tva', 'total_ttc'],
+			['id', 'ref', 'ref_ext', 'socid', 'statut', 'date', 'date_lim_reglement', 'total_ht', 'total_tva', 'total_ttc', 'status'],
 			array_keys($out)
 		);
 		foreach (['db', 'error', 'errors', 'lastquery', 'context', 'internal_note'] as $leaked) {
 			$this->assertArrayNotHasKey($leaked, $out);
 		}
+	}
+
+	public function testInvoiceExposesStatusTwinFromStatut(): void
+	{
+		// Dolibarr's Facture::fetch sets both statut and the deprecated status
+		// twin, but a mock or a path that only carries statut must still publish
+		// the consumer contract's numeric status.
+		$out = $this->serializer->serializeInvoice($this->mock(['id' => 42, 'statut' => 1]));
+
+		$this->assertSame(1, $out['statut']);
+		$this->assertSame(1, $out['status']);
+	}
+
+	public function testCreditNoteExposesStatusTwin(): void
+	{
+		$creditNote = $this->mock(['id' => 43, 'type' => 2, 'statut' => 0]);
+
+		$out = $this->serializer->serializeInvoice($creditNote);
+
+		$this->assertSame(2, $out['type']);
+		$this->assertSame(0, $out['statut']);
+		$this->assertSame(0, $out['status']);
+	}
+
+	public function testInvoiceEmbedsExposeStatusTwin(): void
+	{
+		$invoice = $this->mock(['id' => 42, 'statut' => 1]);
+		$invoice->payments = [$this->mock(['id' => 5, 'amount' => 400, 'statut' => 1])];
+		$invoice->creditnotes = [$this->mock(['id' => 43, 'type' => 2, 'statut' => 2])];
+
+		$out = $this->serializer->serializeInvoice($invoice);
+
+		$this->assertSame(1, $out['status']);
+		$this->assertSame(1, $out['payments'][0]['statut']);
+		$this->assertSame(1, $out['payments'][0]['status']);
+		$this->assertSame(2, $out['creditnotes'][0]['statut']);
+		$this->assertSame(2, $out['creditnotes'][0]['status']);
 	}
 
 	public function testInvoiceDatesAreIso8601Utc(): void
@@ -538,6 +575,18 @@ final class SerializerTest extends TestCase
 
 		$this->assertSame(40000, $out['amount']);
 		$this->assertSame('12.345678', $out['multicurrency_amount']);
+	}
+
+	public function testPaymentExposesStatusTwinFromStatut(): void
+	{
+		// Paiement::fetch sets only statut, so the serializer must publish the
+		// status twin consumers read without dropping the existing statut key.
+		foreach ([0 => 'pending', 1 => 'validated', 2 => 'rejected'] as $code => $label) {
+			$out = $this->serializer->serializePayment($this->mock(['id' => 5, 'amount' => 400, 'statut' => $code]));
+
+			$this->assertSame($code, $out['statut'], $label);
+			$this->assertSame($code, $out['status'], $label);
+		}
 	}
 
 	public function testPaymentMulticurrencyAmountNullStaysNull(): void
